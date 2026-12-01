@@ -2,14 +2,14 @@
 # Setup script for gonzales-skills-hardness.
 #
 # Installs the skills in skills/ and the guidelines in guidelines/AGENTS.md
-# (as real copies, not symlinks) into the user-scope config of Claude Code,
-# Codex, and/or Kiro, and optionally installs the curated plugins for Claude
-# Code and Codex. Kiro has no plugin system, so it only gets skills.
+# into the user-scope config of Claude Code, Codex, Kiro and Antigravity.
+# Each client has its own optional catalog packages.
 #
 # Usage:
 #   ./setup.sh                          interactive menu
-#   ./setup.sh --all                    all three tools, skills only
+#   ./setup.sh --all                    all four tools, offer plugins in a TTY
 #   ./setup.sh --claude --codex         pick tools via flags
+#   ./setup.sh --antigravity --no-plugins  Antigravity skills and guidelines
 #   ./setup.sh --all --with-plugins     also install plugins, no prompt
 #   ./setup.sh --all --no-plugins       skip the plugins prompt entirely
 #   ./setup.sh --all --dry-run          print what would happen, change nothing
@@ -18,10 +18,7 @@
 # (.installed-from) so it can tell its own installs apart from anything else:
 # its own copies are refreshed when the source changed and left alone when it
 # didn't; symlinks left behind by older versions of this script are replaced
-# by copies; anything else at the destination is moved aside with a
-# .bak-<timestamp> suffix instead of being overwritten. Every install command
-# used here is idempotent (verified: running it twice produces the same
-# result, no duplicate marketplaces, no error on an already-installed plugin).
+# by copies; anything else at the destination is moved to a .bak- path.
 
 set -euo pipefail
 
@@ -29,7 +26,7 @@ REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_DIR="$REPO_ROOT/skills"
 
 # Written for OpenCode specifically (mentions oh-my-opencode-slim), so it
-# would misinform Claude Code / Codex / Kiro if exposed there. See
+# would misinform the other clients if exposed there. See
 # README.md.
 EXCLUDE_SKILLS=("reflect")
 
@@ -52,18 +49,27 @@ COPY_EXCLUDES=(".DS_Store" "__pycache__")
 DO_CLAUDE=false
 DO_CODEX=false
 DO_KIRO=false
+DO_ANTIGRAVITY=false
 PLUGINS_MODE="ask"   # ask | yes | no
 DRY_RUN=false
 ANY_FLAG=false
 
 usage() { sed -n '/^# Usage:/,/^#$/p' "$0" | sed 's/^# //; s/^#//'; }
 
+select_all() {
+  DO_CLAUDE=true
+  DO_CODEX=true
+  DO_KIRO=true
+  DO_ANTIGRAVITY=true
+}
+
 for arg in "$@"; do
   case "$arg" in
-    --all) DO_CLAUDE=true; DO_CODEX=true; DO_KIRO=true; ANY_FLAG=true ;;
+    --all) select_all; ANY_FLAG=true ;;
     --claude) DO_CLAUDE=true; ANY_FLAG=true ;;
     --codex) DO_CODEX=true; ANY_FLAG=true ;;
     --kiro) DO_KIRO=true; ANY_FLAG=true ;;
+    --antigravity) DO_ANTIGRAVITY=true; ANY_FLAG=true ;;
     --with-plugins) PLUGINS_MODE="yes" ;;
     --no-plugins) PLUGINS_MODE="no" ;;
     --dry-run) DRY_RUN=true ;;
@@ -80,7 +86,7 @@ run() {
   fi
 }
 
-# --- interactive menu, only if no --claude/--codex/--kiro/--all flag was passed ---
+# --- interactive menu when no client was selected ---
 if ! $ANY_FLAG; then
   echo "gonzales-skills-hardness — setup"
   echo
@@ -89,26 +95,99 @@ if ! $ANY_FLAG; then
   echo "  2) Codex"
   echo "  3) Kiro"
   echo "  4) Todas"
-  read -rp "Escolha (ex: '1 3', ou '4' para todas): " -a CHOICES
+  echo "  5) Antigravity"
+  read -rp "Escolha (ex: '1 3', ou '4' para todas): " -a CHOICES || CHOICES=()
   for c in "${CHOICES[@]:-}"; do
     case "$c" in
       1) DO_CLAUDE=true ;;
       2) DO_CODEX=true ;;
       3) DO_KIRO=true ;;
-      4) DO_CLAUDE=true; DO_CODEX=true; DO_KIRO=true ;;
+      4) select_all ;;
+      5) DO_ANTIGRAVITY=true ;;
     esac
   done
 fi
 
-if ! $DO_CLAUDE && ! $DO_CODEX && ! $DO_KIRO; then
+if ! $DO_CLAUDE && ! $DO_CODEX && ! $DO_KIRO && ! $DO_ANTIGRAVITY; then
   echo "Nada selecionado, saindo." >&2
   exit 1
 fi
 
 echo
-echo "Selecionado: $($DO_CLAUDE && echo -n 'Claude Code ') $($DO_CODEX && echo -n 'Codex ') $($DO_KIRO && echo -n 'Kiro ')"
+printf 'Selecionado:'
+$DO_CLAUDE && printf ' Claude Code'
+$DO_CODEX && printf ' Codex'
+$DO_KIRO && printf ' Kiro'
+$DO_ANTIGRAVITY && printf ' Antigravity'
+printf '\n'
 $DRY_RUN && echo "(modo dry-run: nada será alterado de fato)"
 echo
+
+if [ "$PLUGINS_MODE" = ask ]; then
+  PLUGINS_MODE=no
+  if ! $DRY_RUN && [ -t 0 ]; then
+    if read -rp "Instalar os plugins dos aplicativos selecionados? [y/N]: " answer &&
+       [[ "$answer" =~ ^[Yy]$ ]]; then
+      PLUGINS_MODE=yes
+    fi
+  fi
+fi
+
+setup_failures=''
+
+record_failure() {
+  setup_failures+="$1 / $2 — $3"$'\n'
+}
+
+attempt_install() {
+  local label="$1" dest="$2" diagnostic status
+  shift 2
+
+  # An if or || around the operation would disable errexit inside it.
+  # Keep stdout live and collect stderr from a strict subshell for the summary.
+  set +e
+  {
+    diagnostic="$({ set -e; "$@"; } 2>&1 >&3)"
+    status=$?
+  } 3>&1
+  set -e
+
+  if [ "$status" -ne 0 ]; then
+    record_failure "$label" "$dest" "status $status${diagnostic:+ — $diagnostic}"
+  elif [ -n "$diagnostic" ]; then
+    printf '%s\n' "$diagnostic" >&2
+  fi
+}
+
+# Check the nearest existing ancestor when a destination directory is missing.
+check_install_directory() {
+  local dir="${1:-/}" needs_write="${2:-false}"
+  [[ "$dir" = /* ]] || dir="$PWD/$dir"
+  while [[ ! -e "$dir" && ! -L "$dir" ]]; do
+    dir="${dir%/*}"
+    dir="${dir:-/}"
+    needs_write=true
+  done
+
+  if [ ! -d "$dir" ]; then
+    printf 'o caminho não é um diretório: %s\n' "$dir" >&2
+    return 1
+  fi
+  if [ ! -x "$dir" ]; then
+    printf 'diretório sem permissão de travessia: %s\n' "$dir" >&2
+    return 1
+  fi
+  if $needs_write && [ ! -w "$dir" ]; then
+    printf 'diretório sem permissão de escrita: %s\n' "$dir" >&2
+    return 1
+  fi
+}
+
+# Make staged operations exit through their cleanup traps on Bash 3.2.
+exit_on_signal() {
+  trap 'exit 130' INT
+  trap 'exit 143' TERM
+}
 
 # --- skills: one real copy per tool's user-scope skill directory ---
 
@@ -122,7 +201,18 @@ same_content() {
   diff "${args[@]}" "$src" "$dest" >/dev/null 2>&1
 }
 
-copy_skill() {
+back_up_skill() {
+  local dest="$1" base candidate index=0
+  base="$dest.bak-$(date +%s)"
+  candidate="$base"
+  while [ -e "$candidate" ] || [ -L "$candidate" ]; do
+    index=$((index + 1))
+    candidate="$base-$index"
+  done
+  mv "$dest" "$candidate"
+}
+
+copy_skill() (
   local dest_root="$1" name="$2"
   local dest="$dest_root/$name"
   local src="$SKILLS_DIR/$name"
@@ -158,6 +248,15 @@ copy_skill() {
     action="install"
   fi
 
+  check_install_directory "$dest_root" true
+  if [ "$action" = update ]; then
+    # A nonempty directory needs write and search access to remove its children.
+    local directory
+    find "$dest" -type d ! -empty -print0 |
+      while IFS= read -r -d '' directory; do
+        check_install_directory "$directory" true
+      done
+  fi
   if $DRY_RUN; then
     case "$action" in
       install) printf '  [dry-run] %s: instalar (de %s)\n' "$name" "$src" ;;
@@ -168,30 +267,49 @@ copy_skill() {
     return
   fi
 
+  # Prepare the whole managed copy before moving the existing skill.
+  local e
+  # The EXIT trap can outlive local variables inside a Bash 3.2 substitution.
+  skill_staging="$(mktemp -d "$dest_root/.install.XXXXXXXX")"
+  trap 'rm -rf "$skill_staging"' EXIT
+  exit_on_signal
+  cp -Rp "$src" "$skill_staging/$name"
+  for e in "${COPY_EXCLUDES[@]}"; do
+    find "$skill_staging/$name" -name "$e" -prune -exec rm -rf {} +
+  done
+  printf '%s\n' "$src" > "$skill_staging/$name/$MARKER"
+
   case "$action" in
     relink) rm "$dest" ;;
     update) rm -rf "$dest" ;;
-    backup) mv "$dest" "$dest.bak-$(date +%s)" ;;
+    backup) back_up_skill "$dest" ;;
   esac
-
-  cp -Rp "$src" "$dest"
-  local e
-  for e in "${COPY_EXCLUDES[@]}"; do
-    find "$dest" -name "$e" -prune -exec rm -rf {} +
-  done
-  printf '%s\n' "$src" > "$dest/$MARKER"
+  mv "$skill_staging/$name" "$dest"
   echo "  + $name: $verb (de $src)"
-}
+)
 
 install_skills_for() {
-  local label="$1" dest_root="$2"
+  local label="$1" dest_root="$2" output name skill_path
   echo "== Skills: $label ($dest_root) =="
-  run mkdir -p "$dest_root"
+  if output="$(
+    {
+      if $DRY_RUN; then
+        check_install_directory "$dest_root" || exit
+      fi
+      run mkdir -p "$dest_root"
+    } 2>&1
+  )"; then
+    [ -z "$output" ] || printf '%s\n' "$output"
+  else
+    record_failure "$label" "$dest_root" "falha ao criar o diretório de skills (status $?)${output:+ — $output}"
+    echo
+    return
+  fi
   for skill_path in "$SKILLS_DIR"/*/; do
-    local name
+    [ -f "$skill_path/SKILL.md" ] || continue
     name="$(basename "$skill_path")"
     [[ " ${EXCLUDE_SKILLS[*]} " == *" $name "* ]] && continue
-    copy_skill "$dest_root" "$name"
+    attempt_install "$label" "$dest_root/$name" copy_skill "$dest_root" "$name"
   done
   echo
 }
@@ -199,129 +317,325 @@ install_skills_for() {
 $DO_CLAUDE && install_skills_for "Claude Code" "$HOME/.claude/skills"
 $DO_CODEX  && install_skills_for "Codex"       "$HOME/.agents/skills"
 $DO_KIRO   && install_skills_for "Kiro"        "$HOME/.kiro/skills"
+$DO_ANTIGRAVITY && install_skills_for "Antigravity" "$HOME/.gemini/config/skills"
 
 # --- guidelines: one marker-delimited block per tool's global instruction file ---
+
+copy_text_with_final_newline() {
+  local lines
+  cat "$1"
+  if [ -s "$1" ]; then
+    lines="$(tail -c 1 "$1" | wc -l)"
+    if [ "$lines" -eq 0 ]; then
+      printf '\n'
+    fi
+  fi
+}
 
 # The exact text that goes between the markers: a source pointer (same role as
 # the .installed-from marker for skills) followed by the guidelines themselves.
 guidelines_block() {
   printf '%s\n' "$G_START"
   printf '<!-- source: %s. Installed by setup.sh; edit the source, then re-run. -->\n' "$GUIDELINES_SRC"
-  cat "$GUIDELINES_SRC"
-  printf '%s\n' "$G_END"
+  copy_text_with_final_newline "$GUIDELINES_SRC"
+  printf '%s' "$G_END"
 }
+
+guidelines_bounds() {
+  # BSD awk stops at a NUL byte. Substitute an inert byte for the scan to
+  # keep offsets accurate. The output is assembled from the original file.
+  LC_ALL=C tr '\000' '\001' < "$1" |
+  LC_ALL=C awk -v s="$G_START" -v e="$G_END" '
+    function invalid(reason) {
+      print reason > "/dev/stderr"
+      failed = 1
+      exit 1
+    }
+    {
+      line = $0
+      sub(/\r$/, "", line)
+      if (index(line, s) || index(line, e)) {
+        if (line != s && line != e) invalid("marcador embutido em outra linha")
+        if (line == s) {
+          if (opened) invalid("marcador de abertura repetido")
+          opened = 1
+          first = offset + 0
+        } else {
+          if (!opened || closed) invalid("marcador de fechamento fora de ordem ou repetido")
+          closed = 1
+          last = offset + length(e)
+        }
+      }
+      offset += length($0) + 1
+    }
+    END {
+      if (failed) exit 1
+      if (opened && !closed) invalid("marcador de abertura sem fechamento")
+      if (closed) printf "%.0f %.0f\n", first, last
+      else print "anexar"
+    }'
+}
+
+guidelines_content() {
+  local dest="$1" bounds="$2" first last
+  case "$bounds" in
+    criar)
+      guidelines_block
+      printf '\n'
+      ;;
+    anexar)
+      copy_text_with_final_newline "$dest"
+      printf '\n'
+      guidelines_block
+      printf '\n'
+      ;;
+    *)
+      # The closing marker's original line ending belongs to the suffix.
+      first="${bounds%% *}"
+      last="${bounds#* }"
+      if [ "$first" -gt 0 ]; then
+        head -c "$first" "$dest"
+      fi
+      guidelines_block
+      tail -c "+$((last + 1))" "$dest"
+      ;;
+  esac
+}
+
+compare_guidelines() {
+  local comparison=0 diagnostic
+  diagnostic="$(cmp - "$1" 2>&1 >/dev/null)" || comparison=$?
+  # Let the producer finish even if cmp stops reading at the first difference.
+  cat >/dev/null
+  if [ "$comparison" -gt 1 ]; then
+    printf 'falha ao comparar as guidelines%s\n' "${diagnostic:+ — $diagnostic}" >&2
+    return "$comparison"
+  fi
+  printf '%s' "$comparison"
+}
+
+# Resolve the final symlink chain so publishing replaces the target file.
+resolve_guidelines_target() {
+  local path="$1" link
+  while [[ -f "$path" && -L "$path" ]]; do
+    # A sentinel keeps command substitution from trimming a filename's newline.
+    link="$(readlink -n "$path" && printf '.')" || return
+    link="${link%.}"
+    case "$link" in
+      /*) path="$link" ;;
+      *) path="${path%/*}/$link" ;;
+    esac
+  done
+  printf '%s.' "$path"
+}
+
+guidelines_metadata() {
+  stat -c '%h %a %u:%g' "$1" 2>/dev/null || stat -f '%l %Mp%Lp %u:%g' "$1"
+}
+
+publish_guidelines() (
+  local target="$1" content="$2" metadata="$3"
+  local parent="${target%/*}/" mode prepared_metadata
+  mkdir -p "$parent"
+  guidelines_staging="$(umask 077 && mktemp -d "${parent}.guidelines.XXXXXXXX")"
+  guidelines_candidate="$guidelines_staging/${target##*/}"
+  # A macOS ACL copied from the original can deny deletion of the staging file.
+  trap 'if ! rm -rf "$guidelines_staging" 2>/dev/null; then
+    chmod -N "$guidelines_candidate" 2>/dev/null || :
+    rm -rf "$guidelines_staging"
+  fi' EXIT
+  exit_on_signal
+
+  if [ -n "$metadata" ]; then
+    cp -p "$target" "$guidelines_candidate"
+  fi
+  cat "$content" > "$guidelines_candidate"
+  if [ -n "$metadata" ]; then
+    mode="${metadata#* }"
+    chmod "${mode%% *}" "$guidelines_candidate"
+    prepared_metadata="$(guidelines_metadata "$guidelines_candidate")"
+    if [ "${prepared_metadata#* }" != "${metadata#* }" ]; then
+      printf 'falha ao preservar o modo, o proprietário e o grupo do arquivo: %s\n' "$target" >&2
+      return 1
+    fi
+  fi
+  mv -f "$guidelines_candidate" "$parent"
+)
+
+update_guidelines() (
+  local dest="$1"
+  local bounds=criar
+  if [ -f "$dest" ]; then
+    bounds="$(guidelines_bounds "$dest")"
+  elif [ -e "$dest" ] || [ -L "$dest" ]; then
+    printf 'destino das guidelines não é um arquivo regular\n' >&2
+    return 1
+  fi
+
+  local action verb
+  case "$bounds" in
+    criar)  action="criar o arquivo"; verb="instalado" ;;
+    anexar) action="anexar ao final"; verb="anexado ao final"
+      echo "  ! $dest já existe e não tem o bloco de guidelines: o bloco será anexado ao final do arquivo, o conteúdo atual fica como está"
+      ;;
+    *)      action="substituir o bloco existente"; verb="atualizado" ;;
+  esac
+
+  local comparison=1
+  if [ "$bounds" != criar ]; then
+    comparison="$(set -e; guidelines_content "$dest" "$bounds" | compare_guidelines "$dest")"
+  fi
+
+  if [ "$comparison" -eq 0 ]; then
+    echo "  = guidelines (já instalado, sem mudanças)"
+    return
+  fi
+
+  local target="$dest" metadata=''
+  if [ "$bounds" != criar ]; then
+    target="$(resolve_guidelines_target "$dest")"
+    target="${target%.}"
+    if [ ! -w "$target" ]; then
+      printf 'arquivo sem permissão de escrita: %s\n' "$target" >&2
+      return 1
+    fi
+    metadata="$(guidelines_metadata "$target")"
+    if [ "${metadata%% *}" -gt 1 ]; then
+      # Renaming over this path would detach it from the other hard links.
+      printf 'o arquivo tem múltiplos hard links e não pode ser substituído: %s\n' "$target" >&2
+      return 1
+    fi
+  fi
+  check_install_directory "${target%/*}" true
+  if $DRY_RUN; then
+    printf '  [dry-run] guidelines -> %s (%s)\n' "$dest" "$action"
+  else
+    guidelines_tmp="$(umask 077 && mktemp "${TMPDIR:-/tmp}/project-guidelines.XXXXXXXX")"
+    trap 'rm -f "$guidelines_tmp"' EXIT
+    exit_on_signal
+    guidelines_content "$dest" "$bounds" > "$guidelines_tmp"
+    publish_guidelines "$target" "$guidelines_tmp" "$metadata"
+    echo "  + guidelines: $verb (de $GUIDELINES_SRC)"
+  fi
+)
 
 install_guidelines() {
   local label="$1" dest="$2"
   echo "== Guidelines: $label ($dest) =="
-
-  # Decide what this run would do before touching anything, so dry-run can
-  # report the same answer the real run acts on.
-  local action
-  if [ ! -f "$dest" ]; then
-    action="criar"
-  elif grep -qF -- "$G_START" "$dest" && grep -qF -- "$G_END" "$dest"; then
-    action="substituir"
-  else
-    action="anexar"
-    echo "  ! $dest já existe e não tem o bloco de guidelines: o bloco será anexado ao final do arquivo, o conteúdo atual fica como está"
-  fi
-
-  # Build the would-be result in a temp file first, so both modes can tell a
-  # no-op apart from a real change.
-  local block tmp verb
-  block="$(mktemp)"; tmp="$(mktemp)"
-  guidelines_block > "$block"
-
-  case "$action" in
-    criar)
-      cp "$block" "$tmp"
-      verb="instalado"
-      ;;
-    substituir)
-      # Replace only what sits between our markers; everything else is left as is.
-      awk -v s="$G_START" -v e="$G_END" -v bf="$block" '
-        index($0, s) && !done { while ((getline line < bf) > 0) print line; close(bf); skip=1; next }
-        skip && index($0, e)   { skip=0; done=1; next }
-        !skip                  { print }
-      ' "$dest" > "$tmp"
-      verb="atualizado"
-      ;;
-    anexar)
-      # Someone else's content, no block of ours yet: append after a blank line.
-      cp "$dest" "$tmp"
-      [ -s "$tmp" ] && [ "$(tail -c1 "$tmp" | wc -l)" -eq 0 ] && echo >> "$tmp"
-      echo >> "$tmp"
-      cat "$block" >> "$tmp"
-      verb="anexado ao final"
-      ;;
-  esac
-
-  if [ -f "$dest" ] && cmp -s "$tmp" "$dest"; then
-    echo "  = guidelines (já instalado, sem mudanças)"
-  elif $DRY_RUN; then
-    case "$action" in
-      criar)      printf '  [dry-run] guidelines -> %s (criar o arquivo)\n' "$dest" ;;
-      substituir) printf '  [dry-run] guidelines -> %s (substituir o bloco existente)\n' "$dest" ;;
-      anexar)     printf '  [dry-run] guidelines -> %s (anexar ao final)\n' "$dest" ;;
-    esac
-  else
-    mkdir -p "$(dirname "$dest")"
-    cat "$tmp" > "$dest"   # not mv: keeps an existing file's mode, and a new one gets the umask default
-    echo "  + guidelines: $verb (de $GUIDELINES_SRC)"
-  fi
-  rm -f "$block" "$tmp"
+  attempt_install "$label" "$dest" update_guidelines "$dest"
   echo
 }
 
 $DO_CLAUDE && install_guidelines "Claude Code" "$HOME/.claude/rules/project-guidelines.md"
 $DO_CODEX  && install_guidelines "Codex"       "$HOME/.codex/AGENTS.md"
 $DO_KIRO   && install_guidelines "Kiro"        "$HOME/.kiro/steering/project-guidelines.md"
+$DO_ANTIGRAVITY && install_guidelines "Antigravity" "$HOME/.gemini/AGENTS.md"
 
-if $DO_KIRO; then
-  echo "Kiro: ~/.kiro/skills é o caminho confirmado que o Kiro lê (open Agent Skills spec)."
+# --- optional catalog packages ---
+antigravity_install_failed=false
+
+install_plugin() {
+  local app="$1" id="$2"
+  shift 2
+  if run "$@"; then
+    $DRY_RUN || printf '  + %s / %s\n' "$app" "$id"
+  else
+    record_failure "$app" "$id" "falha na instalação (status $?)"
+    if [ "$app" = Antigravity ]; then
+      antigravity_install_failed=true
+    fi
+  fi
+}
+
+install_marketplace_plugins() {
+  local app="$1" cli="$2" market="$3" source="$4" id
+  shift 4
+  local register=("$cli" plugin marketplace add "$source")
+  if [ "$cli" = claude ]; then
+    register+=(--scope user)
+  fi
+  if ! run "${register[@]}"; then
+    for id in "$@"; do
+      record_failure "$app" "$id" "falha ao registrar o marketplace $market ($source)"
+    done
+    return
+  fi
+  for id in "$@"; do
+    if [ "$cli" = claude ]; then
+      install_plugin "$app" "$id" claude plugin install "$id@$market" --scope user -y
+    else
+      install_plugin "$app" "$id" codex plugin add "$id@$market"
+    fi
+  done
+}
+
+install_claude_plugins() {
+  echo "== Plugins: Claude Code =="
+  install_marketplace_plugins "Claude Code" claude claude-plugins-official anthropics/claude-plugins-official \
+    code-review context7 frontend-design playwright ralph-loop stripe superdesign superpowers terraform
+  echo
+}
+
+install_codex_plugins() {
+  echo "== Plugins: Codex =="
+  install_plugin Codex superpowers codex plugin add superpowers@openai-api-curated
+  install_plugin Codex stripe codex plugin add stripe@openai-api-curated
+  install_marketplace_plugins Codex codex claude-plugins-official anthropics/claude-plugins-official \
+    code-review context7 frontend-design playwright ralph-loop terraform
+  install_marketplace_plugins Codex codex superdesign superdesigndev/superdesign-skill superdesign
+  echo
+}
+
+install_antigravity_plugins() {
+  local id unavailable=''
+  echo "== Plugins: Antigravity =="
+  if ! $DRY_RUN && ! { command -v agy >/dev/null &&
+    agy plugin --help 2>&1 | grep -E '^[[:space:]]*install[[:space:]]' >/dev/null; }; then
+    unavailable="agy plugin install indisponível. Consulte o catálogo do Antigravity."
+  fi
+  for id in context7 stripe superpowers; do
+    if [ -n "$unavailable" ]; then
+      record_failure Antigravity "$id" "$unavailable"
+    else
+      install_plugin Antigravity "$id" agy plugin install "$id@antigravity-plugins-partners"
+    fi
+  done
+  echo
+}
+
+install_kiro_plugins() {
+  local id unavailable=''
+  echo "== Powers: Kiro =="
+  if ! $DRY_RUN && ! { command -v kiro-cli >/dev/null &&
+    kiro-cli powers install --help >/dev/null 2>&1; }; then
+    unavailable="kiro-cli powers install indisponível. Abra Powers na IDE."
+  fi
+  for id in context7 stripe terraform; do
+    if [ -n "$unavailable" ]; then
+      record_failure Kiro "$id" "$unavailable"
+    else
+      install_plugin Kiro "$id" kiro-cli powers install "$id"
+    fi
+  done
+  echo
+}
+
+if [ "$PLUGINS_MODE" = yes ]; then
+  $DO_CLAUDE && install_claude_plugins
+  $DO_CODEX && install_codex_plugins
+  $DO_ANTIGRAVITY && install_antigravity_plugins
+  $DO_KIRO && install_kiro_plugins
+else
+  echo "Plugins não instalados. Comandos e mais detalhes em README.md."
   echo
 fi
 
-# --- plugins: only relevant for Claude Code and Codex ---
-if $DO_CLAUDE || $DO_CODEX; then
-  if [ "$PLUGINS_MODE" = "ask" ] && ! $DRY_RUN; then
-    read -rp "Instalar também os plugins curados (Claude Code / Codex)? [y/N]: " ANSWER
-    [[ "$ANSWER" =~ ^[Yy]$ ]] && PLUGINS_MODE="yes" || PLUGINS_MODE="no"
+if [ -n "$setup_failures" ]; then
+  printf 'Falhas na configuração\n%s' "$setup_failures" >&2
+  if $antigravity_install_failed; then
+    printf '%s\n' 'Confira o login no agy ou use o catálogo do Antigravity no App ou na IDE.' >&2
   fi
-
-  if [ "$PLUGINS_MODE" = "yes" ]; then
-    if $DO_CLAUDE; then
-      echo "== Plugins: Claude Code (marketplace claude-plugins-official, scope user) =="
-      run claude plugin marketplace add anthropics/claude-plugins-official --scope user
-      for p in code-review context7 frontend-design playwright ralph-loop stripe superdesign superpowers terraform; do
-        run claude plugin install "$p@claude-plugins-official" --scope user -y \
-          || echo "  ! falhou: $p (confira manualmente)"
-      done
-      echo
-    fi
-
-    if $DO_CODEX; then
-      echo "== Plugins: Codex =="
-      # Já vêm na marketplace curada da própria OpenAI, sem precisar de marketplace add.
-      run codex plugin add superpowers@openai-api-curated || echo "  ! falhou: superpowers"
-      run codex plugin add stripe@openai-api-curated || echo "  ! falhou: stripe"
-
-      run codex plugin marketplace add anthropics/claude-plugins-official
-      for p in code-review context7 frontend-design playwright ralph-loop terraform; do
-        run codex plugin add "$p@claude-plugins-official" \
-          || echo "  ! falhou: $p (confira manualmente)"
-      done
-
-      # Repo próprio, nome da marketplace vem do plugin.json (não do nome do repo).
-      run codex plugin marketplace add superdesigndev/superdesign-skill
-      run codex plugin add superdesign@superdesign || echo "  ! falhou: superdesign"
-      echo
-    fi
-  else
-    echo "Plugins não instalados. Comandos e mais detalhes em README.md."
-    echo
-  fi
+  exit 1
 fi
 
 echo "Pronto."
