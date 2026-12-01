@@ -3,8 +3,9 @@
 My personal curation of Agent Skills and plugins for coding agents. This isn't
 a general-purpose skill store — it's the specific set I picked, adapted, and
 cross-wired to work the way I work, across whichever of **Claude Code**,
-**Codex**, or **Kiro** I happen to be using that day. Clone it, run
-`./setup.sh`, pick your tool(s), and you get the same skills and plugins I use.
+**Codex**, **Kiro**, or **Google Antigravity** I happen to be using that day. Clone it, run
+`./setup.sh`, pick your tool(s), and install the shared skills and the
+catalog packages available for each client.
 
 ## What's in here
 
@@ -14,91 +15,81 @@ cross-wired to work the way I work, across whichever of **Claude Code**,
   principles, the `ub-mode` coding contract for implementation workflows,
   plus my additions), installed into each tool's global instruction file.
   Same rule: edit only here. See "Guidelines" below.
-- `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` — symlink farms so
-  Claude Code, Codex, and Kiro each see the same skills without three copies
-  of the content.
-- `setup.sh` — installs the skills and the guidelines (and, optionally, the
-  curated plugins) into your actual tool config, not just inside this repo.
-  Skills land there as real copies, not symlinks; the guidelines as a
-  marker-delimited block.
+- `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` point each client
+  to the same project skills.
+- `setup.sh` installs user-scope copies of the skills and a marked block
+  of guidelines. It can also install each client's selected catalog packages.
 
 ## Quick start
 
 ```bash
-git clone <this-repo>
+git clone <this-repo> gonzales-skills-harness
 cd gonzales-skills-harness
 ./setup.sh                       # interactive menu
-./setup.sh --all                 # all three tools, skills only
+./setup.sh --all                 # all four tools
 ./setup.sh --claude --codex      # pick tools via flags
+./setup.sh --antigravity --no-plugins  # Antigravity skills and guidelines
 ./setup.sh --all --with-plugins  # also install the curated plugins, no prompt
 ./setup.sh --all --dry-run       # show what it would do, change nothing
 ```
 
-Skills are installed as **user-scope copies** (`~/.claude/skills`,
-`~/.agents/skills` for Codex, `~/.kiro/skills`), so they work in every project
-afterward, not just inside this repo, and keep working even if you move or
-delete this clone. The guidelines go in next to them (see "Guidelines"
-below). Because they are copies, **edits in `skills/` or `guidelines/` only
-reach the global install when you re-run `./setup.sh`**. Plugins are installed with
-`claude plugin install ... --scope user -y` and `codex plugin add ...` — the
-same commands listed in the tables below, just automated. Kiro has no plugin
-system, so it never enters that part.
+In an interactive terminal, `--all` offers plugins once. Press Enter to
+install skills and guidelines only. Without a terminal, `--all` defaults to
+skills and guidelines. Use `--with-plugins` to include the catalog packages.
 
-Re-running the script is safe. Every copy it makes carries a
-`.installed-from` marker file (containing the source path), which is how it
-tells its own installs apart from anything else at the destination:
+The 14 skills are installed as **user-scope copies** in `~/.claude/skills`,
+`~/.agents/skills` (Codex), `~/.kiro/skills`, and `~/.gemini/config/skills`
+(Antigravity). They include references and scripts and keep working if you
+move or delete the clone. Re-run `./setup.sh` to publish edits from
+`skills/` and `guidelines/` to the global destinations below.
 
-- its own copies are refreshed when the source changed and left alone when it
-  didn't;
-- symlinks left behind by older versions of this script (which used to link
-  instead of copy) are replaced by copies;
-- anything else found at the destination is moved aside as `.bak-<timestamp>`
-  instead of being overwritten;
-- the guidelines block is replaced in place between its two markers; whatever
-  else lives in the same file (your own notes, a block another plugin wrote)
-  is left untouched;
-- marketplace registrations and plugin installs are never duplicated (both
-  commands are idempotent).
+`.installed-from` records the source path of each managed copy. Re-running
+setup keeps identical copies, refreshes changed ones, and converts links
+from earlier versions that point to this checkout. Other destinations move
+to a unique `.bak-<timestamp>` path before the new copy takes their place.
+Make your edits in `skills/<name>/`. Setup replaces the whole managed copy
+when it differs from the source, including any files you added locally.
 
-`--dry-run` runs those same checks against your real destinations and prints
-the decision per skill (unchanged, update, convert old link, back up and
-install, install) and per guidelines file, without writing anything.
+`--no-plugins` works without vendor CLIs. With `--with-plugins`, each CLI
+manages its own registrations and packages. Setup tries independent installs
+after a failure, preserves the CLI's diagnostic, and exits with an error
+listing the affected packages. The installed skills and guidelines remain
+available while you resolve the failure and retry.
+
+`--dry-run` checks the selected destinations, reports which files would
+change, and prints the requested plugin commands. It makes zero vendor CLI
+calls and leaves the profile untouched.
 
 ## How it works
 
-All three tools implement the same open Agent Skills spec
-(agentskills.io/specification): a directory named after the skill, containing
-a `SKILL.md` with `name` + `description` frontmatter. What differs between
-them is **where each one looks for that directory**, not the file format —
-so one canonical source covers all of them. Inside this repo (project scope)
-that is done with three symlink trees; in your home directory (user scope)
-`setup.sh` makes real copies.
+All four clients use the Agent Skills format.
+Each skill has a directory with a `SKILL.md` that declares its `name` and
+`description`. Three symlink trees handle project discovery, and `setup.sh`
+makes user-scope copies. [Agent Skills specification](https://agentskills.io/specification)
 
 - `skills/<name>/` — the source. Edit here.
 - `.claude/skills/<name>` → symlink to `../../skills/<name>` (Claude Code,
   project scope).
-- `.agents/skills/<name>` → symlink to `../../skills/<name>` (Codex; confirmed
-  by reading `codex-rs/ext/skills` — it scans `.agents/skills` at every
-  directory between the repo root and the cwd).
+- `.agents/skills/<name>` → symlink to `../../skills/<name>` (Codex and
+  Antigravity App, CLI, and IDE).
 - `.kiro/skills/<name>` → symlink to `../../skills/<name>` (Kiro workspace
-  skills; confirmed against a real Kiro install).
+  skills). Kiro CLI 3.7.1+ also discovers `.agents/skills/` and
+  `~/.agents/skills/`, and gives `.kiro/skills/` priority in the same scope.
+  [Kiro CLI 3.7.1](https://kiro.dev/changelog/cli/3-7/#patch-3-7-1)
 
-Editing `skills/<name>/SKILL.md` propagates instantly to all three tools
-**when they run inside this repo** — zero content duplication at project
-scope. The user-scope copies in your home directory are independent files:
-re-run `./setup.sh` after editing to refresh them. Git tracks the in-repo
-trees as real symlinks (mode `120000`), so a clone on macOS/Linux just works.
-**Caveat:** symlinks don't survive a `git clone` on Windows without
-`git config core.symlinks true` (and Developer Mode / admin rights) — without
-that, they land as text files containing a path instead of directories. The
-user-scope install is not affected, since `setup.sh` copies.
+The project links resolve directly to `skills/`. Git tracks them as symlinks
+(mode `120000`) on macOS and Linux. On Windows, project links require
+`git config core.symlinks true` and Developer Mode or admin rights. The
+user-scope installer uses independent copies.
 
-`skills/reflect/` is deliberately **not** in any of the three symlink trees,
-and `setup.sh` skips it as well.
-Its body is written for OpenCode specifically (mentions `oh-my-opencode-slim`,
-OpenCode logs), so surfacing it in Claude Code, Codex, or Kiro would instruct
-the agent about a tool it isn't running. The frontmatter format is compatible;
-the content isn't.
+In Antigravity, check *Customizations* or `/skills` to see which copy is
+active. In the CLI, a skill of the same name under
+`~/.gemini/antigravity-cli/skills/` or `~/.gemini/skills/` can take priority
+over `~/.gemini/config/skills/`. In Kiro, check *Agent Skills*.
+[Antigravity discovery and precedence](https://antigravity.google/docs/customization-discovery/) · [Kiro skills](https://kiro.dev/docs/skills/)
+
+`skills/reflect/` targets OpenCode and `oh-my-opencode-slim`. The project
+links and `setup.sh` cover the other 14 skills.
 
 ## Guidelines
 
@@ -118,24 +109,28 @@ principle about deleting temporary work (scratch files, downloaded archives,
 throwaway clones, worktrees) before reporting done, and passing that
 instruction on to any sub-agent it spawns.
 
-Each tool has one global file it always reads; `setup.sh` writes the
-guidelines there as a block between `<!-- project-guidelines:start -->` and
-`<!-- project-guidelines:end -->`, with the source path on the first line
-inside the block:
+`setup.sh` puts the guidelines between `<!-- project-guidelines:start -->`
+and `<!-- project-guidelines:end -->`. The first line inside the block
+records the source path.
 
 | Tool | Destination | Why there |
 |---|---|---|
 | Claude Code | `~/.claude/rules/project-guidelines.md` | User-level rules apply to every project and load before project rules. A file of our own, so a `~/.claude/CLAUDE.md` you write by hand is never touched |
 | Codex | `~/.codex/AGENTS.md` | Codex's global instruction file, loaded before the project's own `AGENTS.md` (verified in `codex-rs/codex-home/src/instructions/mod.rs`). The block coexists with whatever is already there (the context7 plugin writes its own `<!-- context7 -->` block into this file). Caveat: Codex checks `~/.codex/AGENTS.override.md` first and, if that exists and is non-empty, ignores `AGENTS.md` entirely, so don't create one, or move the block there |
 | Kiro | `~/.kiro/steering/project-guidelines.md` | Global steering; files without frontmatter are "always included", which is what we want |
+| Antigravity | `~/.gemini/AGENTS.md` | Global rules for App, CLI, and IDE. The block uses plain Markdown and is always active. [Antigravity rules](https://antigravity.google/docs/rules/) |
 
-Behavior on each run: file missing, create it with the block; markers
-present, replace only what sits between them; file present without markers,
-warn that the file exists and that the block will be appended, then append
-it at the end after a blank line; content identical, report "sem mudanças"
-and change nothing. `--dry-run` runs the same checks and prints either
-"sem mudanças" or which of the three actions it would take, including that
-warning, and writes nothing.
+Setup creates a missing file, adds the block after a blank line in an
+unmarked file, or replaces an existing block. A replacement preserves every
+byte outside the delimiters, including the original line ending after the
+closing marker. If the resulting file matches, setup keeps the file and its
+timestamp. Malformed markers produce an error with the file path and reason
+in both install and dry-run mode and leave that file intact.
+
+Setup writes the complete update beside the target file before publishing it
+with a rename. Symbolic links keep pointing to the updated file. If several
+hard links share a file that needs an update, setup reports the path and
+leaves the shared file intact.
 
 The file is deliberately small (~150 lines, still well under Codex's 32 KiB
 combined instruction-file cap): it costs tokens in every session. The full
@@ -147,36 +142,38 @@ no copy at the repo root, so nothing loads twice when working here.
 
 ## Supported tools
 
-| Skill | Claude Code | Codex | Kiro | Notes |
-|---|---|---|---|---|
-| `grill-me` | ✅ native (`disable-model-invocation`) | ✅ via `agents/openai.yaml` (`allow_implicit_invocation: false`) | ⚠️ works, but no "manual-only" equivalent — Kiro may auto-invoke it from the description | Depends on `grilling/` also being reachable |
-| `grill-with-docs` | ✅ native | ✅ via `agents/openai.yaml` | ⚠️ same as above | Depends on `grilling/` + `domain-modeling/` |
-| `grilling` | ✅ | ✅ | ✅ | — |
-| `domain-modeling` | ✅ | ✅ | ✅ | — |
-| `handoff` | ✅ native | ✅ via `agents/openai.yaml` | ⚠️ same as above | — |
-| `teach` | ✅ native | ✅ via `agents/openai.yaml` | ⚠️ same as above | Stateful workspace (files in the cwd) — works on any harness with file access |
-| `codebase-design` | ✅ | ✅ | ✅ | `DESIGN-IT-TWICE.md` asks for 3+ parallel sub-agents — confirmed on all three: Claude Code (Task/Agent), Codex (built-in multiagent), Kiro (runs agents in parallel) |
-| `research` | ✅ (spawns a background agent) | ⚠️ plausible, not tested | ✅ (Kiro runs agents in parallel) | Same sub-agent/background capability as above |
-| `diagram-design` | ✅ | ✅ | ✅ | Only needs bash + python3, present on all three |
-| `drawio` | ✅ | ✅ (`argument-hint` is ignored; the body states the format convention) | ✅ | Native `.drawio` output with official AWS icons. PNG/SVG/PDF export and Mermaid conversion need the draw.io Desktop CLI; without it the skill still delivers the `.drawio`. `scripts/validate-drawio.sh` needs `python3` (`xmllint` optional). Trigger overlap with `diagram-design` on "architecture/flowchart": drawio keys on `.drawio`/AWS icons, diagram-design on HTML/SVG |
-| `skill-creator` | ✅ (already ships "Claude.ai-specific" and "Cowork-specific" sections) | ✅ for the core loop; the parallel eval step depends on sub-agents | ✅ | — |
-| `frontend-design` | ✅ | ✅ | ✅ | Plain prose, no tool-specific dependency |
-| `verification-planning` | ✅ | ✅ (frontmatter only has `name`+`description`, no Claude-only field) | ✅ | References `@librarian` — a project-specific agent/skill mention. Only resolves if something named `librarian` exists in the harness running it; otherwise step 4 (research) loses that shortcut and needs another path. Points at `ub-mode` for the coding loop after the evidence path is set |
-| `ub-mode` | ✅ | ✅ (`agents/openai.yaml` display metadata only; may be auto-invoked for coding) | ✅ | Default coding discipline. Soft gates (crapper/dryer/mutator or project equivalents). Also contracted in `guidelines/AGENTS.md` so coding sub-agents inherit it |
+| Skill | Claude Code | Codex | Kiro | Antigravity | Runtime requirements |
+|---|---|---|---|---|---|
+| `grill-me` | Manual | Manual | Slash or description | Shares `/grill-me` with a built-in command | Project skill calls `grilling` |
+| `grill-with-docs` | Manual | Manual | Slash or description | Slash invocation documented for skills | Uses `grilling` and `domain-modeling` |
+| `grilling` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | User interaction |
+| `domain-modeling` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Workspace file access |
+| `handoff` | Manual | Manual | Slash or description | Slash invocation documented for skills | Workspace file access |
+| `teach` | Manual | Manual | Slash or description | Slash invocation documented for skills | Maintains learning files in the working directory |
+| `codebase-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | `DESIGN-IT-TWICE.md` needs at least three parallel subagents |
+| `research` | Delegation | Delegation available. Skill run unverified | Delegation | Delegation | Uses a research subagent and access to primary sources |
+| `diagram-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Bundled checks use Python. PNG export uses Playwright and Chromium |
+| `drawio` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Produces native `.drawio` files. PNG/SVG/PDF export and Mermaid conversion need the draw.io Desktop CLI. The bundled validator needs Python 3 and can use `xmllint` |
+| `skill-creator` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Parallel evals need subagents. Packaging needs Python with PyYAML and the `present_files` tool. Description optimization requires `claude -p` |
+| `frontend-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Design guidance included in basic setup |
+| `verification-planning` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Uses `ub-mode` for implementation and delegates research when evidence is missing |
+| `ub-mode` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Uses project checks or the optional quality-gate tools below |
 
-`disable-model-invocation` and `argument-hint` are Claude Code extensions that
-**don't exist** in the open spec or in Codex's parser — Codex silently ignores
-both (confirmed by reading `codex-rs/skills/src/parser.rs`: it only reads
-`name`, `description`, `metadata.short-description`). That's why the four
-skills using `disable-model-invocation: true` (grill-me, grill-with-docs,
-handoff, teach) each got a companion `agents/openai.yaml` — the one file Codex
-reads natively to replicate that behavior (real schema, not a third-party
-convention: `policy.allow_implicit_invocation: false`). The other four
-mattpocock skills (grilling, domain-modeling, codebase-design, research) ship an
-`agents/openai.yaml` too, carrying only display metadata (`display_name`,
-`short_description`) with no policy, matching upstream. Kiro has no equivalent
-mechanism: any skill there can be auto-invoked from its description at any
-time, so those four skills are "best effort" on Kiro, not "guaranteed manual."
+Both `drawio` and `diagram-design` can trigger on architecture diagrams and
+flowcharts. Ask for an editable `.drawio` file or AWS icons to select
+`drawio`. Ask for HTML or SVG to select `diagram-design`.
+
+Claude Code uses `disable-model-invocation: true` for the four manual skills.
+Codex uses `policy.allow_implicit_invocation: false` in each skill's
+`agents/openai.yaml`. Kiro documents both `/name` and matching by description.
+Its `inclusion: manual` setting belongs to steering files.
+[Kiro skills](https://kiro.dev/docs/skills/) · [Kiro manual steering](https://kiro.dev/docs/steering/#manual-inclusion)
+
+Antigravity documents `disable-model-invocation` for plugin skills. Its effect
+on standalone skills is pending verification. For `/grill-me`, check the
+active source in *Customizations* or `/skills` and confirm that the project
+version hands off to `grilling`.
+[Antigravity plugins](https://antigravity.google/docs/build-plugins/) · [Built-in `/grill-me`](https://antigravity.google/docs/commands/grill-me/)
 
 ## Skills — sources and credits
 
@@ -212,7 +209,7 @@ written by these skills needs `git mv CONTEXT.md GLOSSARY.md`.
   ub-mode coding contract, and the coding-workflow-agent inheritance rule are
   mine (ub-mode detail credited separately below). Upstream also ships the
   same Karpathy text as a Claude Code plugin and a Cursor rule; neither is
-  used here, since the block install above covers all three tools.
+  used here. The block install covers all four tools.
 
 ### From `anthropics/claude-code` (plugin `frontend-design`)
 
@@ -280,35 +277,81 @@ extends to you; go read the source and make your own call.
 
 ## Plugins I pair with this
 
-Plugins are managed by each tool itself (`/plugin` in Claude Code, `codex
-plugin` in Codex), not by files in this repo — listed here for the install
-commands. **Kiro has no plugin system** (confirmed: no marketplace or
-third-party extension mechanism in its docs) — the closest thing, when a
-plugin is "just" an MCP server, is configuring that same MCP server directly
-in `.kiro/settings/mcp.json`; when it's a pure skill (`frontend-design`) it's
-already available another way (see the compatibility table above); when it's
-neither (`ralph-loop`, `superdesign` — behavior tied to the Claude/Codex
-UI/CLI), there's no Kiro equivalent.
+`--with-plugins` installs the catalog packages below. Claude Code registers
+`anthropics/claude-plugins-official` with `--scope user` and uses
+`claude plugin install ... --scope user -y`. Codex registers the Anthropic
+marketplace and the separate Superdesign marketplace when needed by its
+selection. For manual setup, register the repository with
+`/plugin marketplace add anthropics/claude-plugins-official` in Claude Code or
+`codex plugin marketplace add anthropics/claude-plugins-official` in Codex.
 
-Every command below was verified by actually running it (`codex plugin
-marketplace add` + `codex plugin list`, then removed again) — not just read
-off documentation.
+| Package | What it does | Claude Code | Codex | Antigravity | Kiro |
+|---|---|---|---|---|---|
+| `code-review` | Reviews a PR for bugs and posts inline findings | `/plugin install code-review@claude-plugins-official` | `codex plugin add code-review@claude-plugins-official` | Adapt the agents and tools for PR access and inline comments | Adapt the agents and tools for PR access and inline comments |
+| `context7` | Looks up current library and SDK documentation through MCP | `/plugin install context7@claude-plugins-official` | `codex plugin add context7@claude-plugins-official` | `agy plugin install context7@antigravity-plugins-partners` | `kiro-cli powers install context7` |
+| `frontend-design` | Guides typography, layout, and visual design for interfaces | `/plugin install frontend-design@claude-plugins-official` | `codex plugin add frontend-design@claude-plugins-official` | Skill included in basic setup | Skill included in basic setup |
+| `playwright` | Automates browsers and reads screenshots, network activity, and console output | `/plugin install playwright@claude-plugins-official` | `codex plugin add playwright@claude-plugins-official` | Configure Microsoft's Playwright MCP. [Microsoft](https://github.com/microsoft/playwright-mcp#installation) | Configure the same server from the [Kiro MCP directory](https://kiro.dev/mcp/#mcp-playwright) |
+| `ralph-loop` | Repeats a task in the same session until completion or cancellation | `/plugin install ralph-loop@claude-plugins-official` | `codex plugin add ralph-loop@claude-plugins-official` | Adapt the `Stop` hook, local state, transcript access, and cancellation | Adapt the `Agent Stop` hook, state, transcript access, continuation, and cancellation. [Kiro hooks](https://kiro.dev/docs/hooks/types/#agent-stop) |
+| `stripe` | Provides Stripe tools and integration guidance for payments, Connect, and Apps | `/plugin install stripe@claude-plugins-official` | `codex plugin add stripe@openai-api-curated` | `agy plugin install stripe@antigravity-plugins-partners` | `kiro-cli powers install stripe` |
+| `superdesign` | Builds and compares designs for pages, slides, and posters on a canvas | `/plugin install superdesign@claude-plugins-official` | `codex plugin marketplace add superdesigndev/superdesign-skill`<br>`codex plugin add superdesign@superdesign` | Add the vendor's skill and CLI, then run `superdesign login` | Add the vendor's skill and CLI, then run `superdesign login`. [Superdesign](https://github.com/superdesigndev/superdesign-skill) |
+| `superpowers` | Provides workflows for brainstorming, planning, TDD, debugging, and code review | `/plugin install superpowers@claude-plugins-official` | `codex plugin add superpowers@openai-api-curated` | `agy plugin install superpowers@antigravity-plugins-partners` | Import the vendor's skills and adapt startup behavior from Claude's `SessionStart` hook. [Skills and hooks](https://github.com/obra/superpowers) |
+| `terraform` | Accesses Terraform Registry providers, modules, policies, and HCP Terraform workspaces | `/plugin install terraform@claude-plugins-official` | `codex plugin add terraform@claude-plugins-official` | Configure [HashiCorp's Terraform MCP server](https://github.com/hashicorp/terraform-mcp-server) | `kiro-cli powers install terraform`. The server runs in Docker. |
 
-| Plugin | What it does | Install on Claude Code | Install on Codex | Kiro equivalent |
-|---|---|---|---|---|
-| `code-review` | Reviews a diff/PR for bugs, reuse, simplification, efficiency; adds `/code-review`, `/simplify` | `/plugin install code-review@claude-plugins-official` | `codex plugin marketplace add anthropics/claude-plugins-official`<br>`codex plugin add code-review@claude-plugins-official` | — |
-| `context7` | MCP for up-to-date library/framework/SDK docs (`resolve-library-id` + `query-docs`) | `/plugin install context7@claude-plugins-official` | `codex plugin add context7@claude-plugins-official` (same marketplace as above) | Add the remote MCP (`https://mcp.context7.com/mcp`) directly to `.kiro/settings/mcp.json` |
-| `frontend-design` | Already documented above ("From `anthropics/claude-code`") | `/plugin install frontend-design@claude-plugins-official` | `codex plugin add frontend-design@claude-plugins-official` | Already available via `.kiro/skills/frontend-design` |
-| `playwright` | Microsoft's browser automation MCP — navigate, click, screenshot, read network/console | `/plugin install playwright@claude-plugins-official` | `codex plugin add playwright@claude-plugins-official` | Add the Playwright MCP server to `.kiro/settings/mcp.json` |
-| `ralph-loop` | Autonomous loop within a session; `/ralph-loop`, `/cancel-ralph` | `/plugin install ralph-loop@claude-plugins-official` | `codex plugin add ralph-loop@claude-plugins-official` | No equivalent |
-| `stripe` | Stripe integration: best practices, Connect, Apps, Metronome, test cards, docs.stripe.com | `/plugin install stripe@claude-plugins-official` | **Simpler:** `codex plugin add stripe@openai-api-curated` (already in OpenAI's own curated marketplace, no `marketplace add` step needed) | Skills bundled in `stripe/ai` (`providers/claude/plugin/skills/`) can be copied/symlinked manually into `.kiro/skills/` |
-| `superdesign` | Design canvas (Superdesign): pages, decks, posters, comparing models | `/plugin install superdesign@claude-plugins-official` | `codex plugin marketplace add superdesigndev/superdesign-skill`<br>`codex plugin add superdesign@superdesign` (the marketplace name comes from `plugin.json`, not the repo name) | No equivalent (tied to the canvas UI) |
-| `superpowers` | Broader process plugin (brainstorming, TDD, systematic debugging, code review, worktrees, etc.). Coding default here is `ub-mode`; its TDD and debugging skills slot in as techniques inside the matching ub-mode phase (rule in `guidelines/AGENTS.md`) | `/plugin install superpowers@claude-plugins-official` | **Simpler:** `codex plugin add superpowers@openai-api-curated` (already in OpenAI's curated marketplace) | Skills bundled in `obra/superpowers/skills/` can be copied/symlinked into `.kiro/skills/` |
-| `terraform` | MCP for the Terraform Registry / HCP Terraform (providers, modules, policies, workspaces) | `/plugin install terraform@claude-plugins-official` | `codex plugin add terraform@claude-plugins-official` | Add the Terraform MCP server to `.kiro/settings/mcp.json` |
+The `code-review` plugin provides `/code-review`. Claude Code bundles
+`/simplify`. The Playwright MCP needs Node.js 20+ for `npx`.
+[Code review plugin](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-review) · [Claude Code skills](https://code.claude.com/docs/en/skills) · [Playwright MCP](https://github.com/microsoft/playwright-mcp)
 
-If `claude-plugins-official` isn't already registered as a marketplace on
-your Claude Code install, run `/plugin marketplace add
-anthropics/claude-plugins-official` first.
+In `superdesign@superdesign`, the first name identifies the plugin and the
+second identifies its marketplace. The vendor publishes both as `superdesign`
+in the `superdesigndev/superdesign-skill` repository.
+[Plugin manifest](https://github.com/superdesigndev/superdesign-skill/blob/main/.claude-plugin/plugin.json) · [Marketplace manifest](https://github.com/superdesigndev/superdesign-skill/blob/main/.claude-plugin/marketplace.json)
+
+When using Superpowers with this harness, apply its TDD technique during
+`ub-mode`'s *First Make it Work* phase and its systematic debugging technique
+when fixing root causes. [Coding guidelines](guidelines/AGENTS.md)
+
+Antigravity's partner marketplace requires an active CLI sign-in. In the
+App or IDE, use the Antigravity marketplace. Kiro CLI added `powers install`
+in 2.25.0. Kiro documents Power loading in the V3 chat engine. On CLI 2.37.0,
+start that engine with `kiro-cli chat --v3`. The test profile reached the sign-in
+prompt. Kiro IDE 1.4.26+ shows Powers installed from the CLI in
+its *Powers* panel, where you can also install them directly.
+[Antigravity marketplace](https://antigravity.google/docs/marketplace/) · [Kiro CLI 2.25.0](https://kiro.dev/changelog/cli/2-25/) · [Kiro Powers installation](https://kiro.dev/docs/powers/installation/)
+
+Stripe's published Agent Plugin for Kiro at version 8.4.5 includes Stripe
+MCP and the `connect-recommend`, `connect-required-verification-information`,
+`metronome`, `stripe-apps`, `stripe-best-practices`, `stripe-bfcm-dashboard`,
+`stripe-directory`, `stripe-docs`, `stripe-implementation-planner`,
+`stripe-pay`, and `stripe-projects` skills.
+[Stripe Agent Plugin source](https://github.com/stripe/ai/tree/d4b19a989bf12bdbd4d42de1f9bfd3aec56fd9da/providers/agent-plugins/plugin)
+
+Configure standalone MCP servers in `~/.gemini/config/mcp_config.json`
+(Antigravity) or `~/.kiro/settings/mcp.json` (Kiro). Check existing server
+entries before enabling the same integration through a catalog package.
+Kiro CLI 3.7.0+ also discovers skills served by compatible MCP servers,
+using names such as `mcp/docs::pdf-forms`.
+[Antigravity MCP](https://antigravity.google/docs/mcp/) · [Kiro MCP](https://kiro.dev/docs/mcp/) · [Kiro CLI 3.7.0](https://kiro.dev/changelog/cli/3-7/)
+
+## Verification
+
+The project links and user-scope copies were checked in disposable profiles
+on macOS. Each destination had the 14 skills and the global guidelines file.
+The Antigravity strict validator reported 14 skills with zero warnings or
+errors. The CLI checks below used fresh profiles.
+
+| Surface | Observed | Pending |
+|---|---|---|
+| Antigravity CLI 1.5.13 | A local fixture reinstalled as one enabled plugin. The three partner installs returned `unknown marketplace` with an empty plugin list in the signed-out profile. `/skills` requested sign-in in both the checkout and an empty project. | Authenticated catalog install and repetition. Confirm project and global discovery and rule loading. |
+| Kiro CLI 2.37.0, V3 chat | Context7, Stripe 8.4.5, and Terraform installed from the catalog and updated on the second run. One of each remained on disk. V3 chat required login in both projects. | Confirm project and global discovery, rules, and Power activation in an authenticated V3 session. |
+| Antigravity App 2.36.0 and Antigravity IDE | App bundle version inspected. | Discovery, rules, and chat activation in reserved sessions on both surfaces. |
+| Kiro IDE 1.4.121 | IDE bundle version inspected. | Discovery, rules, and the installed Power panel in a reserved session. |
+
+Signed-in chat still needs to exercise explicit and description-based
+invocation of `grill-me`, `grill-with-docs`, `handoff`, and `teach`, a skill
+that reads a bundled reference, and `research` with a subagent. Runtime
+checks also remain for Context7 library lookup and a Stripe read operation
+in both clients, a Superpowers skill in Antigravity, and a public Terraform
+provider lookup through Docker in Kiro.
 
 ## Suggested, not installed
 
@@ -339,7 +382,6 @@ anthropics/claude-plugins-official` first.
   codex plugin marketplace add blader/humanizer
   codex plugin add humanizer@humanizer
   ```
-  (the repo itself is the marketplace in both cases — no external marketplace
-  needed.) Kiro: no plugin, but the `SKILL.md` at the root of
-  `blader/humanizer` is a plain skill — it can be copied/symlinked into
-  `.kiro/skills/humanizer` like any other.
+  Antigravity and Kiro can use the repository's `SKILL.md` as a standalone
+  skill. Place it in `humanizer/` under one of the corresponding project
+  or user skill directories above.
