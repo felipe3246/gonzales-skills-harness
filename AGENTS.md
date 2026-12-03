@@ -1,0 +1,90 @@
+# AGENTS.md — gonzales-skills-hardness
+
+Project map for coding agents (Claude Code v2.1.277+, Codex, Kiro, Google
+Antigravity). This repository curates Agent Skills and always-on guidelines
+and installs them into each client with `setup.sh`. Keep this file a short
+index; procedures live in skills, file-specific standards live in `rules/`.
+
+## Edit only the canonical sources
+
+| Source | What it is |
+|---|---|
+| `skills/<name>/SKILL.md` (+ `references/`, `scripts/`, `agents/openai.yaml`) | One folder per skill |
+| `guidelines/AGENTS.md` | Global guidelines installed into every client's user scope |
+| `rules/<name>.md` | File-scoped project rules (`description` + `globs` frontmatter) |
+| `setup.sh` | The installer (user-scope copies + marked guidelines block) |
+| `agents/`, `hooks/` | Planned canonical subagents and hooks (later phases) |
+
+Note: `guidelines/AGENTS.md` is the *global* guidelines payload, not
+instructions for this repository.
+
+## Never edit generated or linked trees
+
+- `.claude/skills/`, `.agents/skills/`, `.kiro/skills/`: symlinks to
+  `../../skills/<name>` (every skill except those in `EXCLUDE_SKILLS` in
+  `setup.sh`). Edit the skill in `skills/`.
+- `.claude/rules/`, `.agents/rules/`, `.kiro/steering/`: generated from
+  `rules/` by `python3 scripts/sync_project_configs.py`. Files carrying the
+  "Generated from rules/..." marker are overwritten or removed by the script;
+  other files in those folders are left alone.
+- After changing `rules/`, run the script and commit the projections.
+
+## Verify before you claim done
+
+```bash
+python3 -m unittest discover -s tests          # full suite (stdlib only)
+python3 scripts/sync_project_configs.py --check  # rule projections in sync
+/bin/bash -n setup.sh                           # macOS Bash 3.2 syntax
+./setup.sh --all --dry-run                      # no mutations, no vendor CLIs
+```
+
+Never test the installer against your real profile; the tests use a
+temporary `HOME`.
+
+## Root-file rules (pointers for clients without glob rules)
+
+Codex has no glob-scoped rules, and a nested `AGENTS.md` only loads when a
+session starts in that folder. Before editing these files, read the rule:
+
+- `setup.sh`, `tests/test_setup.py` → `rules/setup-installer.md`
+  (Bash 3.2.57 + `set -euo pipefail`, atomic writes, `--dry-run` /
+  `--no-plugins` semantics, byte-for-byte preservation).
+- `README.md`, `docs/**` → `rules/docs-parity.md` (per-client discovery /
+  activation / verified effect; no unproven parity claims).
+- `skills/*/SKILL.md` → `rules/skill-authoring.md` (24,000-byte body cap,
+  essentials first, invocation policy in sync with `agents/openai.yaml`).
+- `guidelines/AGENTS.md` → `rules/guidelines-budget.md` (< 120 lines,
+  client-neutral).
+
+Claude Code (`.claude/rules`, `paths:`), Antigravity (`.agents/rules`,
+`trigger: glob`) and Kiro (`.kiro/steering`, `inclusion: fileMatch`) load
+these rules natively when a matching file is touched.
+
+## Commits and pull requests
+
+- Do not add `Co-Authored-By:` or any other AI attribution trailer to commit
+  messages or PR descriptions in this repository. Human co-authors are fine.
+- Commit and push only when asked. Never push to the default branch (`main`)
+  unless the user explicitly asks for it (same rule as `skills/ub-mode`).
+- Each commit says why, what changed and how it was proven.
+
+## `CLAUDE.md` coexistence
+
+`.gitignore` keeps `CLAUDE.md` untracked on purpose (it holds personal,
+local instructions). In a clean clone with no `CLAUDE.md`,
+`.claude/CLAUDE.md` or `CLAUDE.local.md` in the working directory or an
+ancestor directory, Claude Code v2.1.277+ reads this `AGENTS.md` directly.
+If you keep any of those local files, import this map from it (Claude Code
+resolves imports relative to the importing file): `@AGENTS.md` in a root
+`CLAUDE.md` or `CLAUDE.local.md`, and `@../AGENTS.md` in `.claude/CLAUDE.md`.
+
+## Known client caveats
+
+- Kiro documents that it loads every nested `AGENTS.md` in the workspace as
+  always-included steering, so opening this repository in Kiro may also load
+  `guidelines/AGENTS.md` (a duplicate of `~/.kiro/steering/project-guidelines.md`
+  when installed).
+- Claude Code (in a clean clone reading `AGENTS.md`) documents loading nested
+  `AGENTS.md` files on demand when reading files under that subdirectory, which
+  also applies to `guidelines/AGENTS.md`.
+- Both behaviors are documented; real-session verification is still pending.
