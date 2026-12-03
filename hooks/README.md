@@ -7,7 +7,7 @@ Phase 5 work will call `hooks/install_hooks.py`.
 | Path | Role |
 |---|---|
 | `lib/hook_io.py` | Parses each client's stdin (`--client` flag) into one event (`file_paths` list, Codex `apply_patch` included) and renders decisions in each client's own format. Also holds the profile layout shared with the installer |
-| `scripts/guard_git_policy.py` | `PreToolUse` (shell): blocks AI attribution in commit and PR messages, and stops a push to the default branch, or a push whose context or destination is unknown |
+| `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch or an unknown destination |
 | `scripts/guard_canonical_sources.py` | `PreToolUse` (write): project scope only; blocks edits in generated rule projections, generated subagent trees and the skill symlink trees |
 | `scripts/validate_diagram_output.py` | `PostToolUse` (write): runs `validate-drawio.sh` on `.drawio` files and diagram-design `self_check.py` on HTML that carries the design-system signature |
 | `scripts/precompact_snapshot.py` | `PreCompact` (Claude Code): saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` |
@@ -203,14 +203,15 @@ runs or evaluates the user's command.
     arguments).
   - It handles heredocs and here-strings: their text becomes the command's
     stdin.
-  - It recognizes leading environment assignments with quoted or unquoted
-    values. With `env`, assignments are read after shell quote removal.
-  - It also checks commands inside `$(...)`, backquotes, `<(...)` and
-    `>(...)`, including substitutions used as redirection targets.
+  - It recognizes leading `NAME=value` assignments with a literal variable
+    name and a quoted or unquoted value. With `env`, it reads these
+    assignments after shell quote removal.
+  - In command arguments and redirection targets, the lexer checks simple
+    commands inside command and process substitutions.
   - Commands after `if`, `then`, `elif`, `else`, `do`, `while`, `until`,
     `{` and `!` are recognized.
-  - Arguments of other commands (`echo`, `printf`, `grep`), quoted text and
-    comments are never read as commands.
+  - Ordinary argument text, such as a quoted message passed to `printf`,
+    stays an argument. The lexer skips comments.
 - **Dynamic words:** each word records whether the shell would expand it at
   run time: `$VAR`, `${...}`, `$(...)`, backquotes, process substitutions,
   or an unquoted glob.
@@ -219,9 +220,9 @@ runs or evaluates the user's command.
   - So does a command that mentions git or gh but cannot be parsed.
   - Literal words, quoted or not, keep their normal decision.
 - **Working directory:** the payload's `cwd`.
-  - A literal `cd <path>` before the push in the same command moves it.
-    The same working directory is used to read a relative `-F` message
-    file.
+  - In a sequential list of foreground commands, the guard follows a
+    literal `cd <path>` when resolving a later push or a relative `-F`
+    message file.
   - Each command substitution, process substitution and literal `sh -c`
     starts in the caller's directory. A `cd` inside it applies only there.
   - These make the context unknown: `cd` with a dynamic word or `-`,
@@ -317,6 +318,15 @@ The "already warned" marker is created with
   - The write-tool names in the matcher come from the docs plus earlier
     releases.
 - **`guard_git_policy`:**
+  - Shell analysis covers simple assignments and command positions.
+    Extended assignments, expansions inside heredoc bodies or parameter
+    and arithmetic expressions, `case` patterns and dynamic child-shell
+    programs fall outside that coverage. The guard can miss a command in
+    those contexts.
+  - Directory tracking assumes sequential foreground execution.
+    Pipelines and background jobs can give the shell a different working
+    directory from the one used for the guard's local Git and message-file
+    lookups.
   - It reads only the effective message: `git commit -m/--message`,
     `--trailer` (with `:` or Git's `=` separator), `-F/--file` (a heredoc or
     here-string fed to `-F -` included, a relative file after a literal
