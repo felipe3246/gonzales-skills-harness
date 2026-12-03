@@ -6,6 +6,7 @@ TMPDIR) and never touches the real profile.
 """
 import json
 import os
+import re
 from pathlib import Path
 import shutil
 import subprocess
@@ -13,6 +14,13 @@ import sys
 import tempfile
 import time
 import unittest
+from contextlib import redirect_stderr, redirect_stdout
+import io
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
+import install_hooks  # noqa: E402
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks" / "lib"))
+import hook_io  # noqa: E402
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -20,6 +28,66 @@ HOOKS = ROOT / "hooks"
 SCRIPTS = HOOKS / "scripts"
 VALIDATE_DRAWIO = ROOT / "skills/drawio/scripts/validate-drawio.sh"
 CLIENTS = ("claude", "codex", "kiro", "antigravity")
+
+
+def git(cwd, *args):
+    env = dict(os.environ, GIT_AUTHOR_NAME="T", GIT_AUTHOR_EMAIL="t@example.com",
+               GIT_COMMITTER_NAME="T", GIT_COMMITTER_EMAIL="t@example.com",
+               GIT_CONFIG_GLOBAL=os.devnull, GIT_CONFIG_NOSYSTEM="1")
+    return subprocess.run(["git", "-C", str(cwd)] + list(args), check=True,
+                          capture_output=True, text=True, env=env).stdout.strip()
+
+
+def shell_payload(client, command, cwd):
+    if client == "antigravity":
+        return {"hookEventName": "PreToolUse", "conversationId": "c1", "cwd": str(cwd),
+                "toolCall": {"id": "t1", "name": "run_command",
+                             "args": {"CommandLine": command, "Cwd": str(cwd)}}}
+    tool = {"claude": "Bash", "codex": "Bash", "kiro": "execute_bash"}[client]
+    return {"hook_event_name": "PreToolUse", "session_id": "s1", "cwd": str(cwd),
+            "tool_name": tool, "tool_input": {"command": command}}
+
+
+def write_payload(client, paths, cwd):
+    if client == "antigravity":
+        return {"hookEventName": "PostToolUse", "conversationId": "c1", "cwd": str(cwd),
+                "toolCall": {"name": "write_file", "args": {"Path": str(paths[0]), "Content": "x"}}}
+    if client == "codex":
+        body = "".join(f"*** Update File: {p}\n@@\n-a\n+b\n" for p in paths)
+        return {"hook_event_name": "PostToolUse", "session_id": "s1", "cwd": str(cwd),
+                "tool_name": "apply_patch",
+                "tool_input": {"command": f"*** Begin Patch\n{body}*** End Patch\n"}}
+    tool = {"claude": "Write", "kiro": "fs_write"}[client]
+    key = "path" if client == "kiro" else "file_path"
+    return {"hook_event_name": "PostToolUse", "session_id": "s1", "cwd": str(cwd),
+            "tool_name": tool, "tool_input": {key: str(paths[0]), "content": "x"}}
+
+
+def run_hook(script, client, payload, env=None, args=(), command=None):
+    argv = command or [sys.executable, "-B", str(SCRIPTS / script), "--client", client]
+    return subprocess.run(list(argv) + list(args), input=json.dumps(payload), capture_output=True,
+                          text=True, env=env or dict(os.environ), timeout=60)
+
+
+def decision_of(client, result):
+    """Map a PreToolUse result to allow / ask / deny using the client's contract."""
+    if client == "claude":
+        if result.returncode == 2:
+            return "deny"
+        if not result.stdout.strip():
+            return "allow"
+        out = json.loads(result.stdout)["hookSpecificOutput"]
+        assert out["hookEventName"] == "PreToolUse"
+        assert out["permissionDecisionReason"]
+        return out["permissionDecision"]
+    if client == "antigravity":
+        out = json.loads(result.stdout)
+        return out["decision"]
+    if result.returncode == 2:
+        assert result.stderr.strip(), "deny needs a reason on stderr"
+        return "deny"
+    assert result.returncode == 0, result.stderr
+    return "allow"
 
 
 class TempDirTest(unittest.TestCase):
@@ -88,6 +156,711 @@ class ValidateDrawioConcurrencyTest(TempDirTest):
                                 capture_output=True, text=True, timeout=60)
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         self.assertIn("PASS", result.stdout)
+
+
+class GuardGitPolicyAttributionTest(TempDirTest):
+    def decide(self, client, command, home=None):
+        env = dict(os.environ, HOME=str(home or self.tmp / "home"))
+        result = run_hook("guard_git_policy.py", client, shell_payload(client, command, self.tmp), env)
+        return decision_of(client, result)
+
+    def test_human_coauthor_is_allowed_everywhere(self):
+        command = 'git commit -m "Fix" -m "Co-Authored-By: Maria Silva <maria@example.com>"'
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                self.assertEqual(self.decide(client, command), "allow")
+
+    def test_human_named_claude_with_surname_is_allowed(self):
+        command = 'git commit -m "Fix\n\nCo-Authored-By: Claude Silva <claude.silva@example.com>"'
+        self.assertEqual(self.decide("claude", command), "allow")
+
+    def test_ai_coauthor_inline_is_denied_everywhere(self):
+        command = 'git commit -m "Fix" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"'
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                self.assertEqual(self.decide(client, command), "deny")
+
+    def test_ai_coauthor_variants_are_denied(self):
+        for trailer in ("Co-authored-by: Codex <codex@openai.com>",
+                        "Co-Authored-By: Claude <noreply@anthropic.com>",
+                        "CO-AUTHORED-BY: Antigravity Agent <agent@example.com>",
+                        "Co-Authored-By: Kiro <kiro@example.com>",
+                        "Co-Authored-By: Cursor Agent <cursoragent@cursor.com>",
+                        "Co-Authored-By: Claude"):
+            with self.subTest(trailer=trailer):
+                self.assertEqual(self.decide("codex", f'git commit -m "x\n\n{trailer}"'), "deny")
+
+    def test_ai_coauthor_in_heredoc_is_denied(self):
+        command = ("git commit -m \"$(cat <<'EOF'\nAdd thing\n\n"
+                   "Co-Authored-By: Claude Sonnet 5.5 <noreply@anthropic.com>\nEOF\n)\"")
+        self.assertEqual(self.decide("claude", command), "deny")
+        plain = "git commit -F - <<'EOF'\nAdd thing\n\nCo-Authored-By: OpenAI Codex <x@y.z>\nEOF"
+        self.assertEqual(self.decide("kiro", plain), "deny")
+
+    def test_ai_coauthor_in_message_file_is_denied(self):
+        self.write("msg.txt", "Add thing\n\nCo-Authored-By: Claude Code <noreply@anthropic.com>\n")
+        self.write("human.txt", "Add thing\n\nCo-Authored-By: Ana <ana@example.com>\n")
+        for command, expected in (("git commit -F msg.txt", "deny"),
+                                  ("git commit --file=msg.txt", "deny"),
+                                  ("git commit --file msg.txt", "deny"),
+                                  ("git commit -F human.txt", "allow")):
+            with self.subTest(command=command):
+                self.assertEqual(self.decide("antigravity", command), expected)
+
+    def test_gh_pr_create_generated_with_line_is_denied(self):
+        body = "Summary\n\n\U0001f916 Generated with [Claude Code](https://claude.com/claude-code)"
+        self.assertEqual(self.decide("claude", f'gh pr create --title t --body "{body}"'), "deny")
+        self.write("body.md", body + "\n")
+        self.assertEqual(self.decide("codex", "gh pr create -t t --body-file body.md"), "deny")
+        self.assertEqual(self.decide("codex", 'gh pr create -t t --body "Plain body"'), "allow")
+
+    def test_unrelated_commands_mentioning_claude_are_allowed(self):
+        self.assertEqual(self.decide("claude", 'echo "Co-Authored-By: Claude" > notes.txt'), "allow")
+
+    def test_profile_install_makes_project_copy_defer(self):
+        home = self.tmp / "home"
+        manifest = home / ".local/share/gonzales-harness/hooks/installed.json"
+        manifest.parent.mkdir(parents=True)
+        manifest.write_text(json.dumps({"clients": {"claude": ["guard_git_policy"]}}))
+        command = 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"'
+        env = dict(os.environ, HOME=str(home))
+        payload = shell_payload("claude", command, self.tmp)
+        deferred = run_hook("guard_git_policy.py", "claude", payload, env, ["--defer-to-profile"])
+        self.assertEqual(decision_of("claude", deferred), "allow")
+        codex = run_hook("guard_git_policy.py", "codex", shell_payload("codex", command, self.tmp),
+                         env, ["--defer-to-profile"])
+        self.assertEqual(decision_of("codex", codex), "deny")
+
+
+class GuardGitPolicyPushTest(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        self.remote = self.tmp / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "trunk", str(self.remote)], check=True)
+        self.repo = self.tmp / "repo"
+        subprocess.run(["git", "init", "-q", "-b", "trunk", str(self.repo)], check=True)
+        self.write("f.txt", "x\n", self.repo)
+        git(self.repo, "add", "f.txt")
+        git(self.repo, "commit", "-q", "-m", "init")
+        git(self.repo, "remote", "add", "origin", str(self.remote))
+        git(self.repo, "push", "-q", "-u", "origin", "trunk")
+        git(self.repo, "checkout", "-q", "-b", "feature")
+
+    def decide(self, client, command):
+        env = dict(os.environ, HOME=str(self.tmp / "home"), ALLOW_DEFAULT_BRANCH_PUSH="1")
+        result = run_hook("guard_git_policy.py", client, shell_payload(client, command, self.repo), env)
+        return decision_of(client, result)
+
+    def test_push_to_detected_default_branch_asks_or_denies(self):
+        expected = {"claude": "ask", "antigravity": "ask", "codex": "deny", "kiro": "deny"}
+        for command in ("git push origin HEAD:trunk", "git push origin trunk",
+                        "git push origin refs/heads/trunk", "git push --force origin feature:trunk",
+                        "git -C . push origin +HEAD:refs/heads/trunk", "git push --all origin",
+                        "cd . && git push origin trunk", "bash -c 'git push origin trunk'"):
+            for client in CLIENTS:
+                with self.subTest(command=command, client=client):
+                    self.assertEqual(self.decide(client, command), expected[client])
+
+    def test_push_without_refspec_uses_upstream_or_current_branch(self):
+        git(self.repo, "checkout", "-q", "trunk")
+        self.assertEqual(self.decide("claude", "git push"), "ask")
+        git(self.repo, "checkout", "-q", "feature")
+        self.assertEqual(self.decide("claude", "git push"), "allow")
+        git(self.repo, "branch", "-q", "--set-upstream-to=origin/trunk")
+        self.assertEqual(self.decide("kiro", "git push"), "deny")
+
+    def test_push_to_feature_branch_is_allowed(self):
+        for command in ("git push origin feature", "git push -u origin HEAD",
+                        "git push origin HEAD:refs/heads/feature", "git push origin main"):
+            for client in CLIENTS:
+                with self.subTest(command=command, client=client):
+                    self.assertEqual(self.decide(client, command), "allow")
+
+    def test_fallback_main_master_when_remote_default_is_unknown(self):
+        git(self.repo, "remote", "set-url", "origin", str(self.tmp / "missing.git"))
+        self.assertEqual(self.decide("claude", "git push origin main"), "ask")
+        self.assertEqual(self.decide("codex", "git push origin master"), "deny")
+        self.assertEqual(self.decide("codex", "git push origin feature"), "allow")
+
+    def test_heredoc_text_mentioning_push_is_not_a_push(self):
+        command = "git commit -F - <<'EOF'\nDocument git push origin trunk\nEOF"
+        self.assertEqual(self.decide("claude", command), "allow")
+
+    def test_environment_variable_does_not_authorize(self):
+        command = "ALLOW_DEFAULT_BRANCH_PUSH=1 git push origin trunk"
+        self.assertEqual(self.decide("codex", command), "deny")
+
+
+THIRD_PARTY = {"type": "command", "command": "/opt/thirdparty/secret-token-check.sh", "timeout": 5}
+CONFIG = {"claude": ".claude/settings.json", "codex": ".codex/hooks.json",
+          "kiro": ".kiro/hooks/gonzales-harness-profile.json",
+          "antigravity": ".gemini/config/hooks.json"}
+
+
+def tree_state(root):
+    """Snapshot (relative path -> (kind, bytes/target, mtime_ns)) of a folder."""
+    state = {}
+    for dirpath, dirnames, filenames in os.walk(root):
+        for name in dirnames + filenames:
+            path = Path(dirpath) / name
+            st = os.lstat(path)
+            if os.path.islink(path):
+                state[str(path.relative_to(root))] = ("link", os.readlink(path), st.st_mtime_ns)
+            elif path.is_file():
+                state[str(path.relative_to(root))] = ("file", path.read_bytes(), st.st_mtime_ns)
+            else:
+                state[str(path.relative_to(root))] = ("dir", None, None)
+    return state
+
+
+class InstallerTest(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.scripts = self.home / ".local/share/gonzales-harness/hooks"
+        self.addCleanup(setattr, install_hooks, "BEFORE_PUBLISH", None)
+
+    def install(self, *args):
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = install_hooks.main(["--home", str(self.home)] + list(args))
+        return code, out.getvalue(), err.getvalue()
+
+    def config(self, client):
+        return json.loads((self.home / CONFIG[client]).read_text(encoding="utf-8"))
+
+    def managed_commands(self, client, event):
+        doc = self.config(client)
+        commands = []
+        if client == "kiro":
+            return [h["action"]["command"] for h in doc["hooks"] if h["trigger"] == event]
+        if client == "antigravity":
+            for key, block in doc.items():
+                for item in block.get(event, []):
+                    for handler in item.get("hooks", [item]):
+                        if key.startswith("gonzales-harness-"):
+                            commands.append(handler["command"])
+            return commands
+        for group in doc.get("hooks", {}).get(event, []):
+            for handler in group["hooks"]:
+                if str(self.scripts) in handler["command"]:
+                    commands.append(handler["command"])
+        return commands
+
+    def seed_third_party(self, client):
+        path = self.home / CONFIG[client]
+        path.parent.mkdir(parents=True, exist_ok=True)
+        if client == "kiro":
+            other = path.parent / "my-team-hooks.json"
+            other.write_text(json.dumps({"version": "v1", "hooks": [
+                {"name": "team", "trigger": "PreToolUse", "matcher": "shell",
+                 "action": {"type": "command", "command": THIRD_PARTY["command"]}}]}))
+            return other
+        if client == "antigravity":
+            doc = {"team-gate": {"PreToolUse": [{"matcher": "run_command", "hooks": [THIRD_PARTY]}]}}
+        else:
+            doc = {"model": "opus", "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [THIRD_PARTY]}]}}
+        path.write_text(json.dumps(doc, indent=4))
+        return path
+
+    def test_vertical_slice_claude_guard(self):
+        settings = self.seed_third_party("claude")
+        code, out, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        doc = self.config("claude")
+        self.assertEqual(doc["model"], "opus")
+        groups = doc["hooks"]["PreToolUse"]
+        self.assertEqual(groups[0], {"matcher": "Bash", "hooks": [THIRD_PARTY]})
+        guard = [c for c in self.managed_commands("claude", "PreToolUse") if "guard_git_policy" in c]
+        self.assertEqual(len(guard), 1, "guard must be registered exactly once")
+        self.assertTrue((self.scripts / "scripts/guard_git_policy.py").is_file())
+        self.assertTrue((self.scripts / "lib/hook_io.py").is_file())
+
+        # Real block through the registered command line.
+        payload = shell_payload("claude", 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"',
+                                self.tmp)
+        result = subprocess.run(["/bin/sh", "-c", guard[0]], input=json.dumps(payload), text=True,
+                                capture_output=True, env=dict(os.environ, HOME=str(self.home)))
+        self.assertEqual(decision_of("claude", result), "deny", result.stderr)
+        self.assertFalse((self.scripts / "lib/__pycache__").exists())
+
+        # Idempotent re-run keeps every mtime.
+        before = tree_state(self.home)
+        code, out, _ = self.install("--client", "claude")
+        self.assertEqual(code, 0)
+        self.assertEqual(tree_state(self.home), before)
+        self.assertNotIn("create", out)
+
+        # Update: an outdated published script and a stale managed entry are replaced.
+        (self.scripts / "scripts/guard_git_policy.py").write_text("# old\n")
+        doc = self.config("claude")
+        doc["hooks"]["PreToolUse"][1]["hooks"][0]["timeout"] = 1
+        settings.write_text(json.dumps(doc))
+        code, out, _ = self.install("--client", "claude")
+        self.assertEqual(code, 0)
+        self.assertEqual((self.scripts / "scripts/guard_git_policy.py").read_bytes(),
+                         (SCRIPTS / "guard_git_policy.py").read_bytes())
+        guard = [c for c in self.managed_commands("claude", "PreToolUse") if "guard_git_policy" in c]
+        self.assertEqual(len(guard), 1)
+        self.assertEqual(self.config("claude")["hooks"]["PreToolUse"][1]["hooks"][0]["timeout"], 30)
+
+        # Uninstall removes only managed entries and the published scripts.
+        code, out, _ = self.install("--client", "claude", "--uninstall")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.config("claude"), {"model": "opus", "hooks": {
+            "PreToolUse": [{"matcher": "Bash", "hooks": [THIRD_PARTY]}]}})
+        self.assertFalse((self.home / ".local/share/gonzales-harness/hooks").exists())
+
+    def test_all_clients_round_trip_preserves_third_party(self):
+        originals = {c: self.seed_third_party(c).read_bytes() for c in CLIENTS}
+        code, _, err = self.install("--client", "all")
+        self.assertEqual(code, 0, err)
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                self.assertEqual(len([c for c in self.managed_commands(client, "PreToolUse")
+                                      if "guard_git_policy" in c]), 1)
+                self.assertEqual(len(self.managed_commands(client, "Stop")), 1)
+                self.assertEqual(len(self.managed_commands(client, "PostToolUse")), 1)
+                self.assertEqual(len(self.managed_commands(client, "PreCompact")),
+                                 1 if client == "claude" else 0)
+                for command in sum((self.managed_commands(client, e) for e in
+                                    ("PreToolUse", "PostToolUse", "Stop", "PreCompact")), []):
+                    self.assertIn(f"--client {client}", command)
+                    self.assertNotIn("guard_canonical_sources", command)
+        manifest = json.loads((self.scripts / "installed.json").read_text())
+        self.assertEqual(sorted(manifest["clients"]), sorted(CLIENTS))
+        self.assertIn("my-team-hooks.json", os.listdir(self.home / ".kiro/hooks"))
+        code, _, _ = self.install("--client", "all", "--uninstall")
+        self.assertEqual(code, 0)
+        for client in ("claude", "codex", "antigravity"):
+            self.assertEqual(json.loads((self.home / CONFIG[client]).read_text()),
+                             json.loads(originals[client]))
+        self.assertFalse((self.home / CONFIG["kiro"]).exists())
+        self.assertEqual((self.home / ".kiro/hooks/my-team-hooks.json").read_bytes(), originals["kiro"])
+
+    def test_partial_uninstall_keeps_scripts_for_other_clients(self):
+        self.install("--client", "claude", "--client", "codex")
+        self.install("--client", "codex", "--uninstall")
+        self.assertTrue((self.scripts / "scripts/guard_git_policy.py").exists())
+        manifest = json.loads((self.scripts / "installed.json").read_text())
+        self.assertEqual(list(manifest["clients"]), ["claude"])
+
+    def test_dry_run_changes_nothing_and_hides_private_settings(self):
+        for client in CLIENTS:
+            self.seed_third_party(client)
+        before = tree_state(self.home)
+        code, out, _ = self.install("--client", "all", "--dry-run")
+        self.assertEqual(code, 0)
+        self.assertEqual(tree_state(self.home), before)
+        self.assertIn("would create", out)
+        self.assertIn("would update", out)
+        self.assertNotIn("secret-token-check", out)
+        self.assertNotIn("opus", out)
+
+    def test_malformed_json_is_refused_without_changes(self):
+        for bad in ("{not json", '{"hooks": []}', '{"a": 1, "a": 2}', "[]"):
+            with self.subTest(bad=bad):
+                path = self.home / CONFIG["claude"]
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(bad)
+                before = tree_state(self.home)
+                code, _, err = self.install("--client", "claude", "--client", "codex")
+                self.assertEqual(code, 2)
+                self.assertIn("refused", err)
+                self.assertEqual(tree_state(self.home), before)
+
+    def test_symlink_and_hard_link_targets_are_refused(self):
+        real = self.tmp / "dotfiles/settings.json"
+        real.parent.mkdir()
+        real.write_text("{}")
+        (self.home / ".claude").mkdir()
+        (self.home / CONFIG["claude"]).symlink_to(real)
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 2)
+        self.assertIn("symlink", err)
+        (self.home / CONFIG["claude"]).unlink()
+        os.link(real, self.home / CONFIG["claude"])
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 2)
+        self.assertIn("hard link", err)
+        self.assertEqual(real.read_text(), "{}")
+        self.assertFalse(self.scripts.exists())
+
+    def test_symlinked_parent_folder_is_refused(self):
+        (self.tmp / "elsewhere").mkdir()
+        (self.home / ".codex").symlink_to(self.tmp / "elsewhere")
+        code, _, err = self.install("--client", "codex")
+        self.assertEqual(code, 2)
+        self.assertIn("symlink", err)
+        self.assertEqual(list((self.tmp / "elsewhere").iterdir()), [])
+
+    def test_non_regular_target_is_refused(self):
+        (self.home / CONFIG["antigravity"]).mkdir(parents=True)
+        code, _, err = self.install("--client", "antigravity")
+        self.assertEqual(code, 2)
+        self.assertIn("not a regular file", err)
+
+    def test_concurrent_modification_is_refused(self):
+        path = self.seed_third_party("claude")
+        concurrent = b'{"edited": "by someone else"}\n'
+
+        def intruder(target):
+            if target == path:
+                path.write_bytes(concurrent)
+
+        install_hooks.BEFORE_PUBLISH = intruder
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 2)
+        self.assertIn("changed while", err)
+        self.assertEqual(path.read_bytes(), concurrent)
+        self.assertFalse((self.scripts / "scripts/guard_git_policy.py").exists(),
+                         "scripts created by the failed run are rolled back")
+
+    def test_claude_attribution_is_emptied_without_overriding_user_values(self):
+        code, out, _ = self.install("--client", "claude", "--empty-claude-attribution")
+        self.assertEqual(code, 0)
+        self.assertEqual(self.config("claude")["attribution"], {"commit": "", "pr": ""})
+        path = self.home / CONFIG["claude"]
+        doc = self.config("claude")
+        doc["attribution"] = {"commit": "Signed by Felipe"}
+        path.write_text(json.dumps(doc))
+        code, out, _ = self.install("--client", "claude", "--empty-claude-attribution")
+        self.assertEqual(self.config("claude")["attribution"], {"commit": "Signed by Felipe", "pr": ""})
+        self.assertIn("kept existing attribution.commit", out)
+
+    def test_disabled_managed_hook_stays_disabled_after_update(self):
+        self.install("--client", "antigravity", "--client", "kiro")
+        path = self.home / CONFIG["antigravity"]
+        doc = json.loads(path.read_text())
+        doc["gonzales-harness-check-scratch-cleanup"]["enabled"] = False
+        path.write_text(json.dumps(doc))
+        self.install("--client", "antigravity")
+        self.assertIs(json.loads(path.read_text())["gonzales-harness-check-scratch-cleanup"]["enabled"], False)
+
+    def test_unchanged_user_file_keeps_its_bytes_and_mtime(self):
+        for client in ("claude", "codex", "antigravity"):
+            self.seed_third_party(client)
+        claude = self.home / CONFIG["claude"]
+        doc = json.loads(claude.read_text())
+        doc["hooks"]["Stop"] = []
+        claude.write_text(json.dumps(doc, indent=4))
+        before = tree_state(self.home)
+        code, out, _ = self.install("--client", "all", "--uninstall")
+        self.assertEqual(code, 0)
+        self.assertEqual(tree_state(self.home), before)
+        self.assertNotIn("would", out)
+
+    def test_foreign_file_with_kiro_managed_name_is_refused(self):
+        path = self.home / CONFIG["kiro"]
+        path.parent.mkdir(parents=True)
+        path.write_text(json.dumps({"version": "v1", "hooks": [{"name": "mine"}]}))
+        code, _, err = self.install("--client", "kiro")
+        self.assertEqual(code, 2)
+        self.assertIn("not a gonzales-harness Kiro hook file", err)
+
+
+class HookIoDialectTest(unittest.TestCase):
+    def parse(self, client, payload):
+        return hook_io.parse_event(client, json.dumps(payload))
+
+    def test_shell_command_in_each_dialect(self):
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                event = self.parse(client, shell_payload(client, "git status", "/work"))
+                self.assertEqual(event.kind, "shell")
+                self.assertEqual(event.command, "git status")
+                self.assertEqual(event.event, "PreToolUse")
+                self.assertEqual(event.cwd, "/work")
+                self.assertEqual(event.file_paths, [])
+
+    def test_write_paths_in_each_dialect(self):
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                event = self.parse(client, write_payload(client, ["docs/a.md"], "/work"))
+                self.assertEqual(event.kind, "write")
+                self.assertEqual(event.file_paths, ["/work/docs/a.md"])
+                self.assertEqual(event.command if client != "codex" else "", "")
+
+    def test_codex_apply_patch_with_many_files_and_a_move(self):
+        patch = ("apply_patch <<'EOF'\n*** Begin Patch\n*** Add File: new/created.py\n+print(1)\n"
+                 "*** Update File: src/old.py\n*** Move to: src/renamed.py\n@@\n-a\n+b\n"
+                 "*** Delete File: gone.txt\n*** Update File: /abs/path/x.md\n@@\n-x\n+y\n"
+                 "*** End Patch\nEOF\n")
+        event = self.parse("codex", {"hook_event_name": "PreToolUse", "cwd": "/repo",
+                                     "tool_name": "apply_patch", "tool_input": {"command": patch}})
+        self.assertEqual(event.file_paths, ["/repo/new/created.py", "/repo/src/old.py",
+                                            "/repo/src/renamed.py", "/repo/gone.txt", "/abs/path/x.md"])
+
+    def test_antigravity_camel_case_fields(self):
+        event = self.parse("antigravity", {"hookEventName": "Stop", "conversationId": "conv-9",
+                                           "workspacePaths": ["/ws"], "continuationActive": True})
+        self.assertEqual((event.event, event.session_id, event.cwd, event.stop_active),
+                         ("Stop", "conv-9", "/ws", True))
+        edit = self.parse("antigravity", {"hookEventName": "PreToolUse", "cwd": "/ws", "toolCall": {
+            "name": "edit_file", "args": {"Path": "a.txt", "Target": "x", "Replacement": "y"}}})
+        self.assertEqual(edit.file_paths, ["/ws/a.txt"])
+
+    def test_claude_stop_flag_and_multiedit(self):
+        stop = self.parse("claude", {"hook_event_name": "Stop", "session_id": "abc",
+                                     "stop_hook_active": True, "cwd": "/w"})
+        self.assertTrue(stop.stop_active)
+        edit = self.parse("claude", {"hook_event_name": "PreToolUse", "cwd": "/w", "tool_name": "MultiEdit",
+                                     "tool_input": {"file_path": "/w/f.py", "edits": []}})
+        self.assertEqual(edit.file_paths, ["/w/f.py"])
+        notebook = self.parse("claude", {"hook_event_name": "PreToolUse", "cwd": "/w",
+                                         "tool_name": "NotebookEdit",
+                                         "tool_input": {"notebook_path": "n.ipynb"}})
+        self.assertEqual(notebook.file_paths, ["/w/n.ipynb"])
+
+    def test_output_contracts(self):
+        event = lambda client, name: self.parse(client, {"hook_event_name": name, "hookEventName": name})
+        ask = hook_io.pre_tool_decision(event("claude", "PreToolUse"), "ask", "why")
+        self.assertEqual(json.loads(ask.stdout)["hookSpecificOutput"]["permissionDecision"], "ask")
+        codex = hook_io.pre_tool_decision(event("codex", "PreToolUse"), "ask", "why")
+        self.assertEqual(codex.exit_code, 2)
+        self.assertIn("cannot ask", codex.stderr)
+        agy = hook_io.pre_tool_decision(event("antigravity", "PreToolUse"), "deny", "why")
+        self.assertEqual(json.loads(agy.stdout), {"decision": "deny", "reason": "why"})
+        self.assertEqual(json.loads(hook_io.noop(event("antigravity", "PreToolUse")).stdout),
+                         {"decision": "allow"})
+        post = hook_io.post_tool_feedback(event("antigravity", "PostToolUse"), "bad")
+        self.assertEqual((post.stdout, post.stderr), ("{}", "bad"))
+        self.assertEqual(hook_io.post_tool_feedback(event("kiro", "PostToolUse"), "bad").exit_code, 1)
+        self.assertEqual(json.loads(hook_io.noop(event("codex", "Stop")).stdout), {})
+        self.assertEqual(json.loads(hook_io.stop_continue(event("antigravity", "Stop"), "r").stdout),
+                         {"decision": "continue", "reason": "r"})
+
+    def test_invalid_stdin_is_a_non_blocking_error(self):
+        result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "guard_git_policy.py"),
+                                 "--client", "claude"], input="not json", capture_output=True, text=True)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("not JSON", result.stderr)
+
+
+class GuardCanonicalSourcesTest(TempDirTest):
+    def decide(self, client, rel):
+        payload = write_payload(client, [rel], self.tmp)
+        if client == "claude":
+            payload["hook_event_name"] = "PreToolUse"
+        else:
+            payload.setdefault("hook_event_name", "PreToolUse")
+            payload["hookEventName"] = "PreToolUse"
+            payload["hook_event_name"] = "PreToolUse"
+        result = run_hook("guard_canonical_sources.py", client, payload, args=["--root", str(self.tmp)])
+        return decision_of(client, result), result
+
+    def test_generated_and_symlinked_trees_are_denied(self):
+        for rel in (".claude/rules/docs-parity.md", ".agents/rules/x.md", ".kiro/steering/x.md",
+                    ".claude/skills/drawio/SKILL.md", ".agents/skills/ub-mode/SKILL.md",
+                    ".kiro/skills/new/SKILL.md"):
+            for client in CLIENTS:
+                with self.subTest(rel=rel, client=client):
+                    decision, result = self.decide(client, rel)
+                    self.assertEqual(decision, "deny")
+                    self.assertIn("rules/" if "rules" in rel or "steering" in rel else "skills/",
+                                  result.stdout + result.stderr)
+
+    def test_canonical_sources_are_allowed(self):
+        for rel in ("rules/docs-parity.md", "skills/drawio/SKILL.md", "AGENTS.md",
+                    ".claude/settings.json", "hooks/scripts/x.py", ".claude/rulesets/x.md"):
+            for client in CLIENTS:
+                with self.subTest(rel=rel, client=client):
+                    self.assertEqual(self.decide(client, rel)[0], "allow")
+
+    def test_edit_through_a_real_symlink_is_still_denied(self):
+        (self.tmp / "skills/demo").mkdir(parents=True)
+        (self.tmp / ".claude/skills").mkdir(parents=True)
+        (self.tmp / ".claude/skills/demo").symlink_to("../../skills/demo")
+        self.assertEqual(self.decide("claude", ".claude/skills/demo/SKILL.md")[0], "deny")
+
+    def test_root_reached_through_a_symlinked_path_is_still_guarded(self):
+        alias = self.tmp.parent / (self.tmp.name + "-alias")
+        alias.symlink_to(self.tmp)
+        self.addCleanup(alias.unlink)
+        payload = write_payload("claude", [str(self.tmp / ".claude/rules/x.md")], self.tmp)
+        payload["hook_event_name"] = "PreToolUse"
+        result = run_hook("guard_canonical_sources.py", "claude", payload, args=["--root", str(alias)])
+        self.assertEqual(decision_of("claude", result), "deny")
+
+    def test_codex_patch_touching_one_generated_file_is_denied(self):
+        payload = write_payload("codex", ["rules/a.md", ".kiro/steering/a.md"], self.tmp)
+        payload["hook_event_name"] = "PreToolUse"
+        result = run_hook("guard_canonical_sources.py", "codex", payload, args=["--root", str(self.tmp)])
+        self.assertEqual(decision_of("codex", result), "deny")
+        self.assertIn(".kiro/steering/a.md", result.stderr)
+        self.assertNotIn("rules/a.md (", result.stderr)
+
+
+DRAWIO_BROKEN = '<mxfile><diagram><mxGraphModel><root><mxCell id="0"/></root></mxGraphModel></diagram></mxfile>\n'
+
+
+class ValidateDiagramOutputTest(TempDirTest):
+    def post(self, client, path):
+        env = dict(os.environ, HOME=str(self.tmp / "home"))
+        return run_hook("validate_diagram_output.py", client, write_payload(client, [path], self.tmp), env)
+
+    def test_broken_drawio_is_reported_in_each_dialect(self):
+        path = self.write("broken.drawio", DRAWIO_BROKEN)
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                result = self.post(client, path)
+                text = result.stdout + result.stderr
+                self.assertIn("failed validation", text)
+                self.assertIn('missing mandatory root cells', text)
+                if client in ("claude", "codex"):
+                    self.assertEqual(json.loads(result.stdout)["decision"], "block")
+                elif client == "kiro":
+                    self.assertEqual(result.returncode, 1)
+                else:
+                    self.assertEqual(json.loads(result.stdout), {})
+
+    def test_valid_drawio_passes_silently(self):
+        example = ROOT / "skills/drawio/references/examples/aws-3tier-web.drawio"
+        path = self.write("ok.drawio", example.read_text(encoding="utf-8"))
+        result = self.post("claude", path)
+        self.assertEqual((result.returncode, result.stdout.strip()), (0, ""), result.stderr)
+
+    def test_ordinary_html_is_ignored(self):
+        pages = (
+            "<!doctype html><html><body><h1>Hello</h1></body></html>",
+            '<html><head><link href="https://fonts.googleapis.com/css2?family=Geist+Mono" rel="stylesheet">'
+            '</head><body><svg role="img" aria-labelledby="t"><title id="t">x</title></svg>'
+            '<script src="https://cdn.example/app.js"></script></body></html>',
+        )
+        for index, html in enumerate(pages):
+            path = self.write(f"page{index}.html", html)
+            for client in CLIENTS:
+                with self.subTest(index=index, client=client):
+                    result = self.post(client, path)
+                    self.assertEqual(result.returncode, 0)
+                    self.assertNotIn("failed validation", result.stdout + result.stderr)
+
+    def test_diagram_design_html_is_validated(self):
+        good = (ROOT / "skills/diagram-design/assets/example-architecture.html").read_text(encoding="utf-8")
+        ok = self.write("diagram.html", good)
+        self.assertEqual(self.post("claude", ok).stdout.strip(), "")
+        bad = self.write("bad.html", good.replace(
+            "</body>", '<script src="https://evil.example/x.js"></script></body>'))
+        result = self.post("claude", bad)
+        self.assertIn("remote reference", json.loads(result.stdout)["reason"])
+
+    def test_signature_recognizes_bundled_templates_and_examples(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.addCleanup(sys.path.remove, str(SCRIPTS))
+        import validate_diagram_output as vdo
+        assets = sorted((ROOT / "skills/diagram-design/assets").glob("*.html"))
+        hits = {a.name for a in assets if vdo.is_diagram_design_html(a.read_text(encoding="utf-8"))}
+        for name in ("template.html", "template-dark.html", "template-full.html", "template-motion.html"):
+            self.assertIn(name, hits)
+        self.assertGreaterEqual(len(hits), len(assets) - 3)
+
+    def test_validator_found_from_installed_skills_when_clone_is_elsewhere(self):
+        installed = self.tmp / "installed-hooks"
+        shutil.copytree(HOOKS / "lib", installed / "lib")
+        shutil.copytree(HOOKS / "scripts", installed / "scripts")
+        path = self.write("broken.drawio", DRAWIO_BROKEN)
+        home = self.tmp / "home"
+        shutil.copytree(ROOT / "skills/drawio", home / ".kiro/skills/drawio")
+        command = [sys.executable, "-B", str(installed / "scripts/validate_diagram_output.py"), "--client", "kiro"]
+        result = run_hook(None, "kiro", write_payload("kiro", [path], self.tmp),
+                          dict(os.environ, HOME=str(home)), command=command)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("missing mandatory root cells", result.stderr)
+        shutil.rmtree(home / ".kiro/skills/drawio")
+        result = run_hook(None, "kiro", write_payload("kiro", [path], self.tmp),
+                          dict(os.environ, HOME=str(home)), command=command)
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("not found", result.stderr)
+
+
+class PreCompactSnapshotTest(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp / "repo"
+        subprocess.run(["git", "init", "-q", "-b", "work", str(self.repo)], check=True)
+        self.write("dirty.txt", "x\n", self.repo)
+        self.payload = {"hook_event_name": "PreCompact", "session_id": "sess/../1", "cwd": str(self.repo),
+                        "trigger": "auto", "transcript_path": "/t.jsonl"}
+
+    def test_snapshot_is_written_outside_the_workspace(self):
+        tmpdir = self.tmp / "private-tmp"
+        tmpdir.mkdir()
+        before = tree_state(self.repo)
+        result = run_hook("precompact_snapshot.py", "claude", self.payload,
+                          dict(os.environ, TMPDIR=str(tmpdir)))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout, "")
+        files = list((tmpdir / "gonzales-harness-precompact").iterdir())
+        self.assertEqual(len(files), 1)
+        self.assertTrue(files[0].name.startswith("sess_.._1-"))
+        snap = json.loads(files[0].read_text())
+        self.assertEqual(snap["branch"], "work")
+        self.assertEqual(snap["status_short"], ["?? dirty.txt"])
+        self.assertEqual((snap["trigger"], snap["session_id"]), ("auto", "sess/../1"))
+        self.assertEqual(tree_state(self.repo), before)
+
+    def test_tmpdir_inside_workspace_is_skipped(self):
+        inner = self.repo / "tmp"
+        inner.mkdir()
+        result = run_hook("precompact_snapshot.py", "claude", self.payload,
+                          dict(os.environ, TMPDIR=str(inner)))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("inside the workspace", result.stderr)
+        self.assertEqual(list(inner.iterdir()), [])
+
+
+class ScratchCleanupStopTest(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        self.tmpdir = self.tmp / "private-tmp"
+        self.tmpdir.mkdir()
+        self.env = dict(os.environ, TMPDIR=str(self.tmpdir))
+        self.scratch = self.write("scratch/probe.py", "print(1)\n")
+        (self.tmpdir / "gonzales-harness-scratch-s1").write_text(
+            f"# scratch registry\n{self.scratch}\n{self.tmp / 'already-deleted.txt'}\n")
+
+    def stop(self, client, active=False, session="s1"):
+        if client == "antigravity":
+            payload = {"hookEventName": "Stop", "conversationId": session, "continuationActive": active,
+                       "fullyIdle": True, "cwd": str(self.tmp)}
+        else:
+            payload = {"hook_event_name": "Stop", "session_id": session, "cwd": str(self.tmp)}
+            if client in ("claude", "codex"):
+                payload["stop_hook_active"] = active
+        return run_hook("check_scratch_cleanup.py", client, payload, self.env)
+
+    def continues(self, client, result):
+        self.assertEqual(result.returncode, 0, result.stderr)
+        if client == "kiro":
+            return bool(result.stdout.strip())
+        out = json.loads(result.stdout) if result.stdout.strip() else {}
+        return out.get("decision") in ("block", "continue")
+
+    def test_warns_once_then_lets_the_agent_stop(self):
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                for state in self.tmpdir.glob("*.warned"):
+                    state.unlink()
+                first = self.stop(client)
+                self.assertTrue(self.continues(client, first))
+                self.assertIn(str(self.scratch), first.stdout)
+                self.assertNotIn("already-deleted", first.stdout)
+                self.assertFalse(self.continues(client, self.stop(client)), "same leftovers: no loop")
+
+    def test_stop_hook_active_never_continues(self):
+        for client in ("claude", "codex", "antigravity"):
+            with self.subTest(client=client):
+                self.assertFalse(self.continues(client, self.stop(client, active=True)))
+
+    def test_no_registry_or_clean_registry_stops_quietly(self):
+        self.assertFalse(self.continues("claude", self.stop("claude", session="other")))
+        self.scratch.unlink()
+        self.assertFalse(self.continues("codex", self.stop("codex")))
+
+    def test_bounded_even_if_called_repeatedly(self):
+        results = [self.continues("kiro", self.stop("kiro")) for _ in range(5)]
+        self.assertEqual(results, [True, False, False, False, False])
 
 
 if __name__ == "__main__":

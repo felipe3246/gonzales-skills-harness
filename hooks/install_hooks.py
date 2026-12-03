@@ -1,0 +1,492 @@
+#!/usr/bin/env python3
+"""Install, update or remove the gonzales-harness hooks for each client.
+
+Profile scope (default, --home DIR):
+    1. publish hooks/lib + hooks/scripts to <home>/.local/share/gonzales-harness/hooks
+       (or --scripts-dir), before any registration points at them;
+    2. merge managed entries into each client's native hook file:
+         claude       <home>/.claude/settings.json          ("hooks" groups)
+         codex        <home>/.codex/hooks.json              ("hooks" groups)
+         kiro         <home>/.kiro/hooks/gonzales-harness-profile.json (dedicated v1 file)
+         antigravity  <home>/.gemini/config/hooks.json      (named keys gonzales-harness-*)
+    3. record the registered hooks in <scripts-dir>/installed.json, which the
+       project copy of guard_git_policy uses to avoid running twice.
+Project scope (--project ROOT): registers this repository's project hooks in
+.claude/settings.json, .codex/hooks.json, .kiro/hooks/gonzales-harness-project.json
+and .agents/hooks.json, pointing at ROOT/hooks/scripts (nothing is published).
+
+Managed entries are recognized only through schema fields: the handler
+"command" path (claude, codex), the hook key prefix (antigravity) or the
+dedicated file name (kiro). Third-party hooks are kept untouched.
+
+Safety: every target is read and validated before anything is written; the
+run refuses (exit 2, no change) on malformed JSON, duplicate keys, symlinked
+targets or parent folders, hard links, non-regular files, and on a target that
+changed between reading and publishing. Writes are atomic (temp file in the
+same folder + os.replace); unchanged files keep their mtime. --dry-run only
+prints the managed changes. Standard library only, Python 3.9+.
+"""
+import argparse
+import copy
+import json
+import os
+from pathlib import Path
+import shlex
+import stat
+import sys
+import tempfile
+
+SOURCE = Path(__file__).resolve().parent
+CLIENTS = ("claude", "codex", "kiro", "antigravity")
+DEFAULT_SCRIPTS_DIR = Path(".local/share/gonzales-harness/hooks")
+KEY_PREFIX = "gonzales-harness-"
+MANIFEST = "installed.json"
+
+# name, event, tool kind (None = not a tool event), scopes, clients, timeout (s)
+HOOKS = (
+    ("guard_git_policy", "PreToolUse", "shell", ("profile", "project"), CLIENTS, 30),
+    ("guard_canonical_sources", "PreToolUse", "write", ("project",), CLIENTS, 30),
+    ("validate_diagram_output", "PostToolUse", "write", ("profile",), CLIENTS, 120),
+    ("precompact_snapshot", "PreCompact", None, ("profile",), ("claude",), 30),
+    ("check_scratch_cleanup", "Stop", None, ("profile",), CLIENTS, 30),
+)
+MATCHERS = {
+    "claude": {"shell": "Bash", "write": "Write|Edit|MultiEdit|NotebookEdit"},
+    "codex": {"shell": "Bash", "write": "apply_patch|Edit|Write"},
+    "kiro": {"shell": "shell", "write": "write"},
+    "antigravity": {"shell": "run_command",
+                    "write": "write_file|edit_file|write_to_file|replace_file_content|"
+                             "multi_replace_file_content"},
+}
+PROFILE_FILES = {
+    "claude": ".claude/settings.json",
+    "codex": ".codex/hooks.json",
+    "kiro": ".kiro/hooks/gonzales-harness-profile.json",
+    "antigravity": ".gemini/config/hooks.json",
+}
+PROJECT_FILES = {
+    "claude": ".claude/settings.json",
+    "codex": ".codex/hooks.json",
+    "kiro": ".kiro/hooks/gonzales-harness-project.json",
+    "antigravity": ".agents/hooks.json",
+}
+
+# Test seam: called with the target path right before it is published.
+BEFORE_PUBLISH = None
+
+
+class Refusal(Exception):
+    """A destination is unsafe or ambiguous; nothing must be written."""
+
+
+# ---------------------------------------------------------------- entries
+
+def hook_specs(client, scope):
+    return [h for h in HOOKS if scope in h[3] and client in h[4]]
+
+
+def command_for(client, scope, name, scripts_dir):
+    if scope == "profile":
+        script = shlex.quote(str(scripts_dir / "scripts" / f"{name}.py"))
+    elif client == "claude":
+        script = f'"$CLAUDE_PROJECT_DIR/hooks/scripts/{name}.py"'
+    else:
+        script = f'"$(git rev-parse --show-toplevel)/hooks/scripts/{name}.py"'
+    extra = " --defer-to-profile" if scope == "project" and name == "guard_git_policy" else ""
+    return f"python3 -B {script} --client {client}{extra}"
+
+
+def entries(client, scope, scripts_dir):
+    """Desired managed entries: (name, event, matcher or None, command, timeout)."""
+    result = []
+    for name, event, kind, _scopes, _clients, timeout in hook_specs(client, scope):
+        matcher = MATCHERS[client][kind] if kind else None
+        result.append((name, event, matcher, command_for(client, scope, name, scripts_dir), timeout))
+    return result
+
+
+def is_managed_handler(handler, scope, scripts_dir):
+    command = handler.get("command") if isinstance(handler, dict) else None
+    if not isinstance(command, str):
+        return False
+    if scope == "profile":
+        return str(scripts_dir / "scripts") + "/" in command
+    return any(f"/hooks/scripts/{h[0]}.py" in command for h in HOOKS)
+
+
+# ---------------------------------------------------------------- merges
+
+def without_managed(event, groups, scope, scripts_dir):
+    """Drop managed handlers; groups emptied by that removal disappear."""
+    if not isinstance(groups, list) or not all(isinstance(g, dict) for g in groups):
+        raise Refusal(f'"hooks.{event}" is not a list of objects')
+    kept = []
+    for group in groups:
+        handlers = group.get("hooks", [])
+        if not isinstance(handlers, list):
+            raise Refusal(f'"hooks.{event}[].hooks" is not a list')
+        remaining = [h for h in handlers if not is_managed_handler(h, scope, scripts_dir)]
+        if len(remaining) == len(handlers):
+            kept.append(group)
+        elif remaining:
+            kept.append(dict(group, hooks=remaining))
+    return kept
+
+
+def merge_grouped(doc, wanted, scope, scripts_dir):
+    """Claude settings.json / Codex hooks.json: {"hooks": {Event: [group]}}."""
+    doc = copy.deepcopy(doc)
+    hooks = doc.get("hooks", {})
+    if not isinstance(hooks, dict):
+        raise Refusal('"hooks" is not an object')
+    merged = {}
+    for event, groups in hooks.items():
+        kept = without_managed(event, groups, scope, scripts_dir)
+        if kept or not groups:
+            merged[event] = kept
+    for _name, event, matcher, command, timeout in wanted:
+        group = {} if matcher is None else {"matcher": matcher}
+        group["hooks"] = [{"type": "command", "command": command, "timeout": timeout}]
+        merged.setdefault(event, []).append(group)
+    if merged or "hooks" in doc and not hooks:
+        doc["hooks"] = merged
+    else:
+        doc.pop("hooks", None)
+    return doc
+
+
+def merge_antigravity(doc, wanted):
+    """Antigravity hooks.json: top-level named hooks; ours use the gonzales-harness- prefix."""
+    merged = {k: v for k, v in doc.items() if not k.startswith(KEY_PREFIX)}
+    for name, event, matcher, command, timeout in wanted:
+        key = KEY_PREFIX + name.replace("_", "-")
+        handler = {"type": "command", "command": command, "timeout": timeout}
+        block = {}
+        old = doc.get(key)
+        if isinstance(old, dict) and old.get("enabled") is False:
+            block["enabled"] = False
+        block[event] = [handler] if matcher is None else [{"matcher": matcher, "hooks": [handler]}]
+        merged[key] = block
+    return merged
+
+
+def kiro_document(doc, wanted):
+    """Dedicated Kiro v1 file, or None when nothing is wanted (file removed)."""
+    if doc is not None:
+        hooks = doc.get("hooks")
+        if doc.get("version") != "v1" or not isinstance(hooks, list) or not all(
+                isinstance(h, dict) and str(h.get("name", "")).startswith(KEY_PREFIX) for h in hooks):
+            raise Refusal("not a gonzales-harness Kiro hook file")
+    if not wanted:
+        return None
+    disabled = {h.get("name") for h in (doc or {}).get("hooks", []) if h.get("enabled") is False}
+    hooks = []
+    for name, event, matcher, command, timeout in wanted:
+        entry = {"name": KEY_PREFIX + name.replace("_", "-"), "trigger": event}
+        if matcher is not None:
+            entry["matcher"] = matcher
+        entry["action"] = {"type": "command", "command": command}
+        entry["timeout"] = timeout
+        if entry["name"] in disabled:
+            entry["enabled"] = False
+        hooks.append(entry)
+    return {"version": "v1", "hooks": hooks}
+
+
+def apply_claude_attribution(doc, notes):
+    doc = copy.deepcopy(doc)
+    attribution = doc.setdefault("attribution", {})
+    if not isinstance(attribution, dict):
+        raise Refusal('"attribution" is not an object')
+    for key in ("commit", "pr"):
+        if key not in attribution:
+            attribution[key] = ""
+        elif attribution[key] != "":
+            notes.append(f"kept existing attribution.{key}")
+    return doc
+
+
+# ---------------------------------------------------------------- targets
+
+class Target(object):
+    def __init__(self, path, display, old, old_stat, new, mode, summary):
+        self.path = path
+        self.display = display
+        self.old = old
+        self.old_stat = old_stat
+        self.new = new
+        self.mode = mode
+        self.summary = summary
+
+    @property
+    def action(self):
+        if self.new is None:
+            return "unchanged" if self.old is None else "remove"
+        if self.old is None:
+            return "create"
+        return "unchanged" if self.old == self.new else "update"
+
+
+def fingerprint(st):
+    return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_mode, st.st_nlink)
+
+
+def read_target(path, boundary):
+    """Return (bytes or None, stat or None), refusing unsafe destinations."""
+    for parent in reversed(path.parents):
+        if parent == boundary or boundary not in parent.parents:
+            continue
+        if os.path.islink(parent):
+            raise Refusal(f"{parent} is a symlink")
+        if os.path.lexists(parent) and not parent.is_dir():
+            raise Refusal(f"{parent} is not a directory")
+    if not os.path.lexists(path):
+        return None, None
+    st = os.lstat(path)
+    if stat.S_ISLNK(st.st_mode):
+        raise Refusal(f"{path} is a symlink")
+    if not stat.S_ISREG(st.st_mode):
+        raise Refusal(f"{path} is not a regular file")
+    if st.st_nlink > 1:
+        raise Refusal(f"{path} has {st.st_nlink} hard links")
+    with open(path, "rb") as handle:
+        return handle.read(), st
+
+
+def load_json(data, path):
+    if data is None:
+        return None
+
+    def no_duplicates(pairs):
+        result = {}
+        for key, value in pairs:
+            if key in result:
+                raise Refusal(f"{path}: duplicate key {key!r}")
+            result[key] = value
+        return result
+
+    try:
+        doc = json.loads(data.decode("utf-8"), object_pairs_hook=no_duplicates)
+    except (UnicodeDecodeError, ValueError) as exc:
+        raise Refusal(f"{path}: malformed JSON ({exc})") from None
+    if not isinstance(doc, dict):
+        raise Refusal(f"{path}: top level is not an object")
+    return doc
+
+
+def dump_json(doc):
+    return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
+
+
+def json_target(path, display, boundary, transform, summary):
+    old, st = read_target(path, boundary)
+    doc = load_json(old, path)
+    new_doc = transform(doc)
+    if new_doc is None:
+        new = None
+    elif doc is not None and new_doc == doc:
+        new = old
+    else:
+        new = dump_json(new_doc)
+    mode = stat.S_IMODE(st.st_mode) if st else 0o644
+    return Target(path, display, old, st, new, mode, summary)
+
+
+def config_target(client, scope, base, scripts_dir, install, attribution, display):
+    rel = (PROFILE_FILES if scope == "profile" else PROJECT_FILES)[client]
+    path = base / rel
+    wanted = entries(client, scope, scripts_dir) if install else []
+    notes = []
+
+    def transform(doc):
+        if client == "kiro":
+            return kiro_document(doc, wanted)
+        current = doc if doc is not None else {}
+        if client == "antigravity":
+            merged = merge_antigravity(current, wanted)
+        else:
+            merged = merge_grouped(current, wanted, scope, scripts_dir)
+            if client == "claude" and attribution and install:
+                merged = apply_claude_attribution(merged, notes)
+        if doc is None and not merged:
+            return None
+        return merged
+
+    summary = f"{len(wanted)} managed hook(s)" if install else "managed hooks removed"
+    target = json_target(path, display(path), base, transform, summary)
+    if notes:
+        target.summary += "; " + ", ".join(notes)
+    return target
+
+
+def script_sources():
+    files = [("lib/hook_io.py", SOURCE / "lib/hook_io.py", 0o644)]
+    for script in sorted((SOURCE / "scripts").glob("*.py")):
+        files.append((f"scripts/{script.name}", script, 0o755))
+    return files
+
+
+def script_targets(home, scripts_dir, keep, display):
+    targets = []
+    for rel, source, mode in script_sources():
+        path = scripts_dir / rel
+        old, st = read_target(path, home)
+        new = source.read_bytes() if keep else None
+        if old is None and new is None:
+            continue
+        targets.append(Target(path, display(path), old, st, new, mode, "hook script"))
+    return targets
+
+
+def manifest_target(home, scripts_dir, clients, install, display):
+    path = scripts_dir / MANIFEST
+
+    def transform(doc):
+        registered = dict((doc or {}).get("clients", {}))
+        for client in clients:
+            if install:
+                registered[client] = [e[0] for e in entries(client, "profile", scripts_dir)]
+            else:
+                registered.pop(client, None)
+        return {"clients": registered} if registered else None
+
+    return json_target(path, display(path), home, transform, "registered clients")
+
+
+# ---------------------------------------------------------------- publish
+
+def atomic_write(path, data, mode):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            handle.write(data)
+            handle.flush()
+            os.fsync(handle.fileno())
+        os.chmod(tmp, mode)
+        os.replace(tmp, path)
+    except BaseException:
+        if os.path.lexists(tmp):
+            os.unlink(tmp)
+        raise
+
+
+def publish(target, boundary):
+    if target.action == "unchanged":
+        return False
+    if BEFORE_PUBLISH is not None:
+        BEFORE_PUBLISH(target.path)
+    current, st = read_target(target.path, boundary)
+    if current != target.old or (st and fingerprint(st) != fingerprint(target.old_stat)):
+        raise Refusal(f"{target.display} changed while the installer was running; re-run it")
+    if target.new is None:
+        os.unlink(target.path)
+    else:
+        atomic_write(target.path, target.new, target.mode)
+    return True
+
+
+def remove_empty_dirs(scripts_dir):
+    for path in (scripts_dir / "scripts", scripts_dir / "lib", scripts_dir):
+        try:
+            path.rmdir()
+        except OSError:
+            pass
+
+
+# ---------------------------------------------------------------- main
+
+def build_plan(opts):
+    install = not opts.uninstall
+    if opts.project:
+        base = opts.project
+        display = lambda p: os.path.relpath(p, base)  # noqa: E731
+        configs = [config_target(c, "project", base, None, install, False, display)
+                   for c in opts.clients]
+        return base, configs, []
+    home = opts.home
+    scripts_dir = opts.scripts_dir
+
+    def display(path):
+        text = str(path)
+        return "~" + text[len(str(home)):] if text.startswith(str(home) + os.sep) else text
+
+    configs = [config_target(c, "profile", home, scripts_dir, install,
+                             opts.empty_claude_attribution, display) for c in opts.clients]
+    manifest = manifest_target(home, scripts_dir, opts.clients, install, display)
+    keep_scripts = install or manifest.new is not None
+    scripts = script_targets(home, scripts_dir, keep_scripts, display)
+    if install:
+        return home, scripts + configs + [manifest], scripts
+    return home, [manifest] + configs + scripts, scripts
+
+
+def parse_args(argv):
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    parser.add_argument("--client", action="append", required=True, choices=CLIENTS + ("all",))
+    scope = parser.add_mutually_exclusive_group()
+    scope.add_argument("--home", type=Path, help="profile root (default: $HOME)")
+    scope.add_argument("--project", type=Path, help="register project hooks in this repository")
+    parser.add_argument("--scripts-dir", type=Path,
+                        help="where hook scripts are published (default: <home>/" +
+                             str(DEFAULT_SCRIPTS_DIR) + ")")
+    parser.add_argument("--dry-run", action="store_true", help="print managed changes only")
+    parser.add_argument("--uninstall", action="store_true", help="remove managed entries")
+    parser.add_argument("--empty-claude-attribution", action="store_true",
+                        help='set Claude Code attribution.commit/pr to "" unless already set')
+    opts = parser.parse_args(argv)
+    clients = []
+    for client in opts.client:
+        for name in (CLIENTS if client == "all" else (client,)):
+            if name not in clients:
+                clients.append(name)
+    opts.clients = clients
+    if opts.project:
+        if opts.scripts_dir:
+            parser.error("--scripts-dir applies to profile scope only")
+        opts.project = Path(os.path.abspath(opts.project))
+    else:
+        opts.home = Path(os.path.abspath(opts.home or Path.home()))
+        opts.scripts_dir = Path(os.path.abspath(opts.scripts_dir or opts.home / DEFAULT_SCRIPTS_DIR))
+    return opts
+
+
+def main(argv=None):
+    opts = parse_args(sys.argv[1:] if argv is None else argv)
+    try:
+        boundary, plan, scripts = build_plan(opts)
+    except Refusal as exc:
+        print(f"refused: {exc}; nothing was changed", file=sys.stderr)
+        return 2
+    prefix = "would " if opts.dry_run else ""
+    for target in plan:
+        verb = target.action if target.action == "unchanged" else prefix + target.action
+        print(f"{target.display}: {verb} ({target.summary})")
+    if opts.dry_run:
+        return 0
+    try:
+        publish_all(plan, scripts, boundary)
+    except Refusal as exc:
+        print(f"refused: {exc}", file=sys.stderr)
+        return 2
+    if opts.uninstall and not opts.project:
+        remove_empty_dirs(opts.scripts_dir)
+    return 0
+
+
+def publish_all(plan, scripts, boundary):
+    """Publish in plan order; on refusal, roll back scripts this run created."""
+    created = []
+    try:
+        for target in plan:
+            fresh = target.old is None
+            if publish(target, boundary) and fresh and target in scripts:
+                created.append(target.path)
+    except Refusal:
+        for path in created:
+            os.unlink(path)
+        raise
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,243 @@
+"""Shared hook I/O for Claude Code, Codex, Kiro and Google Antigravity.
+
+Every hook script is invoked with an explicit ``--client`` flag; this module
+parses that client's stdin payload into one ``HookEvent`` and renders a
+decision back in the client's native output contract. Standard library only,
+Python 3.9+.
+
+Input dialects (stdin JSON):
+    claude, codex, kiro  snake_case: hook_event_name, tool_name, tool_input,
+                         session_id, cwd, stop_hook_active (claude/codex Stop)
+    antigravity          camelCase: hookEventName, toolCall.{name,args},
+                         conversationId, cwd / workspacePaths,
+                         continuationActive (Stop)
+
+Output contracts:
+    claude       PreToolUse: JSON hookSpecificOutput.permissionDecision
+                 (deny | ask) + permissionDecisionReason, exit 0.
+                 PostToolUse/Stop feedback: {"decision": "block", "reason"}.
+    codex        PreToolUse deny: exit 2 + reason on stderr ("ask" is not
+                 supported by Codex, so it is downgraded to deny).
+                 PostToolUse/Stop feedback: {"decision": "block", "reason"};
+                 Stop must always print JSON on exit 0.
+    kiro         PreToolUse deny: non-zero exit (2) + stderr ("ask" becomes
+                 deny). PostToolUse feedback: exit 1 + stderr (Kiro sends
+                 stderr of a failed hook to the agent). Stop: stdout on exit 0
+                 is added to the agent context; no continuation contract.
+    antigravity  PreToolUse: {"decision": "allow"|"ask"|"deny", "reason"}.
+                 PostToolUse: always {} (feedback reaching the model is NOT
+                 documented, so messages only go to stderr).
+                 Stop: {"decision": "continue", "reason"} keeps going.
+"""
+import argparse
+import json
+import os
+from pathlib import Path
+import re
+import shlex
+import sys
+
+CLIENTS = ("claude", "codex", "kiro", "antigravity")
+SUPPORTS_ASK = {"claude", "antigravity"}
+
+SHELL_TOOLS = {"bash", "shell", "run_command", "execute_bash", "execute_cmd",
+               "exec_command", "local_shell", "container.exec"}
+WRITE_TOOLS = {"write", "edit", "multiedit", "notebookedit", "apply_patch", "fs_write",
+               "write_file", "edit_file", "write_to_file", "replace_file_content",
+               "multi_replace_file_content", "create_file", "str_replace_based_edit_tool"}
+PATH_KEYS = ("file_path", "notebook_path", "path", "filePath", "Path", "TargetFile",
+             "AbsolutePath", "target_file")
+PATCH_HEADER = re.compile(
+    r"^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+?)\s*$", re.MULTILINE)
+
+
+class HookInputError(Exception):
+    """The stdin payload cannot be understood."""
+
+
+class HookEvent(object):
+    """One normalized hook invocation."""
+
+    def __init__(self, client, event, tool_name, tool_input, session_id, cwd,
+                 stop_active, raw):
+        self.client = client
+        self.event = event
+        self.tool_name = tool_name
+        self.tool_input = tool_input
+        self.session_id = session_id
+        self.cwd = cwd
+        self.stop_active = stop_active
+        self.raw = raw
+
+    @property
+    def kind(self):
+        name = (self.tool_name or "").lower()
+        if name == "apply_patch" or name in WRITE_TOOLS:
+            return "write"
+        if name in SHELL_TOOLS:
+            return "shell"
+        return "other"
+
+    @property
+    def command(self):
+        """Shell command text for shell tools, else ''."""
+        if self.kind != "shell":
+            return ""
+        return command_text(self.tool_input)
+
+    @property
+    def file_paths(self):
+        """Absolute paths a write/edit tool touches (never a single value)."""
+        if self.kind != "write":
+            return []
+        result = []
+        for item in self._raw_paths():
+            path = os.path.normpath(os.path.join(self.cwd, os.path.expanduser(item)))
+            if path not in result:
+                result.append(path)
+        return result
+
+    def _raw_paths(self):
+        if (self.tool_name or "").lower() == "apply_patch":
+            patch = command_text(self.tool_input) or str(self.tool_input.get("input", ""))
+            return PATCH_HEADER.findall(patch)
+        found = [self.tool_input.get(key) for key in PATH_KEYS]
+        for key in ("paths", "file_paths"):
+            value = self.tool_input.get(key)
+            if isinstance(value, list):
+                found.extend(value)
+        return [item for item in found if isinstance(item, str) and item]
+
+
+def command_text(tool_input):
+    for key in ("command", "CommandLine", "cmd"):
+        value = tool_input.get(key)
+        if isinstance(value, str):
+            return value
+        if isinstance(value, list) and all(isinstance(v, str) for v in value):
+            if len(value) >= 3 and value[1] in ("-c", "-lc") and value[0].endswith("sh"):
+                return value[2]
+            return shlex.join(value)
+    return ""
+
+
+def _object(value):
+    return value if isinstance(value, dict) else {}
+
+
+def _antigravity_event(data, expected_event):
+    call = _object(data.get("toolCall"))
+    args = _object(call.get("args"))
+    workspaces = data.get("workspacePaths") or [""]
+    cwd = data.get("cwd") or args.get("Cwd") or workspaces[0] or os.getcwd()
+    return HookEvent("antigravity", data.get("hookEventName") or expected_event,
+                     call.get("name") or "", args, str(data.get("conversationId") or ""),
+                     cwd, bool(data.get("continuationActive")), data)
+
+
+def _snake_case_event(client, data, expected_event):
+    return HookEvent(client, data.get("hook_event_name") or expected_event,
+                     data.get("tool_name") or "", _object(data.get("tool_input")),
+                     str(data.get("session_id") or ""), data.get("cwd") or os.getcwd(),
+                     bool(data.get("stop_hook_active")), data)
+
+
+def parse_event(client, text, expected_event=""):
+    if client not in CLIENTS:
+        raise HookInputError(f"unknown client: {client}")
+    try:
+        data = json.loads(text) if text.strip() else {}
+    except ValueError as exc:
+        raise HookInputError(f"stdin is not JSON: {exc}") from None
+    if not isinstance(data, dict):
+        raise HookInputError("stdin JSON must be an object")
+    if client == "antigravity":
+        return _antigravity_event(data, expected_event)
+    return _snake_case_event(client, data, expected_event)
+
+
+class HookResult(object):
+    def __init__(self, stdout="", stderr="", exit_code=0):
+        self.stdout = stdout
+        self.stderr = stderr
+        self.exit_code = exit_code
+
+    def emit(self):
+        if self.stdout:
+            sys.stdout.write(self.stdout if self.stdout.endswith("\n") else self.stdout + "\n")
+        if self.stderr:
+            sys.stderr.write(self.stderr if self.stderr.endswith("\n") else self.stderr + "\n")
+        return self.exit_code
+
+
+def _json(obj):
+    return json.dumps(obj, ensure_ascii=False)
+
+
+def noop(event):
+    """Let the action proceed with the client's normal behavior."""
+    if event.client == "antigravity":
+        if event.event == "PreToolUse":
+            return HookResult(_json({"decision": "allow"}))
+        if event.event == "Stop":
+            return HookResult(_json({"decision": "stop"}))
+        return HookResult("{}")
+    if event.client == "codex" and event.event == "Stop":
+        return HookResult("{}")
+    return HookResult()
+
+
+def pre_tool_decision(event, decision, reason):
+    """Render a PreToolUse decision: 'allow', 'ask' or 'deny'."""
+    if decision == "allow":
+        return noop(event)
+    if decision == "ask" and event.client not in SUPPORTS_ASK:
+        decision = "deny"
+        reason = (f"{reason} This client cannot ask for confirmation, so the action is "
+                  "blocked: the user must run or approve it directly.")
+    if event.client == "claude":
+        return HookResult(_json({"hookSpecificOutput": {
+            "hookEventName": "PreToolUse", "permissionDecision": decision,
+            "permissionDecisionReason": reason}}))
+    if event.client == "antigravity":
+        return HookResult(_json({"decision": decision, "reason": reason}))
+    return HookResult(stderr=reason, exit_code=2)
+
+
+def post_tool_feedback(event, message):
+    """Report a problem found after a tool ran."""
+    if event.client in ("claude", "codex"):
+        return HookResult(_json({"decision": "block", "reason": message}))
+    if event.client == "kiro":
+        return HookResult(stderr=message, exit_code=1)
+    return HookResult("{}", stderr=message)
+
+
+def stop_continue(event, reason):
+    """Ask the agent to keep working once (callers check event.stop_active)."""
+    if event.client in ("claude", "codex"):
+        return HookResult(_json({"decision": "block", "reason": reason}))
+    if event.client == "antigravity":
+        return HookResult(_json({"decision": "continue", "reason": reason}))
+    return HookResult(reason)
+
+
+def safe_name(value):
+    cleaned = re.sub(r"[^A-Za-z0-9._-]", "_", value or "")
+    return cleaned.strip("._") or "default"
+
+
+def run(handler, expected_event, description, extra_args=None):
+    """Parse argv/stdin, call handler(event, args) -> HookResult, exit."""
+    parser = argparse.ArgumentParser(description=description)
+    parser.add_argument("--client", required=True, choices=CLIENTS)
+    for flags, kwargs in extra_args or ():
+        parser.add_argument(*flags, **kwargs)
+    args = parser.parse_args()
+    try:
+        event = parse_event(args.client, sys.stdin.read(), expected_event)
+        result = handler(event, args)
+    except HookInputError as exc:
+        sys.stderr.write(f"{Path(sys.argv[0]).name}: {exc}\n")
+        return 1
+    return result.emit()
