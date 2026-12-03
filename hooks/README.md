@@ -119,13 +119,14 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
 
 ### Generated commands
 
-Every registered command is a short POSIX `sh` launcher. It never runs the
-user's command and only checks files.
+Each POSIX `sh` launcher first checks its registration in the client's
+hook file. Its ASCII marker identifies the client, event and script path
+even when a directory name needs quoting.
 
-- **Normal case:** if the hook script and `lib/hook_io.py` are both
+- **Normal case:** if the entry is registered and the hook script and `lib/hook_io.py` are both
   readable, the launcher runs `python3 -B <script> --client <client>`.
-- **Active but damaged install:** if either file is missing or unreadable
-  but the client's hook file still names the script, the launcher prints a
+- **Active but damaged install:** if a registered script or its library
+  is missing or unreadable, or reading the hook file fails, the launcher prints a
   diagnostic to stderr:
   - it names the hook and the hook file;
   - for a profile hook, it says to re-run `hooks/install_hooks.py` or use
@@ -137,10 +138,9 @@ user's command and only checks files.
   deny, Antigravity `deny`, exit 2 elsewhere). The other hooks return the
   client's no-op output, so a broken `Stop`, `PostToolUse` or `PreCompact`
   hook never blocks or loops.
-- **No longer declared:** if the hook file no longer names the script (a
-  checkout of another revision while a session is open, or an uninstall
-  during a session), the launcher returns the no-op output and the client's
-  normal policy applies.
+- **No longer declared:** when an uninstall or checkout removes the hook
+  file or its registration, the cached launcher returns the client's no-op
+  output. Other clients can continue using the same installed scripts.
 
 Changing these commands needs a new `/hooks` trust review in Codex.
 

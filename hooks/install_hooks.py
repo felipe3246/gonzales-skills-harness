@@ -96,7 +96,7 @@ def command_for(client, scope, name, scripts_dir, config_path):
     script = f'{base[:-1]}/hooks/scripts/{name}.py"'
     config = f'{base[:-1]}/{PROJECT_FILES[client]}"'
     return prefix + hook_io.launcher(
-        client, event, name, script, config, f"hooks/scripts/{name}.py",
+        client, event, name, script, config,
         "restore the hooks/ folder of this checkout, or remove the entry with "
         "hooks/install_hooks.py --project . --uninstall", PROJECT_FILES[client], extra)
 

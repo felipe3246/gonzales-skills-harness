@@ -33,6 +33,7 @@ Output contracts:
                  Stop: {"decision": "continue", "reason"} keeps going.
 """
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -82,33 +83,32 @@ def _emit(result):
     return f"{out}exit {result.exit_code}"
 
 
-def launcher(client, event, name, script, config, marker, fix, label, extra=""):
+def launcher(client, event, name, script, config, fix, label, extra=""):
     """POSIX sh command for one hook: run it, report a damaged install, or step aside.
 
-    script and config are shell expressions (already quoted). When the script and
-    lib/hook_io.py are readable the hook runs. Otherwise, if config still
-    mentions marker the install is active but damaged: a PreToolUse guard denies
-    and every hook prints a diagnostic; if config no longer mentions it (another
-    checkout, an uninstall during a running session) the client's normal policy
-    applies. Nothing else is executed.
+    script and config are shell expressions (already quoted). The ASCII marker
+    identifies this registration even when the surrounding paths are escaped in
+    JSON. A cached command steps aside once the marker is removed, including
+    when other clients still use the published scripts.
     """
     sample = HookEvent(client, event, "", {}, "", "/", False, {})
-    diagnostic = (f"gonzales-harness: {name} is registered in {label} but its script or "
-                  f"lib/hook_io.py is missing or unreadable; {fix}")
+    marker = f"{KEY_PREFIX}{client}-{event}-{hashlib.sha256(script.encode()).hexdigest()}"
+    diagnostic = (f"gonzales-harness: check the registration of {name} in {label} and "
+                  f"the readability of its script and lib/hook_io.py; {fix}")
     damaged = (pre_tool_decision(sample, "deny", diagnostic) if event == "PreToolUse"
                else noop(sample))
-    return (f"s={script}; c={config}; "
-            f'if [ -r "$s" ] && [ -r "${{s%/scripts/*}}/lib/hook_io.py" ]; then '
+    return (f"s={script}; c={config}; hook_status=0; "
+            f'grep -qsF {marker} "$c" || hook_status=$?; '
+            f'if [ "$hook_status" -eq 1 ] || [ ! -e "$c" ]; then {_emit(noop(sample))}; fi; '
+            f'if [ "$hook_status" -eq 0 ] && [ -r "$s" ] && [ -r "${{s%/scripts/*}}/lib/hook_io.py" ]; then '
             f'exec python3 -B "$s" --client {client}{extra}; fi; '
-            f'if grep -qsF {shlex.quote(marker)} "$c"; then '
-            f"printf '%s\\n' {shlex.quote(diagnostic)} >&2; {_emit(damaged)}; fi; "
-            f"{_emit(noop(sample))}")
+            f"printf '%s\\n' {shlex.quote(diagnostic)} >&2; {_emit(damaged)}")
 
 
 def profile_command(scripts_dir, name, client, event, config_path):
     """The exact command line the installer registers for a profile hook."""
     script = str(Path(scripts_dir) / "scripts" / f"{name}.py")
-    return launcher(client, event, name, shlex.quote(script), shlex.quote(str(config_path)), script,
+    return launcher(client, event, name, shlex.quote(script), shlex.quote(str(config_path)),
                     "re-run hooks/install_hooks.py, or remove the entry with --uninstall",
                     str(config_path))
 

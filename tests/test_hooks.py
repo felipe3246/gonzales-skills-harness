@@ -1752,7 +1752,7 @@ class LauncherTest(TempDirTest):
                     self.assertNotIn("continue", result.stdout)
 
     def test_damaged_profile_guard_denies_and_uninstalled_profile_steps_aside(self):
-        home = self.tmp / "home"
+        home = self.tmp / """Clara's "profile" \\ local"""
         out = io.StringIO()
         with redirect_stdout(out):
             self.assertEqual(install_hooks.main(["--client", "all", "--home", str(home)]), 0)
@@ -1782,6 +1782,20 @@ class LauncherTest(TempDirTest):
                                           self.tmp, HOME=str(home))
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(decision_of(client, result), "allow")
+
+    def test_uninstalling_one_profile_retires_its_cached_launcher(self):
+        home = self.tmp / "home"
+        scripts = home / hook_io.DEFAULT_SCRIPTS_DIR
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(install_hooks.main(["--client", "all", "--home", str(home)]), 0)
+            command = install_hooks.command_for("codex", "profile", "guard_git_policy",
+                                                scripts, home / CONFIG["codex"])
+            self.assertEqual(install_hooks.main(["--client", "codex", "--home", str(home),
+                                                 "--uninstall"]), 0)
+        self.assertTrue((scripts / "scripts/guard_git_policy.py").is_file())
+        result = self.run_command(command, "codex", shell_payload("codex", self.AI_COMMIT, self.tmp),
+                                  self.tmp, HOME=str(home))
+        self.assertEqual(decision_of("codex", result), "allow")
 
 
 class LegacyCommandUpgradeTest(TempDirTest):
