@@ -27,10 +27,11 @@ catalog packages available for each client.
   `hooks/install_hooks.py`. The installer merges managed entries into each
   client's own hook file; `setup.sh` does not call it yet. This repository
   registers its project hooks in `.claude/settings.json`, `.codex/hooks.json`,
-  `.kiro/hooks/` and `.agents/hooks.json`. Evidence so far: Claude Code
-  headless (one guard case, mocked model), and Codex discovery only (the
-  `/hooks` trust review and execution are pending). Kiro and Antigravity are
-  not measured yet. Details and limits: [hooks/README.md](hooks/README.md).
+  `.kiro/hooks/` and `.agents/hooks.json`. Tests with disposable profiles
+  and local model fixtures observed the Git guard in Claude Code and Codex,
+  plus the Stop reminder in Claude Code. In Codex the guard ran after its
+  `/hooks` trust review. Live Kiro and Antigravity checks are pending.
+  [Per-client verification](hooks/README.md#verification-status).
 - `setup.sh` installs user-scope copies of the skills and a marked block
   of guidelines. It can also install each client's selected catalog packages.
 
