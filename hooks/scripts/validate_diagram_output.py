@@ -71,16 +71,19 @@ def find_tool(relative, roots):
     return None
 
 
-def run_tool(argv, cwd):
+def run_tool(argv, tool):
+    """Run a trusted validator from its own folder (never the edited workspace)."""
     try:
-        result = subprocess.run(argv, capture_output=True, text=True, timeout=100, cwd=cwd)
+        result = subprocess.run(argv, capture_output=True, text=True, timeout=100,
+                                cwd=str(tool.parent))
     except (OSError, subprocess.TimeoutExpired) as exc:
         return False, f"could not run {argv[1]}: {exc}"
     return result.returncode == 0, (result.stdout + result.stderr).strip()
 
 
-def check_file(path, roots, cwd):
-    """Return (problem report or '', skip note or '')."""
+def check_file(path, roots):
+    """Return (problem report or '', skip note or ''). path is absolute."""
+    path = os.path.abspath(path)
     suffix = Path(path).suffix.lower()
     if suffix not in (".drawio", ".html", ".htm") or not os.path.isfile(path):
         return "", ""
@@ -88,7 +91,7 @@ def check_file(path, roots, cwd):
         tool = find_tool(DRAWIO, roots)
         if tool is None:
             return "", f"validate-drawio.sh not found; {path} was not validated"
-        ok, output = run_tool(["bash", str(tool), path], cwd)
+        ok, output = run_tool(["/bin/bash", str(tool), path], tool)
     else:
         try:
             with open(path, encoding="utf-8", errors="replace") as handle:
@@ -100,7 +103,9 @@ def check_file(path, roots, cwd):
         tool = find_tool(SELF_CHECK, roots)
         if tool is None:
             return "", f"diagram-design self_check.py not found; {path} was not validated"
-        ok, output = run_tool([sys.executable or "python3", str(tool), path], cwd)
+        # -I: isolated mode (no PYTHON* variables, no user site, no script or current
+        # folder on sys.path). self_check.py imports only the standard library.
+        ok, output = run_tool([sys.executable or "python3", "-I", str(tool), path], tool)
     return ("" if ok else f"{path} failed validation:\n{output}"), ""
 
 
@@ -110,7 +115,7 @@ def handle(event, args):
     roots = skill_roots(event, args)
     problems, notes = [], []
     for path in event.file_paths:
-        problem, note = check_file(path, roots, event.cwd)
+        problem, note = check_file(path, roots)
         if problem:
             problems.append(problem)
         if note:

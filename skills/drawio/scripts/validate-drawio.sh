@@ -85,7 +85,8 @@ for FILE in "$@"; do
   fi
 
   # 4/5/6. structural + shape-name + style checks
-  if python3 - "$FILE" "$RESICONS" "$SHAPES" "$GROUPICONS" <<'PY'
+  # -I: isolated mode, so modules in the current folder are never imported.
+  if python3 -I - "$FILE" "$RESICONS" "$SHAPES" "$GROUPICONS" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 
 path, resicons_path, shapes_path, groups_path = sys.argv[1:5]

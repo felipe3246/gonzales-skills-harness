@@ -35,22 +35,31 @@ AI_PRODUCT = re.compile(
     r"devin|aider|windsurf|claude[ -]?(code|opus|sonnet|haiku|fable|ai|\d))\b", re.IGNORECASE)
 AI_LOCAL_PART = re.compile(
     r"^(\d+\+)?(claude|codex|copilot|cursor|cursoragent|gemini|kiro|antigravity|devin|chatgpt|"
-    r"openai|anthropic|noreply)([-_.]?(bot|agent|code|ai))?(\[bot\])?$", re.IGNORECASE)
+    r"openai|anthropic)([-_.]?(bot|agent|code|ai))?(\[bot\])?$", re.IGNORECASE)
 AI_NOREPLY_DOMAINS = ("anthropic.com", "openai.com", "cursor.com", "cursor.sh")
 IDENTITY = re.compile(r"^(.*?)\s*<([^>]*)>")
 # A trailer may start a line, follow a literal "\n" typed inside a quoted -m
 # argument, or follow the opening quote of an argument.
 TRAILER = re.compile(r"(?:^|(?<=\\n)|(?<=[\s\"'(]))co-authored-by:[ \t]*(.+?)[ \t]*(?=$|\\n|[\"'])",
                      re.IGNORECASE | re.MULTILINE)
+# An attribution line starts with "Generated with/by/using <AI tool>", after
+# optional symbols such as an emoji; the same words inside prose are allowed.
 GENERATED = re.compile(
-    r"generated\s+(with|by|using)\b[^\n]*\b(claude|anthropic|codex|openai|chatgpt|gemini|"
-    r"antigravity|kiro|cursor|copilot)\b", re.IGNORECASE)
+    r"(?:^|(?<=\\n)|(?<=[\"']))[^\w\n\\\"']{0,8}generated\s+(with|by|using)\s+\[?"
+    r"(claude|anthropic|codex|openai|chatgpt|gemini|antigravity|kiro|cursor|copilot)\b",
+    re.IGNORECASE | re.MULTILINE)
 HEREDOC = re.compile(
     r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.DOTALL)
 PLACEHOLDER = re.compile(r"__GONZALES_HEREDOC_(\d+)__")
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
-                       "--config-env", "--super-prefix"}
-PUSH_OPTS_WITH_VALUE = {"--repo", "-o", "--push-option", "--receive-pack", "--exec"}
+                       "--config-env", "--super-prefix", "--list-cmds", "--attr-source"}
+# Global options replayed, in their original order, on the read-only queries:
+# they select the repository or its configuration. Anything else is dropped
+# (never replay options such as --exec-path that choose programs to run).
+REPLAYED_GIT_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
+PUSH_OPTS_WITH_VALUE = {"-o", "--push-option", "--receive-pack", "--exec"}
+GIT_CONTEXT_ENV = re.compile(r"^GIT_(DIR|WORK_TREE|COMMON_DIR|NAMESPACE|CONFIG\w*|INDEX_FILE)=")
+SUBSHELL = "__GONZALES_SUBSHELL__"
 COMMIT_OPTS_WITH_VALUE = {"-C", "-c", "--author", "--date", "--fixup", "--squash",
                           "--reuse-message", "--reedit-message", "--template", "-t", "--cleanup"}
 WRAPPERS = {"command", "builtin", "exec", "nohup", "time", "env", "sudo"}
@@ -60,11 +69,13 @@ PUSH_MODES = {"nothing", "current", "upstream", "tracking", "simple", "matching"
 
 
 class Command(object):
-    """One simple shell command: its words and the heredoc fed to its stdin."""
+    """One simple shell command: its words, the heredoc fed to its stdin, and
+    whether its environment prefix may change which repository git uses."""
 
-    def __init__(self, words, stdin):
+    def __init__(self, words, stdin, opaque_context=False):
         self.words = words
         self.stdin = stdin
+        self.opaque_context = opaque_context
 
 
 # ---------------------------------------------------------------- shell parsing
@@ -96,6 +107,8 @@ def tokenize(text):
                 if current:
                     commands.append(current)
                 current = []
+                if "(" in token or ")" in token:
+                    commands.append([SUBSHELL])
             else:
                 current.append(token)
     except ValueError:
@@ -110,7 +123,7 @@ def parse_shell(text):
     text, bodies = extract_heredocs(text)
     commands = []
     for words in tokenize(text):
-        words = strip_wrappers(words)
+        words, opaque = strip_wrappers(words)
         if len(words) >= 3 and Path(words[0]).name in SHELLS and words[1] in ("-c", "-lc"):
             commands.extend(parse_shell(expand(words[2], bodies)))
             continue
@@ -123,54 +136,66 @@ def parse_shell(text):
             else:
                 kept.append(expand(word, bodies))
         if kept:
-            commands.append(Command(kept, stdin))
+            commands.append(Command(kept, stdin, opaque))
     return commands
 
 
 def strip_wrappers(words):
-    index = 0
+    """Drop env assignments and wrappers; report if they may change git's context."""
+    index, opaque = 0, False
     while index < len(words):
         word = words[index]
         if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
+            opaque = opaque or bool(GIT_CONTEXT_ENV.match(word))
             index += 1
         elif Path(word).name in WRAPPERS:
+            wrapper = Path(word).name
             index += 1
             while index < len(words) and words[index].startswith("-"):
+                opaque = opaque or wrapper == "env"
                 index += 1
         else:
             break
-    return words[index:]
+    rest = words[index:]
+    if opaque and rest and Path(rest[0]).name != "git":
+        # Wrapper options with values (env -C DIR ...): find the git command itself.
+        found = [i for i, w in enumerate(rest) if Path(w).name == "git"]
+        rest = rest[found[0]:] if found else rest
+    return rest, opaque
 
 
 class GitCall(object):
-    def __init__(self, workdir, overrides, subcommand, args):
-        self.workdir = workdir
-        self.overrides = overrides
+    def __init__(self, cwd, global_args, subcommand, args):
+        self.cwd = cwd
+        self.global_args = global_args
         self.subcommand = subcommand
         self.args = args
+
+    @property
+    def workdir(self):
+        """Folder for message files: the last -C applied to the command's cwd."""
+        folder = self.cwd
+        for index, word in enumerate(self.global_args):
+            if word == "-C" and index + 1 < len(self.global_args):
+                folder = os.path.join(folder, self.global_args[index + 1])
+        return folder
 
 
 def git_call(words, cwd):
     """Parse `git [global options] <subcommand> args`, or return None."""
     if not words or Path(words[0]).name != "git":
         return None
-    index, workdir, overrides = 1, cwd, []
+    index, replayed = 1, []
     while index < len(words) and words[index].startswith("-"):
         word = words[index]
-        value = words[index + 1] if index + 1 < len(words) else ""
-        if word == "-C":
-            workdir = os.path.join(workdir, value)
-        elif word == "-c":
-            overrides += ["-c", value]
-        elif word.startswith("--config-env="):
-            overrides.append(word)
-        if word in GIT_OPTS_WITH_VALUE:
-            index += 2
-        else:
-            index += 1
+        name = word.split("=", 1)[0]
+        takes_value = word in GIT_OPTS_WITH_VALUE
+        if name in REPLAYED_GIT_OPTS:
+            replayed.extend(words[index:index + 2] if takes_value else [word])
+        index += 2 if takes_value else 1
     if index >= len(words):
         return None
-    return GitCall(workdir, overrides, words[index], words[index + 1:])
+    return GitCall(cwd, replayed, words[index], words[index + 1:])
 
 
 # ---------------------------------------------------------------- attribution
@@ -269,10 +294,14 @@ def check_attribution(commands, cwd):
 # ---------------------------------------------------------------- push
 
 def git(call, *args):
-    """Run a local, read-only git query with the command's own -c overrides."""
+    """Run a local, read-only git query in the command's own context.
+
+    The command's cwd comes first, then its repository-selecting global options
+    (-C, -c, --git-dir, --work-tree, ...) in their original order.
+    """
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
     try:
-        result = subprocess.run(["git"] + call.overrides + ["-C", call.workdir] + list(args),
+        result = subprocess.run(["git", "-C", call.cwd] + call.global_args + list(args),
                                 capture_output=True, text=True, timeout=10, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return ""
@@ -295,22 +324,25 @@ class Destination(object):
 
 
 def push_arguments(args):
-    """Split push arguments into (positional words, flags that matter)."""
-    positional, flags, index = [], set(), 0
+    """Split push arguments into (positional words, flags, --repo value)."""
+    positional, flags, repo, index = [], set(), "", 0
     while index < len(args):
         word = args[index]
         if word == "--":
-            return positional + args[index + 1:], flags
+            return positional + args[index + 1:], flags, repo
         if word in ("--all", "--mirror", "--branches", "--tags"):
             flags.add(word)
-        elif word in PUSH_OPTS_WITH_VALUE:
+        elif word == "--repo":
+            repo = args[index + 1] if index + 1 < len(args) else ""
             index += 1
         elif word.startswith("--repo="):
-            positional.insert(0, word.split("=", 1)[1])
+            repo = word.split("=", 1)[1]
+        elif word in PUSH_OPTS_WITH_VALUE:
+            index += 1
         elif not word.startswith("-"):
             positional.append(word)
         index += 1
-    return positional, flags
+    return positional, flags, repo
 
 
 def spec_target(spec, current):
@@ -368,9 +400,10 @@ def implicit_branches(call, current, mode, remote):
 
 
 def push_destination(call):
-    positional, flags = push_arguments(call.args)
+    positional, flags, repo = push_arguments(call.args)
     current = git(call, "symbolic-ref", "--quiet", "--short", "HEAD")
-    remote = positional[0] if positional else (
+    # As in git: an explicit <repository> argument wins over --repo.
+    remote = positional[0] if positional else repo or (
         (current and config(call, f"branch.{current}.pushRemote")) or config(call, "remote.pushDefault")
         or (current and config(call, f"branch.{current}.remote")) or "origin")
     if flags & {"--all", "--mirror", "--branches"}:
@@ -407,14 +440,42 @@ def push_problem(call):
     return ""
 
 
+LITERAL_PATH = re.compile(r"^[^$`*?\[\]{}~!-][^$`*?\[\]{}!]*$|^~(/[^$`*?\[\]{}!]*)?$")
+
+
+def next_cwd(command, cwd, subshell_seen):
+    """Working directory after a `cd`, or None when it cannot be known safely."""
+    args = command.words[1:]
+    if cwd is None or subshell_seen or len(args) != 1 or not LITERAL_PATH.match(args[0]):
+        return None
+    return os.path.normpath(os.path.join(cwd, os.path.expanduser(args[0])))
+
+
 def check_push(commands, cwd):
+    """Follow literal `cd` steps; a push whose context is unknown fails safe."""
+    context, subshell_seen = cwd, False
     for command in commands:
-        call = git_call(command.words, cwd)
-        if call and call.subcommand == "push":
+        name = Path(command.words[0]).name
+        if command.words == [SUBSHELL]:
+            subshell_seen = True
+            continue
+        if name == "cd":
+            context = next_cwd(command, context, subshell_seen)
+            continue
+        if name in ("pushd", "popd"):
+            context = None
+            continue
+        call = git_call(command.words, context or cwd)
+        if not call or call.subcommand != "push":
+            continue
+        if context is None or command.opaque_context:
+            problem = ("the working directory or repository of this git push cannot be "
+                       "determined from the command line")
+        else:
             problem = push_problem(call)
-            if problem:
-                return (f"Pushing needs the user's explicit approval: {problem}. Agents must not "
-                        "push to the default branch on their own.")
+        if problem:
+            return (f"Pushing needs the user's explicit approval: {problem}. Agents must not "
+                    "push to the default branch on their own.")
     return ""
 
 
@@ -428,18 +489,25 @@ def load_json(path):
     return data if isinstance(data, dict) else None
 
 
+def is_command_handler(handler, command):
+    return (isinstance(handler, dict) and handler.get("type") == "command"
+            and handler.get("command") == command)
+
+
 def grouped_has(groups, matcher, command):
+    """A matcher group for exactly this matcher holds the generated command handler."""
     return isinstance(groups, list) and any(
         isinstance(g, dict) and g.get("matcher") == matcher and isinstance(g.get("hooks"), list)
-        and any(isinstance(h, dict) and h.get("command") == command for h in g["hooks"])
+        and any(is_command_handler(h, command) for h in g["hooks"])
         for g in groups)
 
 
 def kiro_has(doc, key, matcher, command):
-    return any(isinstance(h, dict) and h.get("name") == key and h.get("enabled") is not False
-               and h.get("trigger") == "PreToolUse" and h.get("matcher") == matcher
-               and isinstance(h.get("action"), dict) and h["action"].get("command") == command
-               for h in doc.get("hooks") or [])
+    hooks = doc.get("hooks")
+    return doc.get("version") == "v1" and isinstance(hooks, list) and any(
+        isinstance(h, dict) and h.get("name") == key and h.get("enabled") is not False
+        and h.get("trigger") == "PreToolUse" and h.get("matcher") == matcher
+        and is_command_handler(h.get("action"), command) for h in hooks)
 
 
 def claude_has(doc, matcher, command):
@@ -453,6 +521,15 @@ def antigravity_has(doc, key, matcher, command):
         block.get("PreToolUse"), matcher, command)
 
 
+def readable(path):
+    try:
+        with open(path, "rb") as handle:
+            handle.read(1)
+    except OSError:
+        return False
+    return path.is_file()
+
+
 def profile_guard_active(client):
     """True only when the profile config really registers this guard, enabled.
 
@@ -464,7 +541,8 @@ def profile_guard_active(client):
     home = Path.home()
     scripts = home / hook_io.DEFAULT_SCRIPTS_DIR
     doc = load_json(home / hook_io.PROFILE_FILES[client])
-    if doc is None or not (scripts / "scripts/guard_git_policy.py").is_file():
+    published = (scripts / "scripts/guard_git_policy.py", scripts / "lib/hook_io.py")
+    if doc is None or not all(readable(path) for path in published):
         return False
     command = hook_io.profile_command(scripts, "guard_git_policy", client)
     matcher = hook_io.MATCHERS[client]["shell"]
