@@ -1,4 +1,5 @@
 from pathlib import Path
+import os
 import subprocess
 import sys
 import tempfile
@@ -120,6 +121,96 @@ class GeneratorTests(unittest.TestCase):
         self.assertTrue((self.root / ".claude/rules/manual.md").exists())
         self.assertEqual(self.check().returncode, 0)
 
+    def test_manual_file_colliding_with_a_rule_is_refused(self):
+        self.write(".claude/rules/alpha.md", "hand written\n")
+        for args in ((), ("--check",)):
+            with self.subTest(args=args):
+                result = run(self.root, *args)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(".claude/rules/alpha.md", result.stderr)
+        self.assertEqual((self.root / ".claude/rules/alpha.md").read_text(), "hand written\n")
+        self.assertFalse((self.root / ".agents/rules/alpha.md").exists())
+
+    def test_marker_text_in_a_manual_body_does_not_make_it_generated(self):
+        marker = MARKER.replace("alpha", "notes")
+        for text in ("---\npaths:\n  - x\n---\n\nmine\n\n" + marker + "\n",
+                     "no frontmatter\n" + marker + "\n"):
+            with self.subTest(text=text[:20]):
+                self.write(".claude/rules/notes.md", text)
+                self.generate()
+                self.assertEqual((self.root / ".claude/rules/notes.md").read_text(), text)
+                self.assertEqual(self.check().returncode, 0)
+
+    def test_symlinked_projection_directories_are_refused(self):
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        for link in (".claude/rules", ".kiro"):
+            with self.subTest(link=link):
+                target = self.root / link
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(outside, target)
+                for args in ((), ("--check",)):
+                    result = run(self.root, *args)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("symlink", result.stderr)
+                self.assertEqual(list(outside.iterdir()), [])
+                target.unlink()
+
+    def test_symlinked_projection_file_is_refused_even_with_equal_content(self):
+        self.generate()
+        outside = Path(self.enterContext(tempfile.TemporaryDirectory())) / "alpha.md"
+        rel = ".claude/rules/alpha.md"
+        outside.write_text(EXPECTED[rel], encoding="utf-8")
+        (self.root / rel).unlink()
+        os.symlink(outside, self.root / rel)
+        for args in (("--check",), ()):
+            with self.subTest(args=args):
+                result = run(self.root, *args)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn(rel, result.stderr)
+                self.assertTrue((self.root / rel).is_symlink())
+        self.assertEqual(outside.read_text(encoding="utf-8"), EXPECTED[rel])
+
+    def test_missing_root_or_rules_directory_is_an_error(self):
+        self.generate()
+        (self.root / "rules/alpha.md").unlink()
+        (self.root / "rules").rmdir()
+        for args in ((), ("--check",)):
+            with self.subTest(case="no rules dir", args=args):
+                result = run(self.root, *args)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("rules", result.stderr)
+        self.assertTrue((self.root / ".claude/rules/alpha.md").exists())
+        self.write("rules", "not a directory\n")
+        self.assertEqual(run(self.root).returncode, 2)
+        result = run(self.root / "nope", "--check")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("nope", result.stderr)
+
+    def test_empty_rules_directory_removes_stale_projections(self):
+        self.generate()
+        (self.root / "rules/alpha.md").unlink()
+        self.generate()
+        self.assertFalse((self.root / ".claude/rules/alpha.md").exists())
+        self.assertEqual(self.check().returncode, 0)
+
+    def test_unreadable_sources_are_reported_without_traceback(self):
+        os.symlink(self.root / "missing.md", self.root / "rules/broken.md")
+        (self.root / "rules/binary.md").write_bytes(b"---\n\xff\n---\n")
+        result = run(self.root)
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("rules/broken.md", result.stderr)
+        self.assertIn("rules/binary.md", result.stderr)
+        self.assertNotIn("Traceback", result.stderr)
+
+    def test_yaml_quoting_is_decoded(self):
+        self.write("rules/alpha.md", "---\ndescription: \"Say \\\"hi\\\" \\\\ it's\"\n"
+                   "globs:\n  - 'src/**'\n  - 'it''s/*.md'\n---\nbody\n")
+        self.generate()
+        claude = (self.root / ".claude/rules/alpha.md").read_text(encoding="utf-8")
+        self.assertIn('  - "src/**"\n  - "it\'s/*.md"\n', claude)
+        agents = (self.root / ".agents/rules/alpha.md").read_text(encoding="utf-8")
+        self.assertIn('description: "Say \\"hi\\" \\\\ it\'s"\n', agents)
+
     def test_invalid_source_rules_are_rejected(self):
         cases = {
             "no globs": "---\ndescription: x\n---\nbody\n",
@@ -127,6 +218,11 @@ class GeneratorTests(unittest.TestCase):
             "unknown key": '---\ndescription: x\nname: y\nglobs:\n  - "a/*"\n---\nbody\n',
             "comma in glob": '---\ndescription: x\nglobs:\n  - "a/{b,c}"\n---\nbody\n',
             "no frontmatter": "body only\n",
+            "unclosed double quote": '---\ndescription: "x\nglobs:\n  - "a/*"\n---\nbody\n',
+            "unclosed single quote": "---\ndescription: x\nglobs:\n  - 'a/*\n---\nbody\n",
+            "stray single quote": "---\ndescription: 'a'b'\nglobs:\n  - a\n---\nbody\n",
+            "duplicate description": '---\ndescription: x\ndescription: y\nglobs:\n  - a\n---\nb\n',
+            "duplicate globs": '---\ndescription: x\nglobs:\n  - a\nglobs:\n  - b\n---\nb\n',
         }
         for label, text in cases.items():
             with self.subTest(label=label):
