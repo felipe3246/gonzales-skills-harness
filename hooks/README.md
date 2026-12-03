@@ -235,9 +235,10 @@ The "already warned" marker is created with
     tools), `eval`, editor-composed messages, or scripts that run git
     internally.
   - Attribution means either:
-    - a `Co-Authored-By` trailer naming an AI product or model, or using a
-      bot address (`noreply@anthropic.com`, `noreply@openai.com`,
-      `claude@…`, `codex@…`, `…+Copilot@users.noreply.github.com`); or
+    - a `Co-Authored-By` trailer whose full display name identifies an AI
+      product or model, or whose address identifies a known bot (for example
+      `noreply@anthropic.com`, `codex@openai.com` or
+      `…+Copilot@users.noreply.github.com`); or
     - a line that starts with `Generated with|by|using <AI tool>`, emoji
       prefixes included.
   - Human co-authors are allowed at any domain, including `@anthropic.com`,

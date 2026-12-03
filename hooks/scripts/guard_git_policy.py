@@ -31,11 +31,12 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import hook_io  # noqa: E402
 
 AI_PRODUCT = re.compile(
-    r"\b(anthropic|codex|openai|chatgpt|gpt-?\d|antigravity|gemini|kiro|cursor|copilot|"
-    r"devin|aider|windsurf|claude[ -]?(code|opus|sonnet|haiku|fable|ai|\d))\b", re.IGNORECASE)
-AI_LOCAL_PART = re.compile(
-    r"^(\d+\+)?(claude|codex|copilot|cursor|cursoragent|gemini|kiro|antigravity|devin|chatgpt|"
-    r"openai|anthropic)([-_.]?(bot|agent|code|ai))?(\[bot\])?$", re.IGNORECASE)
+    r"(?:(?:anthropic[ -])?claude(?:[ -](?:code|opus|sonnet|haiku|fable))?|"
+    r"(?:openai[ -])?(?:codex|chatgpt|gpt)|(?:google[ -])?(?:antigravity|gemini)|"
+    r"(?:github[ -])?copilot|anthropic|openai|kiro|cursor|devin|aider|windsurf)"
+    r"(?:[ -]?\d+(?:\.\d+)*)?(?:[ -](?:agent|bot|ai))?", re.IGNORECASE)
+AI_MAILBOXES = {"claude@anthropic.com", "codex@openai.com", "cursoragent@cursor.com",
+                "cursoragent@cursor.sh"}
 AI_NOREPLY_DOMAINS = ("anthropic.com", "openai.com", "cursor.com", "cursor.sh")
 IDENTITY = re.compile(r"^(.*?)\s*<([^>]*)>")
 # A trailer may start a line, follow a literal "\n" typed inside a quoted -m
@@ -203,14 +204,15 @@ def git_call(words, cwd):
 def is_ai_coauthor(value):
     identity = IDENTITY.match(value)
     name, email = (identity.group(1), identity.group(2)) if identity else (value, "")
-    if re.fullmatch(r"\s*claude\s*", name, re.IGNORECASE) or AI_PRODUCT.search(name):
+    if AI_PRODUCT.fullmatch(name.strip()):
         return True
-    local, _, domain = email.strip().lower().rpartition("@")
-    if not local:
-        return False
-    if local == "noreply" and domain in AI_NOREPLY_DOMAINS:
-        return True
-    return bool(AI_LOCAL_PART.match(local))
+    mailbox = email.strip().lower()
+    local, _, domain = mailbox.rpartition("@")
+    if domain == "users.noreply.github.com":
+        handle = re.sub(r"^\d+\+", "", local)
+        return handle == "copilot" or (
+            handle.endswith("[bot]") and bool(AI_PRODUCT.fullmatch(handle[:-5])))
+    return mailbox in AI_MAILBOXES or (local == "noreply" and domain in AI_NOREPLY_DOMAINS)
 
 
 def attribution_problems(text):

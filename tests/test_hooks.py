@@ -170,9 +170,15 @@ class GuardGitPolicyAttributionTest(TempDirTest):
             with self.subTest(client=client):
                 self.assertEqual(self.decide(client, command), "allow")
 
-    def test_human_named_claude_with_surname_is_allowed(self):
-        command = 'git commit -m "Fix\n\nCo-Authored-By: Claude Silva <claude.silva@example.com>"'
-        self.assertEqual(self.decide("claude", command), "allow")
+    def test_human_coauthor_who_shares_a_product_name_is_allowed(self):
+        for identity in ("Claude Silva <claude.silva@example.com>",
+                         "Claude Dupont <claude@example.fr>",
+                         "Devin Smith <devin.smith@example.org>",
+                         "Kiro Tanaka <kiro@users.noreply.github.com>",
+                         "Gemini Rossi <gemini@example.it>"):
+            with self.subTest(identity=identity):
+                command = f'git commit -m "Fix\n\nCo-Authored-By: {identity}"'
+                self.assertEqual(self.decide("claude", command), "allow")
 
     def test_ai_coauthor_inline_is_denied_everywhere(self):
         command = 'git commit -m "Fix" -m "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"'
