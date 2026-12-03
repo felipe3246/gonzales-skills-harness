@@ -482,6 +482,130 @@ class PushContextTest(TempDirTest):
                          "'develop' is the repository here, whose default is unknown")
 
 
+class ShellParserContractTest(TempDirTest):
+    """Decisions on command lines the guard must read correctly (never executed)."""
+
+    def setUp(self):
+        super().setUp()
+        remote = self.tmp / "remote.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "trunk", str(remote)], check=True)
+        self.repo = self.tmp / "repo"
+        subprocess.run(["git", "init", "-q", "-b", "trunk", str(self.repo)], check=True)
+        self.write("f.txt", "x\n", self.repo)
+        git(self.repo, "add", "f.txt")
+        git(self.repo, "commit", "-q", "-m", "init")
+        git(self.repo, "remote", "add", "origin", str(remote))
+        git(self.repo, "push", "-q", "origin", "trunk")
+        git(self.repo, "remote", "set-head", "origin", "trunk")
+        git(self.repo, "checkout", "-q", "-b", "feature")
+        self.write("sub/msg.txt", "Fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>\n", self.repo)
+
+    def decide(self, client, command):
+        env = dict(os.environ, HOME=str(self.tmp / "home"))
+        result = run_hook("guard_git_policy.py", client, shell_payload(client, command, self.repo), env)
+        return decision_of(client, result)
+
+    def assert_decisions(self, cases, client="claude"):
+        for command, expected in cases:
+            with self.subTest(command=command):
+                self.assertEqual(self.decide(client, command), expected)
+
+    def test_comment_with_apostrophe_does_not_hide_the_next_command(self):
+        self.assert_decisions((
+            ("# don't forget the trailer\ngit commit -m x -m "
+             "\"Co-Authored-By: Claude <noreply@anthropic.com>\"", "deny"),
+            ("git status # it's fine\ngit push origin trunk", "ask"),
+            ("git push origin feature # don't push trunk", "allow"),
+        ))
+
+    def test_ordinary_redirections_are_not_arguments(self):
+        self.assert_decisions((
+            ("git push origin feature 2>&1", "allow"),
+            ("git push origin feature >/dev/null 2>&1", "allow"),
+            ("git push origin trunk 2>&1 | tee push.log", "ask"),
+            ("git push origin trunk &>/dev/null", "ask"),
+            ("git commit -m x -m \"Co-Authored-By: Claude <noreply@anthropic.com>\" 2>&1", "deny"),
+        ))
+
+    def test_commands_in_posix_command_positions_are_recognized(self):
+        self.assert_decisions((
+            ("if true; then git push origin trunk; fi", "ask"),
+            ("if false; then :; elif true; then git push origin trunk; else :; fi", "ask"),
+            ("if false; then :; else git push origin trunk; fi", "ask"),
+            ("while false; do git push origin trunk; done", "ask"),
+            ("until true; do git push origin trunk; done", "ask"),
+            ("for b in a; do git push origin trunk; done", "ask"),
+            ("{ git push origin trunk; }", "ask"),
+            ("! git push origin trunk", "ask"),
+            ("if true; then git push origin feature; fi", "allow"),
+        ))
+
+    def test_arguments_and_quoted_text_are_not_commands(self):
+        self.assert_decisions((
+            ("echo git push origin trunk", "allow"),
+            ("echo \"if true; then git push origin trunk; fi\"", "allow"),
+            ("printf '%s\\n' 'git push origin trunk; git commit -m x'", "allow"),
+            ("grep -n 'git push origin trunk' notes.txt", "allow"),
+            ("echo 'Co-Authored-By: Claude <noreply@anthropic.com>' && git commit -m ok", "allow"),
+        ))
+
+    def test_dynamic_operands_fail_safe(self):
+        for command in ('git push origin "$BRANCH"', 'git push "$REMOTE" feature',
+                        "git push origin feature:$(printf trunk)", 'git push origin HEAD:"${TARGET}"',
+                        "git push origin `cat branch.txt`", 'git -C "$DIR" push origin feature',
+                        'git push --repo "$R" feature', "git push origin feature:refs/heads/$NAME",
+                        "git push origin tr?nk", "git push origin feature:tr[u]nk"):
+            with self.subTest(command=command):
+                self.assertEqual(self.decide("claude", command), "ask")
+                self.assertEqual(self.decide("codex", command), "deny")
+                self.assertEqual(self.decide("antigravity", command), "force_ask")
+
+    def test_commands_inside_substitutions_are_checked(self):
+        self.assert_decisions((
+            ("out=$(git push origin trunk)", "ask"),
+            ("echo \"$(git push origin trunk 2>&1)\"", "ask"),
+            ("echo `git push origin trunk`", "ask"),
+            ("out=$(git push origin feature)", "allow"),
+        ))
+
+    def test_literal_operands_keep_their_decisions(self):
+        self.assert_decisions((
+            ("git push origin 'feature'", "allow"),
+            ('git push "origin" "HEAD:refs/heads/trunk"', "ask"),
+            ("git push origin v1.0", "allow"),
+            ("git push --tags", "allow"),
+            ("git push nosuchremote feature", "ask"),
+        ))
+
+    def test_unparseable_git_command_fails_safe(self):
+        self.assertEqual(self.decide("claude", "git push origin 'trunk"), "ask")
+        self.assertEqual(self.decide("kiro", 'git commit -m "unterminated'), "deny")
+        self.assertEqual(self.decide("claude", "echo 'unterminated"), "allow")
+
+    def test_message_file_follows_cd(self):
+        self.assert_decisions((
+            ("cd sub && git commit -F msg.txt", "deny"),
+            ("git -C sub commit -F msg.txt", "deny"),
+            ("git commit -F msg.txt", "allow"),
+            ('cd "$WHERE" && git commit -F msg.txt', "ask"),
+            ('git commit -F "$MSG"', "ask"),
+        ))
+
+    def test_trailer_with_equals_sign(self):
+        self.assert_decisions((
+            ('git commit -m x --trailer "Co-authored-by=Claude <noreply@anthropic.com>"', "deny"),
+            ("git commit -m x --trailer=Co-authored-by=Codex", "deny"),
+            ('git commit -m x --trailer "Co-authored-by=Maria Silva <maria@example.com>"', "allow"),
+        ))
+
+    def test_here_string_and_heredoc_messages(self):
+        self.assert_decisions((
+            ("git commit -F - <<< 'Fix\n\nCo-Authored-By: Claude <noreply@anthropic.com>'", "deny"),
+            ("git commit -F - <<'EOF'\nIt's fine\n\nCo-Authored-By: Codex <codex@openai.com>\nEOF", "deny"),
+            ("cat <<'EOF' > notes.md\ngit push origin trunk\nEOF\ngit push origin feature", "allow"),
+        ))
+
+
 class InstallerTest(TempDirTest):
     def setUp(self):
         super().setUp()

@@ -49,9 +49,8 @@ GENERATED = re.compile(
     r"(?:^|(?<=\\n)|(?<=[\"']))[^\w\n\\\"']{0,8}generated\s+(with|by|using)\s+\[?"
     r"(claude|anthropic|codex|openai|chatgpt|gemini|antigravity|kiro|cursor|copilot)\b",
     re.IGNORECASE | re.MULTILINE)
-HEREDOC = re.compile(
-    r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.DOTALL)
-PLACEHOLDER = re.compile(r"__GONZALES_HEREDOC_(\d+)__")
+# Git also accepts "=" as the trailer separator in `git commit --trailer`.
+TRAILER_EQUALS = re.compile(r"^(\s*co-authored-by)\s*=", re.IGNORECASE)
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
                        "--config-env", "--super-prefix", "--list-cmds", "--attr-source"}
 # Global options replayed, in their original order, on the read-only queries:
@@ -60,84 +59,302 @@ GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "-
 REPLAYED_GIT_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--config-env"}
 PUSH_OPTS_WITH_VALUE = {"-o", "--push-option", "--receive-pack", "--exec"}
 GIT_CONTEXT_ENV = re.compile(r"^GIT_(DIR|WORK_TREE|COMMON_DIR|NAMESPACE|CONFIG\w*|INDEX_FILE)=")
-SUBSHELL = "__GONZALES_SUBSHELL__"
-COMMIT_OPTS_WITH_VALUE = {"-C", "-c", "--author", "--date", "--fixup", "--squash",
-                          "--reuse-message", "--reedit-message", "--template", "-t", "--cleanup"}
 WRAPPERS = {"command", "builtin", "exec", "nohup", "time", "env", "sudo"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-SEPARATORS = set(";&|()\n")
+MENTIONS_GIT = re.compile(r"(?:^|[\s;&|(`$])(?:git|gh)(?:\s|$)")
 PUSH_MODES = {"nothing", "current", "upstream", "tracking", "simple", "matching"}
-
-
-class Command(object):
-    """One simple shell command: its words, the heredoc fed to its stdin, and
-    whether its environment prefix may change which repository git uses."""
-
-    def __init__(self, words, stdin, opaque_context=False):
-        self.words = words
-        self.stdin = stdin
-        self.opaque_context = opaque_context
 
 
 # ---------------------------------------------------------------- shell parsing
 
-def extract_heredocs(text):
-    """Replace heredoc bodies with placeholders; return (text, bodies)."""
-    bodies = []
+class Word(str):
+    """A shell word after quote removal.
 
-    def replace(match):
-        bodies.append(match.group(4))
-        return f" __GONZALES_HEREDOC_{len(bodies) - 1}__ {match.group(3)}"
+    dynamic: the shell would expand part of it at run time (parameter, command
+    or arithmetic substitution, backquotes, or an unquoted glob), so its real
+    value is unknown here. quoted: some part of it was quoted or escaped.
+    """
 
-    return HEREDOC.sub(replace, text), bodies
+    def __new__(cls, text, dynamic=False, quoted=False):
+        word = str.__new__(cls, text)
+        word.dynamic = dynamic
+        word.quoted = quoted
+        return word
 
 
-def expand(word, bodies):
-    return PLACEHOLDER.sub(lambda m: bodies[int(m.group(1))], word)
+class ParseError(Exception):
+    """The command line is not valid shell syntax for this lexer."""
 
 
-def tokenize(text):
-    lexer = shlex.shlex(text.replace("\\\n", " "), posix=True, punctuation_chars=";&|()\n")
-    lexer.whitespace = " \t\r"
-    lexer.whitespace_split = True
-    lexer.commenters = ""
-    commands, current = [], []
-    try:
-        for token in lexer:
-            if set(token) <= SEPARATORS:
-                if current:
-                    commands.append(current)
-                current = []
-                if "(" in token or ")" in token:
-                    commands.append([SUBSHELL])
+class Command(object):
+    """One simple command: its words, the text fed to its stdin, whether an
+    environment prefix may change which repository git uses, and the working
+    directory it runs in (None when it cannot be known)."""
+
+    def __init__(self, words, stdin="", opaque_context=False):
+        self.words = words
+        self.stdin = stdin
+        self.opaque_context = opaque_context
+        self.cwd = None
+
+
+SUBSHELL = Command([Word("__GONZALES_SUBSHELL__")])
+META = set(" \t\r\n;&|()<>")
+CONTROL_OPERATORS = ("&&", "||", ";;", "|&", ";", "&", "|")
+REDIRECTIONS = ("<<<", "<<-", "<<", "<&", "<>", "<", ">>", ">&", ">|", ">")
+# Reserved words that may precede a command in a command position, and words
+# that only close a compound command. Neither is a command of its own.
+COMMAND_PREFIX_WORDS = {"if", "then", "elif", "else", "do", "while", "until", "{", "!"}
+CLOSING_WORDS = {"fi", "done", "}", "esac"}
+
+
+class Lexer(object):
+    """Splits a command line into simple commands. It never evaluates words.
+
+    Handles quotes, backslashes, comments, line continuations, control
+    operators, redirections (their targets are dropped), heredocs and
+    here-strings (their text becomes the command's stdin), and the commands
+    inside $(...) and backquotes (reported as separate commands).
+    """
+
+    def __init__(self, text):
+        self.text = text
+        self.i = 0
+
+    def peek(self, offset=0):
+        index = self.i + offset
+        return self.text[index] if index < len(self.text) else ""
+
+    def startswith(self, token):
+        return self.text.startswith(token, self.i)
+
+    # ------------------------------------------------------------ lists
+
+    def parse(self, stop=""):
+        """Commands up to the end of input, or up to an unmatched `stop` (")")."""
+        commands, words, pending, nested = [], [], [], []
+        state = {"stdin": ""}
+
+        def finish():
+            commands.extend(nested)
+            del nested[:]
+            if words:
+                command = Command(list(words), state["stdin"])
+                commands.append(command)
+                for item in pending:
+                    if item[2] is None:
+                        item[2] = command
+            del words[:]
+            state["stdin"] = ""
+
+        while self.i < len(self.text):
+            c = self.peek()
+            if c in " \t\r":
+                self.i += 1
+            elif c == "\\" and self.peek(1) == "\n":
+                self.i += 2
+            elif c == "#":
+                end = self.text.find("\n", self.i)
+                self.i = len(self.text) if end < 0 else end
+            elif c == "\n":
+                self.i += 1
+                finish()
+                self.read_heredoc_bodies(pending)
+            elif self.startswith("&>"):
+                self.i += 3 if self.startswith("&>>") else 2
+                self.read_word(required=True)
+            elif c in ";&|":
+                operator = next(op for op in CONTROL_OPERATORS if self.startswith(op))
+                self.i += len(operator)
+                finish()
+            elif c == ")" and stop:
+                self.i += 1
+                finish()
+                return commands
+            elif c in "()":
+                self.i += 1
+                finish()
+                commands.append(SUBSHELL)
+            elif self.at_redirection():
+                self.read_redirection(state, pending)
             else:
-                current.append(token)
-    except ValueError:
-        # Unbalanced quotes: fall back to a whitespace split so it is still inspected.
-        return [line.split() for line in re.split(r"[;&|\n]+", text) if line.split()]
-    if current:
-        commands.append(current)
-    return commands
+                start = self.i
+                word = self.read_word(nested=nested)
+                if self.i == start:
+                    raise ParseError(f"unexpected character {c!r}")
+                if not words and not word.quoted and word in CLOSING_WORDS:
+                    continue
+                if not words and not word.quoted and word in COMMAND_PREFIX_WORDS:
+                    continue
+                words.append(word)
+        if stop:
+            raise ParseError("unterminated command substitution")
+        finish()
+        self.read_heredoc_bodies(pending)
+        return commands
+
+    # ------------------------------------------------------------ redirections
+
+    def at_redirection(self):
+        index = self.i
+        while index < len(self.text) and self.text[index].isdigit():
+            index += 1
+        return index < len(self.text) and self.text[index] in "<>"
+
+    def read_redirection(self, state, pending):
+        while self.peek().isdigit():
+            self.i += 1
+        operator = next(op for op in REDIRECTIONS if self.startswith(op))
+        self.i += len(operator)
+        target = self.read_word(required=True)
+        if operator in ("<<", "<<-"):
+            pending.append([str(target), operator == "<<-", None, state])
+        elif operator == "<<<":
+            state["stdin"] = str(target)
+
+    def read_heredoc_bodies(self, pending):
+        for delimiter, strip_tabs, command, _state in pending:
+            lines = []
+            while self.i < len(self.text):
+                end = self.text.find("\n", self.i)
+                line = self.text[self.i:] if end < 0 else self.text[self.i:end]
+                self.i = len(self.text) if end < 0 else end + 1
+                if (line.lstrip("\t") if strip_tabs else line) == delimiter:
+                    break
+                lines.append(line)
+            if command is not None:
+                command.stdin = "\n".join(lines)
+        del pending[:]
+
+    # ------------------------------------------------------------ words
+
+    def skip_blanks(self):
+        while self.peek() in (" ", "\t"):
+            self.i += 1
+
+    def read_word(self, required=False, nested=None):
+        self.skip_blanks()
+        parts, dynamic, quoted = [], False, False
+        nested = nested if nested is not None else []
+        while self.i < len(self.text) and self.peek() not in META:
+            c = self.peek()
+            if c == "'":
+                end = self.text.find("'", self.i + 1)
+                if end < 0:
+                    raise ParseError("unterminated single quote")
+                parts.append(self.text[self.i + 1:end])
+                self.i, quoted = end + 1, True
+            elif c == '"':
+                text, is_dynamic = self.read_double_quoted(nested)
+                parts.append(text)
+                dynamic, quoted = dynamic or is_dynamic, True
+            elif c == "\\":
+                parts.append(self.peek(1))
+                self.i, quoted = self.i + 2, True
+            elif c == "$" and self.peek(1) == "'":
+                parts.append(self.read_ansi_c())
+                quoted = True
+            elif c in "$`":
+                text, is_dynamic = self.read_expansion(nested)
+                parts.append(text)
+                dynamic = dynamic or is_dynamic
+            else:
+                dynamic = dynamic or c in "*?["
+                parts.append(c)
+                self.i += 1
+        if required and not parts and not quoted:
+            raise ParseError("missing word after a redirection")
+        return Word("".join(parts), dynamic, quoted)
+
+    def read_double_quoted(self, nested):
+        self.i += 1
+        parts, dynamic = [], False
+        while self.i < len(self.text):
+            c = self.peek()
+            if c == '"':
+                self.i += 1
+                return "".join(parts), dynamic
+            if c == "\\" and self.peek(1) in '$`"\\\n':
+                parts.append(self.peek(1))
+                self.i += 2
+            elif c in "$`":
+                text, is_dynamic = self.read_expansion(nested)
+                parts.append(text)
+                dynamic = dynamic or is_dynamic
+            else:
+                parts.append(c)
+                self.i += 1
+        raise ParseError("unterminated double quote")
+
+    def read_ansi_c(self):
+        start = self.i + 2
+        index = start
+        while index < len(self.text) and self.text[index] != "'":
+            index += 2 if self.text[index] == "\\" else 1
+        if index >= len(self.text):
+            raise ParseError("unterminated $'...' quote")
+        self.i = index + 1
+        return self.text[start:index]
+
+    def read_expansion(self, nested):
+        """Consume $name, ${...}, $(...), $((...)) or `...`; return (raw text, dynamic)."""
+        start = self.i
+        if self.peek() == "`":
+            end = self.i + 1
+            while end < len(self.text) and self.text[end] != "`":
+                end += 2 if self.text[end] == "\\" else 1
+            if end >= len(self.text):
+                raise ParseError("unterminated backquote")
+            nested.extend(Lexer(self.text[self.i + 1:end]).parse())
+            self.i = end + 1
+        elif self.startswith("$(("):
+            self.i = self.matching(self.i + 3, "(", ")", 2)
+        elif self.startswith("$("):
+            inner = Lexer(self.text)
+            inner.i = self.i + 2
+            nested.extend(inner.parse(stop=")"))
+            self.i = inner.i
+        elif self.startswith("${"):
+            self.i = self.matching(self.i + 2, "{", "}", 1)
+        else:
+            self.i += 1
+            if self.peek().isalpha() or self.peek() == "_":
+                while self.peek().isalnum() or self.peek() == "_":
+                    self.i += 1
+            elif self.peek() and self.peek() in "0123456789@*#?$!-":
+                self.i += 1
+            else:
+                return "$", False
+        return self.text[start:self.i], True
+
+    def matching(self, index, opening, closing, count):
+        depth = count
+        while index < len(self.text):
+            if self.text[index] == opening:
+                depth += 1
+            elif self.text[index] == closing:
+                depth -= 1
+                if depth == 0:
+                    return index + 1
+            index += 1
+        raise ParseError(f"unterminated {opening}")
 
 
 def parse_shell(text):
-    text, bodies = extract_heredocs(text)
+    """Simple commands of a command line (raises ParseError); `sh -c 'literal'` is
+    parsed as well. Nothing is evaluated or executed."""
     commands = []
-    for words in tokenize(text):
-        words, opaque = strip_wrappers(words)
-        if len(words) >= 3 and Path(words[0]).name in SHELLS and words[1] in ("-c", "-lc"):
-            commands.extend(parse_shell(expand(words[2], bodies)))
+    for command in Lexer(text).parse():
+        if command is SUBSHELL:
+            commands.append(command)
             continue
-        stdin = ""
-        kept = []
-        for word in words:
-            whole = PLACEHOLDER.fullmatch(word)
-            if whole:
-                stdin = bodies[int(whole.group(1))]
-            else:
-                kept.append(expand(word, bodies))
-        if kept:
-            commands.append(Command(kept, stdin, opaque))
+        words, opaque = strip_wrappers(command.words)
+        if len(words) >= 3 and Path(words[0]).name in SHELLS and words[1] in ("-c", "-lc") \
+                and not words[2].dynamic:
+            commands.extend(parse_shell(words[2]))
+            continue
+        if words:
+            commands.append(Command(words, command.stdin, opaque))
     return commands
 
 
@@ -146,7 +363,7 @@ def strip_wrappers(words):
     index, opaque = 0, False
     while index < len(words):
         word = words[index]
-        if re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
+        if not word.quoted and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
             opaque = opaque or bool(GIT_CONTEXT_ENV.match(word))
             index += 1
         elif Path(word).name in WRAPPERS:
@@ -165,6 +382,38 @@ def strip_wrappers(words):
     return rest, opaque
 
 
+def next_cwd(command, cwd, subshell_seen):
+    """Working directory after a `cd`, or None when it cannot be known safely."""
+    args = command.words[1:]
+    if cwd is None or subshell_seen or len(args) != 1:
+        return None
+    target = args[0]
+    if target.dynamic or target in ("", "-"):
+        return None
+    if target.startswith("~") and not target.quoted:
+        target = os.path.expanduser(target)
+    return os.path.normpath(os.path.join(cwd, target))
+
+
+def assign_contexts(commands, cwd):
+    """Set each command's working directory, following literal `cd` steps.
+
+    Unknown (None) after a dynamic `cd`, `cd -`, pushd/popd, or any `cd` once a
+    subshell or command group has been seen (its scope is not tracked)."""
+    context, subshell_seen = cwd, False
+    for command in commands:
+        if command is SUBSHELL:
+            subshell_seen = True
+            continue
+        command.cwd = context
+        name = Path(command.words[0]).name
+        if name == "cd":
+            context = next_cwd(command, context, subshell_seen)
+        elif name in ("pushd", "popd"):
+            context = None
+    return commands
+
+
 class GitCall(object):
     def __init__(self, cwd, global_args, subcommand, args):
         self.cwd = cwd
@@ -174,12 +423,18 @@ class GitCall(object):
 
     @property
     def workdir(self):
-        """Folder for message files: the last -C applied to the command's cwd."""
+        """Folder for message files: each -C applied to the command's cwd (None if unknown)."""
         folder = self.cwd
         for index, word in enumerate(self.global_args):
             if word == "-C" and index + 1 < len(self.global_args):
-                folder = os.path.join(folder, self.global_args[index + 1])
+                value = self.global_args[index + 1]
+                folder = None if folder is None or value.dynamic else os.path.join(folder, value)
         return folder
+
+    @property
+    def dynamic(self):
+        """Some option or operand is expanded by the shell at run time."""
+        return any(getattr(w, "dynamic", False) for w in self.global_args + self.args)
 
 
 def git_call(words, cwd):
@@ -235,6 +490,11 @@ def short_cluster_value(word, following, short, flags_ok):
     return following, following is not None
 
 
+def part_of(word, text):
+    """A slice of a word keeps its dynamic/quoted flags."""
+    return Word(text, getattr(word, "dynamic", False), getattr(word, "quoted", False))
+
+
 def option_values(args, short, long, short_flags_ok=""):
     """Values of -X/--long options, including -Xvalue, --long=value and -abX value."""
     values, index = [], 0
@@ -245,52 +505,63 @@ def option_values(args, short, long, short_flags_ok=""):
             values.append(following)
             index += 1
         elif any(word.startswith(flag + "=") for flag in long):
-            values.append(word.split("=", 1)[1])
+            values.append(part_of(word, word.split("=", 1)[1]))
         else:
             value, used_next = short_cluster_value(word, following, short, short_flags_ok)
             if value is not None:
-                values.append(value)
+                values.append(value if used_next else part_of(word, value))
             index += 1 if used_next else 0
         index += 1
     return values
 
 
 def read_message_file(path, workdir, stdin):
+    """Message file text, or None when its location cannot be known."""
     if path == "-":
         return stdin
+    if path.dynamic or (workdir is None and not os.path.isabs(os.path.expanduser(path))):
+        return None
     try:
-        with open(os.path.join(workdir, os.path.expanduser(path)), encoding="utf-8",
+        with open(os.path.join(workdir or "/", os.path.expanduser(path)), encoding="utf-8",
                   errors="replace") as handle:
             return handle.read(1024 * 1024)
     except OSError:
         return ""
 
 
-def message_texts(command, cwd):
-    """Effective commit / PR message texts of one command (empty for others)."""
+def message_texts(command):
+    """Effective commit / PR message texts of one command (None = unknown file)."""
     words = command.words
-    call = git_call(words, cwd)
+    call = git_call(words, command.cwd)
     if call and call.subcommand == "commit":
         texts = option_values(call.args, "m", ("--message",), "aensuvq")
-        texts += option_values(call.args, "", ("--trailer",))
+        texts += [TRAILER_EQUALS.sub(r"\1:", value)
+                  for value in option_values(call.args, "", ("--trailer",))]
         texts += [read_message_file(f, call.workdir, command.stdin)
                   for f in option_values(call.args, "F", ("--file",), "aensuvq")]
         return texts
     if len(words) >= 3 and Path(words[0]).name == "gh" and words[1:3] == ["pr", "create"]:
         args = words[3:]
         texts = option_values(args, "t", ("--title",)) + option_values(args, "b", ("--body",))
-        texts += [read_message_file(f, cwd, command.stdin)
+        texts += [read_message_file(f, command.cwd, command.stdin)
                   for f in option_values(args, "F", ("--body-file",))]
         return texts
     return []
 
 
-def check_attribution(commands, cwd):
-    problems = []
+def check_attribution(commands):
+    """(AI attribution problems, reasons a message could not be inspected)."""
+    problems, unknown = [], []
     for command in commands:
-        for text in message_texts(command, cwd):
-            problems.extend(attribution_problems(text))
-    return problems
+        if command is SUBSHELL:
+            continue
+        for text in message_texts(command):
+            if text is None:
+                unknown.append("a commit or PR message file cannot be located from the "
+                               "command line")
+            else:
+                problems.extend(attribution_problems(text))
+    return problems, unknown
 
 
 # ---------------------------------------------------------------- push
@@ -442,37 +713,20 @@ def push_problem(call):
     return ""
 
 
-LITERAL_PATH = re.compile(r"^[^$`*?\[\]{}~!-][^$`*?\[\]{}!]*$|^~(/[^$`*?\[\]{}!]*)?$")
-
-
-def next_cwd(command, cwd, subshell_seen):
-    """Working directory after a `cd`, or None when it cannot be known safely."""
-    args = command.words[1:]
-    if cwd is None or subshell_seen or len(args) != 1 or not LITERAL_PATH.match(args[0]):
-        return None
-    return os.path.normpath(os.path.join(cwd, os.path.expanduser(args[0])))
-
-
-def check_push(commands, cwd):
-    """Follow literal `cd` steps; a push whose context is unknown fails safe."""
-    context, subshell_seen = cwd, False
+def check_push(commands):
+    """A push whose context or operands are not literal fails safe."""
     for command in commands:
-        name = Path(command.words[0]).name
-        if command.words == [SUBSHELL]:
-            subshell_seen = True
+        if command is SUBSHELL:
             continue
-        if name == "cd":
-            context = next_cwd(command, context, subshell_seen)
-            continue
-        if name in ("pushd", "popd"):
-            context = None
-            continue
-        call = git_call(command.words, context or cwd)
+        call = git_call(command.words, command.cwd or "/")
         if not call or call.subcommand != "push":
             continue
-        if context is None or command.opaque_context:
+        if command.cwd is None or command.opaque_context:
             problem = ("the working directory or repository of this git push cannot be "
                        "determined from the command line")
+        elif call.dynamic:
+            problem = ("this git push uses a shell expansion ($VAR, $(...), backquotes or a "
+                       "glob), so its remote or destination is unknown")
         else:
             problem = push_problem(call)
         if problem:
@@ -561,13 +815,22 @@ def profile_guard_active(client):
 def handle(event, args):
     if event.kind != "shell" or (args.defer_to_profile and profile_guard_active(event.client)):
         return hook_io.noop(event)
-    commands = parse_shell(event.command)
-    problems = check_attribution(commands, event.cwd)
+    try:
+        commands = assign_contexts(parse_shell(event.command), event.cwd)
+    except ParseError as exc:
+        if MENTIONS_GIT.search(event.command):
+            return hook_io.pre_tool_decision(event, "ask", (
+                f"This command mentions git or gh but could not be parsed ({exc}), so the "
+                "commit, PR or push policy cannot be checked."))
+        return hook_io.noop(event)
+    problems, unknown = check_attribution(commands)
     if problems:
         return hook_io.pre_tool_decision(event, "deny", (
             "AI attribution is not allowed in commits or pull requests here: "
             + "; ".join(problems) + ". Remove it (human co-authors are fine)."))
-    reason = check_push(commands, event.cwd)
+    reason = check_push(commands)
+    if not reason and unknown:
+        reason = f"Committing needs the user's explicit approval: {unknown[0]}."
     if reason:
         return hook_io.pre_tool_decision(event, "ask", reason)
     return hook_io.noop(event)
