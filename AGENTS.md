@@ -64,7 +64,8 @@ these rules natively when a matching file is touched.
 
 - Do not add `Co-Authored-By:` or any other AI attribution trailer to commit
   messages or PR descriptions in this repository. Human co-authors are fine.
-- Commit and push only when asked; never push to `main` directly.
+- Commit and push only when asked. Never push to the default branch (`main`)
+  unless the user explicitly asks for it (same rule as `skills/ub-mode`).
 - Each commit says why, what changed and how it was proven.
 
 ## `CLAUDE.md` coexistence
@@ -72,8 +73,10 @@ these rules natively when a matching file is touched.
 `.gitignore` keeps `CLAUDE.md` untracked on purpose (it holds personal,
 local instructions). In a clean clone with no `CLAUDE.md`,
 `.claude/CLAUDE.md` or `CLAUDE.local.md`, Claude Code v2.1.277+ reads this
-`AGENTS.md` directly. If you keep any of those local files, add a line with
-`@AGENTS.md` to it so Claude Code still imports this map.
+`AGENTS.md` directly. If you keep any of those local files, import this map
+from it (Claude Code resolves imports relative to the importing file):
+`@AGENTS.md` in a root `CLAUDE.md` or `CLAUDE.local.md`, and `@../AGENTS.md`
+in `.claude/CLAUDE.md`.
 
 ## Known client caveat
 
