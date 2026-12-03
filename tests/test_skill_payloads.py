@@ -22,6 +22,8 @@ BLOCK_SCALARS = (">", ">-", ">+", "|", "|-", "|+")
 INLINE_LINK = re.compile(
     r"\]\(\s*(?:<([^>\n]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(?:<([^>\n]*)>|(\S+))")
+REFERENCE_LABEL_ONLY = re.compile(r"^ {0,3}\[[^\]]+\]:\s*$")
+REFERENCE_DEST = re.compile(r"^\s*(?:<([^>\n]*)>|(\S+))")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 
@@ -83,24 +85,53 @@ def outside_fences(markdown):
 
 def relative_links(markdown):
     """Yield inline and reference-definition targets that point at local files."""
+    pending_ref = False
     for line in outside_fences(markdown):
-        line = re.sub(r"`[^`]*`", "", line)
-        found = INLINE_LINK.findall(line) + REFERENCE_LINK.findall(line)
+        clean = re.sub(r"`[^`]*`", "", line)
+        found = INLINE_LINK.findall(clean)
+        if pending_ref:
+            pending_ref = False
+            match = REFERENCE_DEST.match(clean)
+            if match:
+                found.append(match.groups())
+        if REFERENCE_LABEL_ONLY.match(clean):
+            pending_ref = True
+        else:
+            found.extend(REFERENCE_LINK.findall(clean))
         for target in (angle or bare for angle, bare in found):
             if target and not target.startswith("#") and not SCHEME.match(target):
                 yield target.split("#", 1)[0]
 
 
+def strip_inline_comment(value):
+    """Remove an unquoted trailing YAML comment (space + #...) from a flow value."""
+    value = value.strip()
+    if value.startswith(('"', "'")):
+        return value
+    comment = value.find(" #")
+    return value[:comment].rstrip() if comment != -1 else value
+
+
 def implicit_invocation_allowed(openai_yaml):
-    """Read policy.allow_implicit_invocation (default true) from agents/openai.yaml."""
-    section = None
+    """Read direct policy.allow_implicit_invocation (default true) from agents/openai.yaml."""
+    section, child_indent = None, None
     for line in openai_yaml.split("\n"):
-        if line[:1] not in (" ", "\t", "#", ""):
-            section = line.partition(":")[0].strip()
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
             continue
-        key, _, value = line.strip().partition(":")
-        if section == "policy" and key == "allow_implicit_invocation":
-            return parse_scalar(value).lower() != "false"
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0:
+            section, child_indent = stripped.partition(":")[0].strip(), None
+            continue
+        if section != "policy":
+            continue
+        if child_indent is None:
+            child_indent = indent
+        if indent != child_indent:
+            continue
+        key, sep, value = stripped.partition(":")
+        if sep and key.strip() == "allow_implicit_invocation":
+            return parse_scalar(strip_inline_comment(value)).lower() != "false"
     return True
 
 
@@ -266,16 +297,21 @@ class SkillCheckerTests(unittest.TestCase):
         body = ("````md\n```\n[inner](references/missing.md)\n```\n````\n"
                 "~~~\n```\n[tilde](references/missing.md)\n~~~\n"
                 "[spaced](<references/with space.md>) and [ref][r]\n\n"
-                "[r]: references/ok.md\n[gone]: references/gone.md \"title\"\n")
+                "[r]: references/ok.md\n[gone]: references/gone.md \"title\"\n"
+                "[wrapped]:\n  references/wrapped-missing.md\n")
         (self.skill / "references" / "with space.md").write_text("ok\n")
         self.write("name: demo\ndescription: d\n", body)
-        self.assertEqual(skill_problems(self.skill), ["broken link: references/gone.md"])
+        self.assertEqual(
+            skill_problems(self.skill),
+            ["broken link: references/gone.md", "broken link: references/wrapped-missing.md"],
+        )
 
     def test_manual_invocation_requires_policy_in_openai_yaml(self):
         front = "name: demo\ndescription: d\ndisable-model-invocation: true\n"
         cases = {
             "missing": None,
             "outside policy": "interface:\n  allow_implicit_invocation: false\n",
+            "nested under policy": "policy:\n  options:\n    allow_implicit_invocation: false\n",
             "policy true": "policy:\n  allow_implicit_invocation: true\n",
         }
         for label, openai in cases.items():
@@ -287,7 +323,8 @@ class SkillCheckerTests(unittest.TestCase):
                 self.assertEqual(len(problems), 1, problems)
                 self.assertIn("invocation", problems[0])
         shutil.rmtree(self.skill / "agents")
-        self.write(front, "Body.\n", "interface:\n  x: 1\npolicy:\n  allow_implicit_invocation: false\n")
+        self.write(front, "Body.\n",
+                   "interface:\n  x: 1\npolicy:\n  allow_implicit_invocation: false # manual only\n")
         self.assertEqual(skill_problems(self.skill), [])
 
     def test_token_estimate_and_warning_threshold(self):

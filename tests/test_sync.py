@@ -142,7 +142,9 @@ class GeneratorTests(unittest.TestCase):
                 self.assertEqual(self.check().returncode, 0)
 
     def test_symlinked_projection_directories_are_refused(self):
-        outside = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        outside_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_tmp.cleanup)
+        outside = Path(outside_tmp.name)
         for link in (".claude/rules", ".kiro"):
             with self.subTest(link=link):
                 target = self.root / link
@@ -157,7 +159,9 @@ class GeneratorTests(unittest.TestCase):
 
     def test_symlinked_projection_file_is_refused_even_with_equal_content(self):
         self.generate()
-        outside = Path(self.enterContext(tempfile.TemporaryDirectory())) / "alpha.md"
+        outside_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_tmp.cleanup)
+        outside = Path(outside_tmp.name) / "alpha.md"
         rel = ".claude/rules/alpha.md"
         outside.write_text(EXPECTED[rel], encoding="utf-8")
         (self.root / rel).unlink()
@@ -169,6 +173,23 @@ class GeneratorTests(unittest.TestCase):
                 self.assertIn(rel, result.stderr)
                 self.assertTrue((self.root / rel).is_symlink())
         self.assertEqual(outside.read_text(encoding="utf-8"), EXPECTED[rel])
+
+    def test_unreadable_rules_directory_fails_without_deleting_projections(self):
+        if os.geteuid() == 0:
+            self.skipTest("root bypasses directory permission checks")
+        self.generate()
+        rules_dir = self.root / "rules"
+        os.chmod(rules_dir, 0o000)
+        try:
+            for args in (("--check",), ()):
+                with self.subTest(args=args):
+                    result = run(self.root, *args)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+        finally:
+            os.chmod(rules_dir, 0o755)
+        for rel in EXPECTED:
+            self.assertTrue((self.root / rel).exists(), rel)
 
     def test_missing_root_or_rules_directory_is_an_error(self):
         self.generate()
@@ -223,6 +244,7 @@ class GeneratorTests(unittest.TestCase):
             "stray single quote": "---\ndescription: 'a'b'\nglobs:\n  - a\n---\nbody\n",
             "duplicate description": '---\ndescription: x\ndescription: y\nglobs:\n  - a\n---\nb\n',
             "duplicate globs": '---\ndescription: x\nglobs:\n  - a\nglobs:\n  - b\n---\nb\n',
+            "lone surrogate escape": '---\ndescription: "\\uD800"\nglobs:\n  - a\n---\nb\n',
         }
         for label, text in cases.items():
             with self.subTest(label=label):
@@ -230,6 +252,7 @@ class GeneratorTests(unittest.TestCase):
                 result = run(self.root)
                 self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                 self.assertIn("rules/alpha.md", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
                 self.assertFalse((self.root / ".claude/rules/alpha.md").exists())
 
 

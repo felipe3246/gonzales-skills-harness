@@ -60,6 +60,10 @@ def parse_scalar(raw):
             raise SyncError(f"bad double-quoted string: {raw}") from None
         if not isinstance(value, str):
             raise SyncError(f"bad double-quoted string: {raw}")
+        try:
+            value.encode("utf-8")
+        except UnicodeEncodeError:
+            raise SyncError(f"invalid UTF-8 escape in string: {raw}") from None
         return value
     if raw.startswith("'"):
         inner = raw[1:-1]
@@ -129,6 +133,15 @@ def is_owned(path):
     return bool(after) and after[0] == MARKER_TEMPLATE.format(name=path.stem)
 
 
+def list_md_files(directory):
+    """List *.md entries in directory without swallowing OS/permission errors."""
+    try:
+        entries = list(directory.iterdir())
+    except OSError as exc:
+        raise SyncError(f"cannot list directory {directory}: {exc}") from None
+    return sorted(path for path in entries if path.name.endswith(".md"))
+
+
 def read_sources(root):
     if not root.is_dir():
         raise SyncError(f"root is not a directory: {root}")
@@ -136,7 +149,7 @@ def read_sources(root):
     if not rules.is_dir():
         raise SyncError(f"source directory missing or not a directory: {rules}")
     expected, errors = {}, []
-    for source in sorted(rules.glob("*.md")):
+    for source in list_md_files(rules):
         rel = source.relative_to(root).as_posix()
         try:
             parsed = parse_rule(source.read_text(encoding="utf-8"))
@@ -170,7 +183,10 @@ def check_target_dirs(root):
 def owned_files(root):
     found = set()
     for target_dir in TARGET_DIRS:
-        for path in sorted((root / target_dir).glob("*.md")):
+        directory = root / target_dir
+        if not directory.exists():
+            continue
+        for path in list_md_files(directory):
             if path.is_file() and not path.is_symlink() and is_owned(path):
                 found.add(path.relative_to(root).as_posix())
     return found
