@@ -7,13 +7,34 @@ Phase 5 work will call `hooks/install_hooks.py`.
 | Path | Role |
 |---|---|
 | `lib/hook_io.py` | Parses each client's stdin (`--client` flag) into one event (`file_paths` list, Codex `apply_patch` included) and renders decisions in each client's own format. Also holds the profile layout shared with the installer |
-| `scripts/guard_git_policy.py` | `PreToolUse` (shell): blocks AI attribution in commit and PR messages, and stops a push to the default branch, or a push whose destination is unknown |
+| `scripts/guard_git_policy.py` | `PreToolUse` (shell): blocks AI attribution in commit and PR messages, and stops a push to the default branch, or a push whose context or destination is unknown |
 | `scripts/guard_canonical_sources.py` | `PreToolUse` (write): project scope only; blocks edits in generated rule projections, generated subagent trees and the skill symlink trees |
 | `scripts/validate_diagram_output.py` | `PostToolUse` (write): runs `validate-drawio.sh` on `.drawio` files and diagram-design `self_check.py` on HTML that carries the design-system signature |
 | `scripts/precompact_snapshot.py` | `PreCompact` (Claude Code): saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` |
 | `scripts/check_scratch_cleanup.py` | `Stop`: warns once if registered scratch files remain |
 | `templates/ub-mode-post-edit.json` | Opt-in, per-project quality-gate example; never installed |
 | `install_hooks.py` | Installs, updates and removes managed entries (profile or `--project`) |
+
+## Verification status
+
+Each client separates three claims: discovery, activation and verified
+effect. Anything not listed as observed is still pending.
+
+| Client | Observed | Pending |
+|---|---|---|
+| Claude Code 2.1.334 | Headless run with the profile install and the project `.claude/settings.json` from commit 6a4ca258, in a temporary `HOME`. The Messages API was a local loopback mock; no real account was used. One case: Bash received a `git commit --dry-run` with an AI trailer. `--include-hook-events` showed two `PreToolUse:Bash` invocations, one silent (the deferring project copy) and one with the guard's denial. The run recorded exactly one denial, and its reason reached the mock API. | Interactive sessions. The other hooks and events. Repeat the measurement on the final commit. |
+| Codex CLI 0.173.0 | Discovery only. With the profile install of 6a4ca258 in a temporary `HOME` and a disposable trusted Git project, app-server `hooks/list` found 5 entries (3 profile, 2 project). All were `enabled=true` and `trustStatus=untrusted`, with no warnings or errors. Hook trust was not bypassed. | Approval in `/hooks`, execution and effect. Repeat on the final commit. |
+| Kiro CLI V3 | Not measured. | Discovery, activation and effect. |
+| Antigravity | Not measured. | Discovery, activation and effect, including whether `PostToolUse` output reaches the model. |
+
+Automated tests (`tests/test_hooks.py`) check the following, in temporary
+profiles and repositories:
+
+- the stdin and stdout shapes that each vendor's documentation describes;
+- the installer.
+
+Where the documentation is silent, the tests encode the shape adopted here,
+and the limitations below say so.
 
 ## Installer
 
@@ -29,32 +50,48 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   **before** registering them. It then lists the registered clients in
   `installed.json`, which only decides when the published scripts can be
   removed.
-- **Ownership:** a managed entry is recognized only through schema fields:
-  - Claude Code and Codex: the handler `command` must equal, exactly, a
-    command the installer generates (absolute script path under the managed
-    scripts folder, `--client <client>`, known hook). Another hook with the
-    same script name in another folder, or with extra arguments, belongs to
-    someone else and is never touched.
-  - Antigravity: `gonzales-harness-*` hook keys.
-  - Kiro: the dedicated file `gonzales-harness-profile.json`.
-- **Preservation:** third-party entries are kept. An Antigravity or Kiro
-  hook the user disabled (`"enabled": false`) stays disabled.
-- **Refusals:** the run stops with exit code 2 and writes nothing when it
-  finds:
+- **Ownership:** a managed entry is recognized only through schema fields.
+  Anything else, including a lookalike, is a third-party entry and is kept.
+  - Claude Code and Codex: a handler is managed only when all of these match
+    what the installer generates for that client and scope:
+    - its event;
+    - its group `matcher`;
+    - `type: "command"`;
+    - the exact `command` (absolute script path under the managed scripts
+      folder plus `--client <client>`).
+  - Antigravity: only the known keys (`gonzales-harness-guard-git-policy`
+    and the others generated here).
+    - Unknown keys that share the prefix are kept.
+    - A known key that holds something the installer did not generate is a
+      collision, and the run refuses.
+  - Kiro: the dedicated file `gonzales-harness-profile.json`. If it holds a
+    hook name the installer does not generate, or is not `version: v1`, the
+    run refuses.
+- **Preservation:** an Antigravity or Kiro hook the user disabled
+  (`"enabled": false`) stays disabled.
+- **Before writing:** every target is read and validated. The run refuses
+  (exit code 2, nothing written) on any of these:
   - malformed JSON or duplicate keys;
-  - a symlink in **any** existing folder above a target, including
-    everything above `--home` and `--scripts-dir`, or a symlinked target;
-  - a hard link or a non-regular file;
-  - a target that changed between reading and publishing.
-- **Write and check order:** each file is written to a temporary file in
-  the same folder and synced; the target's stat and bytes are compared with
-  what was read; only then does `os.replace` run.
-- **Rollback:** if publishing fails on any target (refusal or `OSError`),
-  every target already published in that run is restored, in reverse order.
-  New files and the folders created for them are removed; updated scripts
-  and earlier clients' configs get their previous bytes back. Nothing is
-  left half installed.
-- **Unchanged files:** they keep their `mtime`.
+  - a symlink in any existing folder above a target, including everything
+    above `--home` and `--scripts-dir`, or a symlinked target;
+  - a hard link or a non-regular file.
+- **Publishing:** each changed file is written to a temporary file in the
+  same folder and synced. Its stat and bytes are then compared with what
+  was read, and only after that does `os.replace` run. Unchanged targets
+  are checked again in the same pass, so a file edited during the run
+  stops it. Unchanged files keep their `mtime`.
+- **Rollback, best effort:** when publishing fails (a refusal or an
+  `OSError`), every target this run touched is rolled back independently,
+  newest first.
+  - A file is restored or removed only if it still has exactly the bytes
+    and identity this run published.
+  - A file someone changed afterwards is left as is and reported.
+  - Folders are removed only if this run created them, they are empty, and
+    they are still the same folder (same device and inode). A folder that
+    another process created or replaced is kept and reported.
+  - Every conflict is listed in the error, and the exit code is 2.
+  - This narrows the window but cannot exclude every race with a process
+    that edits the same files at the same moment.
 - **`--dry-run`:** prints one line per managed file and never the file
   contents.
 - **`--empty-claude-attribution`:** sets `attribution.commit` and
@@ -68,42 +105,67 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
 | Kiro (CLI V3) | `~/.kiro/hooks/gonzales-harness-profile.json` | `.kiro/hooks/gonzales-harness-project.json` |
 | Antigravity | `~/.gemini/config/hooks.json` | `.agents/hooks.json` |
 
-### Project hooks and the run-once rule
+### Project hooks and the "one decision" rule
 
 The project files register `guard_canonical_sources` and `guard_git_policy`.
-The project copy of `guard_git_policy` runs with `--defer-to-profile`. It
-stays silent only when **the live profile config** of the same client
-registers the guard, enabled, with the exact generated command, and the
-published script exists. `installed.json` is not trusted for this.
+When the profile install is also present, the client invokes **both**
+`guard_git_policy` copies. The project copy runs with `--defer-to-profile`
+and returns no decision (it stays silent), so only one decision takes
+effect. In Claude Code this was observed headless: two invocations, one
+denial (see the status table above).
 
-| Client | When the project copy defers |
+The project copy stays silent only when all of these hold:
+
+- the client's live profile config registers the guard with the generated
+  event, matcher, `type: "command"` and exact command;
+- the entry is enabled;
+- both published files, the script and `lib/hook_io.py`, exist and are
+  readable.
+
+Anything incomplete or ambiguous keeps the project copy deciding, and
+`installed.json` is not trusted for this.
+
+| Client | Extra condition for the project copy to stay silent |
 |---|---|
-| Claude Code | `~/.claude/settings.json` has the managed handler under `PreToolUse` / `Bash`, and `disableAllHooks` is not `true` |
-| Kiro | `gonzales-harness-profile.json` has the guard hook enabled |
-| Antigravity | the `gonzales-harness-guard-git-policy` key is present and not `"enabled": false` |
-| Codex | **never**: profile hooks only run after a `/hooks` trust review that a hook cannot check, so the project copy always runs. A duplicate run is preferred over no guard at all |
+| Claude Code | `disableAllHooks` is not `true` |
+| Kiro | the file is `version: v1`, and the hook has `trigger: PreToolUse`, `matcher: shell`, a `command` action, and is not disabled |
+| Antigravity | the key is not `"enabled": false` |
+| Codex | **never silent**: profile hooks only run after a `/hooks` trust review that a hook cannot check. The project copy always decides, and two denials are preferred over none |
 
 The deferral check reads the default scripts folder only. With a custom
-`--scripts-dir`, the project copy keeps running.
+`--scripts-dir`, the project copy keeps deciding.
 
 ## Decisions per client
 
 | Situation | Claude Code | Codex | Kiro | Antigravity |
 |---|---|---|---|---|
 | Deny | JSON `permissionDecision: "deny"` | exit 2 + stderr | exit 2 + stderr | `{"decision": "deny"}` |
-| Push to default branch, or unknown destination | `ask` | deny (Codex does not support `ask` yet) | deny (no `PreToolUse` ask contract documented) | `force_ask` (plain `ask` would honor a cached "Always Allow") |
+| Push to default branch, or unknown context or destination | `ask` | deny (Codex does not support `ask` yet) | deny (no `PreToolUse` ask contract documented) | `force_ask` (plain `ask` would honor a cached "Always Allow") |
 | `PostToolUse` problem | `{"decision": "block", "reason"}` | `{"decision": "block", "reason"}` | exit 1 + stderr (shown as a warning; the tool already ran) | `{}`; message on stderr only |
-| `Stop` reminder | `decision: block`, guarded by `stop_hook_active` | same, guarded by `stop_hook_active` | `{"decision": "block", "reason"}` on exit 0, bounded by the warn-once marker | `decision: continue`, guarded by `continuationActive` |
+| `Stop` reminder | `decision: block`, guarded by `stop_hook_active` | same, guarded by `stop_hook_active` | `{"decision": "block", "reason"}` on exit 0, **inferred** (see the Kiro limitations), bounded by the warn-once marker | `decision: continue`, guarded by `continuationActive` |
 
 No environment variable authorizes a push to the default branch. The user
 pushes, or approves the push, directly.
 
-### How the push destination is resolved (local only, no network)
+### How the push context and destination are resolved (local only)
 
-- **Overrides:** `git -c key=value` options given before `push` apply to
-  every query.
-- **Remote:** the explicit remote, else `branch.<b>.pushRemote`, else
-  `remote.pushDefault`, else `branch.<b>.remote`, else `origin`.
+The hook reads only local Git metadata. It never contacts a remote and never
+runs the user's command.
+
+- **Working directory:** the payload's `cwd`.
+  - A literal `cd <path>` before the push in the same command moves it.
+  - These make the context unknown: `cd` with variables, globs or `-`,
+    `pushd`/`popd`, a `cd` combined with a subshell, a `GIT_DIR`-like
+    environment prefix, and `env` with options.
+  - The hook is not a shell interpreter.
+- **Repository:**
+  - `git -C`, `-c`, `--git-dir`, `--work-tree`, `--namespace` and
+    `--config-env` are replayed, in their original order, on the read-only
+    queries (`config`, `symbolic-ref`, `rev-parse`).
+  - Other global options, such as `--exec-path`, are never replayed.
+- **Remote:** as in git, an explicit `<repository>` argument wins over
+  `--repo`. Then come `branch.<b>.pushRemote`, `remote.pushDefault`,
+  `branch.<b>.remote`, and finally `origin`.
 - **Refspecs:** explicit refspecs first, then `remote.<remote>.push`, then
   `push.default`:
   - `nothing`: no branch is pushed.
@@ -117,7 +179,6 @@ pushes, or approves the push, directly.
 - **Default branch:** read only from `refs/remotes/<remote>/HEAD`. If it is
   missing, which also covers pushes to a URL, the push is not allowed
   silently. The user can run `git remote set-head <remote> --auto`.
-  `git ls-remote` is never called.
 
 ## Scratch registry (Stop)
 
@@ -138,12 +199,8 @@ these holds:
 The "already warned" marker is created with
 `O_CREAT | O_EXCL | O_NOFOLLOW`.
 
-## Known limitations (documented, not yet verified in real sessions)
+## Known limitations
 
-- **Verification status:** discovery, activation and the observable effect
-  in real Claude Code, Codex, Kiro and Antigravity sessions are still
-  pending. Automated tests cover the stdin and stdout contracts documented
-  by each vendor, plus the installer, in a temporary `HOME`.
 - **Codex:**
   - Hooks run only after review and trust in `/hooks`, and every change to
     a hook definition or script needs a new review.
@@ -156,12 +213,13 @@ The "already warned" marker is created with
     `delete_file`, plus the `shell` and `write` aliases. The installer
     registers the category matchers `shell` and `write`.
   - `PreToolUse` deny uses exit 2. Kiro's docs disagree about other non-zero
-    codes: the actions page says any non-zero exit blocks, the CLI V3
-    behavior reported to us is a warning only. So an internal hook error
-    (exit 1) may block or only warn.
-  - The `Agent Stop` output contract is not documented. The hook uses the
-    documented V3 `SubagentStop` shape (`{"decision": "block"}`), and the
-    warn-once marker prevents a loop either way.
+    codes: the actions page says any non-zero exit blocks, the review
+    reports that CLI V3 only warns. So an internal hook error (exit 1) may
+    block or only warn.
+  - **`Agent Stop` is inferred, not documented.** Kiro documents the output
+    contract only for V3 `SubagentStop` (`{"decision": "block", "reason"}`).
+    The hook uses the same shape for `Stop`, and the warn-once marker
+    prevents a loop either way.
   - No per-OS command field is documented. Commands are POSIX (`python3`,
     `$(git rev-parse …)`), and Windows without a POSIX shell is unsupported.
 - **Antigravity:**
@@ -176,10 +234,15 @@ The "already warned" marker is created with
   - It does not inspect PR tools outside the shell (MCP or harness PR
     tools), `eval`, editor-composed messages, or scripts that run git
     internally.
-  - Human co-authors are allowed at any domain, `@anthropic.com` and
-    `@openai.com` included. AI identities are blocked by product or model
-    name and by bot addresses such as `noreply@anthropic.com`,
-    `claude@…`, `codex@…` and `…+Copilot@users.noreply.github.com`.
+  - Attribution means either:
+    - a `Co-Authored-By` trailer naming an AI product or model, or using a
+      bot address (`noreply@anthropic.com`, `noreply@openai.com`,
+      `claude@…`, `codex@…`, `…+Copilot@users.noreply.github.com`); or
+    - a line that starts with `Generated with|by|using <AI tool>`, emoji
+      prefixes included.
+  - Human co-authors are allowed at any domain, including `@anthropic.com`,
+    `@openai.com`, `noreply@<other domain>` and GitHub privacy addresses.
+    The same words inside prose are allowed.
 - **`guard_canonical_sources`:** checks write and edit tools, not shell
   redirections or `sed -i`.
 - **`validate_diagram_output`:**
@@ -187,6 +250,10 @@ The "already warned" marker is created with
     folder next to the hook's own `hooks/` folder, and the client's profile
     skill folder. They never run from the workspace being edited, and no
     environment variable can redirect them.
+  - Each validator runs from its own folder with the diagram's absolute
+    path. `self_check.py`, which imports only the standard library, runs
+    with `python -I`. `validate-drawio.sh` feeds its program to
+    `python3 -I -`, so modules in the current folder are never imported.
   - Registration happens only here; `SKILL.md` frontmatter declares no
     hook, so the validators never run twice.
   - The HTML signature combines four parts:
