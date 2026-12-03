@@ -31,15 +31,19 @@ import copy
 import json
 import os
 from pathlib import Path
-import shlex
 import stat
 import sys
 import tempfile
 
 SOURCE = Path(__file__).resolve().parent
-CLIENTS = ("claude", "codex", "kiro", "antigravity")
-DEFAULT_SCRIPTS_DIR = Path(".local/share/gonzales-harness/hooks")
-KEY_PREFIX = "gonzales-harness-"
+sys.path.insert(0, str(SOURCE / "lib"))
+import hook_io  # noqa: E402
+
+CLIENTS = hook_io.CLIENTS
+DEFAULT_SCRIPTS_DIR = hook_io.DEFAULT_SCRIPTS_DIR
+KEY_PREFIX = hook_io.KEY_PREFIX
+MATCHERS = hook_io.MATCHERS
+PROFILE_FILES = hook_io.PROFILE_FILES
 MANIFEST = "installed.json"
 
 # name, event, tool kind (None = not a tool event), scopes, clients, timeout (s)
@@ -50,20 +54,6 @@ HOOKS = (
     ("precompact_snapshot", "PreCompact", None, ("profile",), ("claude",), 30),
     ("check_scratch_cleanup", "Stop", None, ("profile",), CLIENTS, 30),
 )
-MATCHERS = {
-    "claude": {"shell": "Bash", "write": "Write|Edit|MultiEdit|NotebookEdit"},
-    "codex": {"shell": "Bash", "write": "apply_patch|Edit|Write"},
-    "kiro": {"shell": "shell", "write": "write"},
-    "antigravity": {"shell": "run_command",
-                    "write": "write_file|edit_file|write_to_file|replace_file_content|"
-                             "multi_replace_file_content"},
-}
-PROFILE_FILES = {
-    "claude": ".claude/settings.json",
-    "codex": ".codex/hooks.json",
-    "kiro": ".kiro/hooks/gonzales-harness-profile.json",
-    "antigravity": ".gemini/config/hooks.json",
-}
 PROJECT_FILES = {
     "claude": ".claude/settings.json",
     "codex": ".codex/hooks.json",
@@ -87,8 +77,8 @@ def hook_specs(client, scope):
 
 def command_for(client, scope, name, scripts_dir):
     if scope == "profile":
-        script = shlex.quote(str(scripts_dir / "scripts" / f"{name}.py"))
-    elif client == "claude":
+        return hook_io.profile_command(scripts_dir, name, client)
+    if client == "claude":
         script = f'"$CLAUDE_PROJECT_DIR/hooks/scripts/{name}.py"'
     else:
         script = f'"$(git rev-parse --show-toplevel)/hooks/scripts/{name}.py"'
@@ -105,18 +95,16 @@ def entries(client, scope, scripts_dir):
     return result
 
 
-def is_managed_handler(handler, scope, scripts_dir):
+def is_managed_handler(handler, client, scope, scripts_dir):
+    """Owned only when the command is exactly one this installer generates."""
     command = handler.get("command") if isinstance(handler, dict) else None
-    if not isinstance(command, str):
-        return False
-    if scope == "profile":
-        return str(scripts_dir / "scripts") + "/" in command
-    return any(f"/hooks/scripts/{h[0]}.py" in command for h in HOOKS)
+    return isinstance(command, str) and command in {
+        command_for(client, scope, h[0], scripts_dir) for h in HOOKS}
 
 
 # ---------------------------------------------------------------- merges
 
-def without_managed(event, groups, scope, scripts_dir):
+def without_managed(event, groups, client, scope, scripts_dir):
     """Drop managed handlers; groups emptied by that removal disappear."""
     if not isinstance(groups, list) or not all(isinstance(g, dict) for g in groups):
         raise Refusal(f'"hooks.{event}" is not a list of objects')
@@ -125,7 +113,7 @@ def without_managed(event, groups, scope, scripts_dir):
         handlers = group.get("hooks", [])
         if not isinstance(handlers, list):
             raise Refusal(f'"hooks.{event}[].hooks" is not a list')
-        remaining = [h for h in handlers if not is_managed_handler(h, scope, scripts_dir)]
+        remaining = [h for h in handlers if not is_managed_handler(h, client, scope, scripts_dir)]
         if len(remaining) == len(handlers):
             kept.append(group)
         elif remaining:
@@ -133,7 +121,7 @@ def without_managed(event, groups, scope, scripts_dir):
     return kept
 
 
-def merge_grouped(doc, wanted, scope, scripts_dir):
+def merge_grouped(doc, wanted, client, scope, scripts_dir):
     """Claude settings.json / Codex hooks.json: {"hooks": {Event: [group]}}."""
     doc = copy.deepcopy(doc)
     hooks = doc.get("hooks", {})
@@ -141,7 +129,7 @@ def merge_grouped(doc, wanted, scope, scripts_dir):
         raise Refusal('"hooks" is not an object')
     merged = {}
     for event, groups in hooks.items():
-        kept = without_managed(event, groups, scope, scripts_dir)
+        kept = without_managed(event, groups, client, scope, scripts_dir)
         if kept or not groups:
             merged[event] = kept
     for _name, event, matcher, command, timeout in wanted:
@@ -159,7 +147,7 @@ def merge_antigravity(doc, wanted):
     """Antigravity hooks.json: top-level named hooks; ours use the gonzales-harness- prefix."""
     merged = {k: v for k, v in doc.items() if not k.startswith(KEY_PREFIX)}
     for name, event, matcher, command, timeout in wanted:
-        key = KEY_PREFIX + name.replace("_", "-")
+        key = hook_io.hook_key(name)
         handler = {"type": "command", "command": command, "timeout": timeout}
         block = {}
         old = doc.get(key)
@@ -182,7 +170,7 @@ def kiro_document(doc, wanted):
     disabled = {h.get("name") for h in (doc or {}).get("hooks", []) if h.get("enabled") is False}
     hooks = []
     for name, event, matcher, command, timeout in wanted:
-        entry = {"name": KEY_PREFIX + name.replace("_", "-"), "trigger": event}
+        entry = {"name": hook_io.hook_key(name), "trigger": event}
         if matcher is not None:
             entry["matcher"] = matcher
         entry["action"] = {"type": "command", "command": command}
@@ -217,6 +205,7 @@ class Target(object):
         self.new = new
         self.mode = mode
         self.summary = summary
+        self.made_dirs = []
 
     @property
     def action(self):
@@ -231,15 +220,18 @@ def fingerprint(st):
     return (st.st_dev, st.st_ino, st.st_size, st.st_mtime_ns, st.st_mode, st.st_nlink)
 
 
-def read_target(path, boundary):
-    """Return (bytes or None, stat or None), refusing unsafe destinations."""
+def check_ancestors(path):
+    """Refuse a symlink or non-directory in any existing component above path."""
     for parent in reversed(path.parents):
-        if parent == boundary or boundary not in parent.parents:
-            continue
         if os.path.islink(parent):
             raise Refusal(f"{parent} is a symlink")
         if os.path.lexists(parent) and not parent.is_dir():
             raise Refusal(f"{parent} is not a directory")
+
+
+def read_target(path):
+    """Return (bytes or None, stat or None), refusing unsafe destinations."""
+    check_ancestors(path)
     if not os.path.lexists(path):
         return None, None
     st = os.lstat(path)
@@ -278,8 +270,8 @@ def dump_json(doc):
     return (json.dumps(doc, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
 
 
-def json_target(path, display, boundary, transform, summary):
-    old, st = read_target(path, boundary)
+def json_target(path, display, transform, summary):
+    old, st = read_target(path)
     doc = load_json(old, path)
     new_doc = transform(doc)
     if new_doc is None:
@@ -305,7 +297,7 @@ def config_target(client, scope, base, scripts_dir, install, attribution, displa
         if client == "antigravity":
             merged = merge_antigravity(current, wanted)
         else:
-            merged = merge_grouped(current, wanted, scope, scripts_dir)
+            merged = merge_grouped(current, wanted, client, scope, scripts_dir)
             if client == "claude" and attribution and install:
                 merged = apply_claude_attribution(merged, notes)
         if doc is None and not merged:
@@ -313,7 +305,7 @@ def config_target(client, scope, base, scripts_dir, install, attribution, displa
         return merged
 
     summary = f"{len(wanted)} managed hook(s)" if install else "managed hooks removed"
-    target = json_target(path, display(path), base, transform, summary)
+    target = json_target(path, display(path), transform, summary)
     if notes:
         target.summary += "; " + ", ".join(notes)
     return target
@@ -326,11 +318,11 @@ def script_sources():
     return files
 
 
-def script_targets(home, scripts_dir, keep, display):
+def script_targets(scripts_dir, keep, display):
     targets = []
     for rel, source, mode in script_sources():
         path = scripts_dir / rel
-        old, st = read_target(path, home)
+        old, st = read_target(path)
         new = source.read_bytes() if keep else None
         if old is None and new is None:
             continue
@@ -338,7 +330,7 @@ def script_targets(home, scripts_dir, keep, display):
     return targets
 
 
-def manifest_target(home, scripts_dir, clients, install, display):
+def manifest_target(scripts_dir, clients, install, display):
     path = scripts_dir / MANIFEST
 
     def transform(doc):
@@ -350,13 +342,15 @@ def manifest_target(home, scripts_dir, clients, install, display):
                 registered.pop(client, None)
         return {"clients": registered} if registered else None
 
-    return json_target(path, display(path), home, transform, "registered clients")
+    return json_target(path, display(path), transform, "registered clients")
 
 
 # ---------------------------------------------------------------- publish
 
-def atomic_write(path, data, mode):
+def write_temp(path, data, mode):
+    """Write data to a synced temp file next to path; return its name."""
     path.parent.mkdir(parents=True, exist_ok=True)
+    check_ancestors(path)
     fd, tmp = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -364,26 +358,52 @@ def atomic_write(path, data, mode):
             handle.flush()
             os.fsync(handle.fileno())
         os.chmod(tmp, mode)
-        os.replace(tmp, path)
     except BaseException:
-        if os.path.lexists(tmp):
-            os.unlink(tmp)
+        os.unlink(tmp)
         raise
+    return tmp
 
 
-def publish(target, boundary):
+def verify_unchanged(target):
+    current, st = read_target(target.path)
+    if current != target.old or (st and fingerprint(st) != fingerprint(target.old_stat)):
+        raise Refusal(f"{target.display} changed while the installer was running")
+
+
+def publish(target):
+    """Publish one target. The temp file is complete before the last check."""
     if target.action == "unchanged":
         return False
-    if BEFORE_PUBLISH is not None:
-        BEFORE_PUBLISH(target.path)
-    current, st = read_target(target.path, boundary)
-    if current != target.old or (st and fingerprint(st) != fingerprint(target.old_stat)):
-        raise Refusal(f"{target.display} changed while the installer was running; re-run it")
-    if target.new is None:
-        os.unlink(target.path)
-    else:
-        atomic_write(target.path, target.new, target.mode)
+    target.made_dirs = [d for d in target.path.parents if not os.path.lexists(d)]
+    tmp = write_temp(target.path, target.new, target.mode) if target.new is not None else None
+    try:
+        if BEFORE_PUBLISH is not None:
+            BEFORE_PUBLISH(target.path)
+        verify_unchanged(target)
+        if tmp is None:
+            os.unlink(target.path)
+        else:
+            os.replace(tmp, target.path)
+            tmp = None
+    finally:
+        if tmp is not None and os.path.lexists(tmp):
+            os.unlink(tmp)
     return True
+
+
+def restore(target):
+    """Put back what this run replaced (rollback); best effort, newest first."""
+    if target.old is None:
+        if os.path.lexists(target.path):
+            os.unlink(target.path)
+        for folder in target.made_dirs:
+            try:
+                folder.rmdir()
+            except OSError:
+                pass
+        return
+    tmp = write_temp(target.path, target.old, stat.S_IMODE(target.old_stat.st_mode))
+    os.replace(tmp, target.path)
 
 
 def remove_empty_dirs(scripts_dir):
@@ -403,7 +423,7 @@ def build_plan(opts):
         display = lambda p: os.path.relpath(p, base)  # noqa: E731
         configs = [config_target(c, "project", base, None, install, False, display)
                    for c in opts.clients]
-        return base, configs, []
+        return configs
     home = opts.home
     scripts_dir = opts.scripts_dir
 
@@ -413,12 +433,12 @@ def build_plan(opts):
 
     configs = [config_target(c, "profile", home, scripts_dir, install,
                              opts.empty_claude_attribution, display) for c in opts.clients]
-    manifest = manifest_target(home, scripts_dir, opts.clients, install, display)
+    manifest = manifest_target(scripts_dir, opts.clients, install, display)
     keep_scripts = install or manifest.new is not None
-    scripts = script_targets(home, scripts_dir, keep_scripts, display)
+    scripts = script_targets(scripts_dir, keep_scripts, display)
     if install:
-        return home, scripts + configs + [manifest], scripts
-    return home, [manifest] + configs + scripts, scripts
+        return scripts + configs + [manifest]
+    return [manifest] + configs + scripts
 
 
 def parse_args(argv):
@@ -454,7 +474,7 @@ def parse_args(argv):
 def main(argv=None):
     opts = parse_args(sys.argv[1:] if argv is None else argv)
     try:
-        boundary, plan, scripts = build_plan(opts)
+        plan = build_plan(opts)
     except Refusal as exc:
         print(f"refused: {exc}; nothing was changed", file=sys.stderr)
         return 2
@@ -465,7 +485,7 @@ def main(argv=None):
     if opts.dry_run:
         return 0
     try:
-        publish_all(plan, scripts, boundary)
+        publish_all(plan)
     except Refusal as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
@@ -474,18 +494,22 @@ def main(argv=None):
     return 0
 
 
-def publish_all(plan, scripts, boundary):
-    """Publish in plan order; on refusal, roll back scripts this run created."""
-    created = []
+def publish_all(plan):
+    """Publish in plan order; on any failure restore every target already published."""
+    done = []
     try:
         for target in plan:
-            fresh = target.old is None
-            if publish(target, boundary) and fresh and target in scripts:
-                created.append(target.path)
-    except Refusal:
-        for path in created:
-            os.unlink(path)
-        raise
+            if publish(target):
+                done.append(target)
+    except (Refusal, OSError) as exc:
+        problems = []
+        for target in reversed(done):
+            try:
+                restore(target)
+            except OSError as undo:
+                problems.append(f"{target.display}: {undo}")
+        state = ("could not restore " + "; ".join(problems)) if problems else "earlier changes rolled back"
+        raise Refusal(f"{exc} ({state})") from None
 
 
 if __name__ == "__main__":

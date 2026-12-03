@@ -217,19 +217,34 @@ class GuardGitPolicyAttributionTest(TempDirTest):
     def test_unrelated_commands_mentioning_claude_are_allowed(self):
         self.assertEqual(self.decide("claude", 'echo "Co-Authored-By: Claude" > notes.txt'), "allow")
 
-    def test_profile_install_makes_project_copy_defer(self):
-        home = self.tmp / "home"
-        manifest = home / ".local/share/gonzales-harness/hooks/installed.json"
-        manifest.parent.mkdir(parents=True)
-        manifest.write_text(json.dumps({"clients": {"claude": ["guard_git_policy"]}}))
-        command = 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"'
-        env = dict(os.environ, HOME=str(home))
-        payload = shell_payload("claude", command, self.tmp)
-        deferred = run_hook("guard_git_policy.py", "claude", payload, env, ["--defer-to-profile"])
-        self.assertEqual(decision_of("claude", deferred), "allow")
-        codex = run_hook("guard_git_policy.py", "codex", shell_payload("codex", command, self.tmp),
-                         env, ["--defer-to-profile"])
-        self.assertEqual(decision_of("codex", codex), "deny")
+    def test_human_coauthor_with_vendor_domain_is_allowed(self):
+        for trailer, expected in (("Maria Silva <maria@anthropic.com>", "allow"),
+                                  ("Joao Lima <joao.lima@openai.com>", "allow"),
+                                  ("Dev Bot <claude@anthropic.com>", "deny"),
+                                  ("Someone <noreply@anthropic.com>", "deny"),
+                                  ("Helper <codex@openai.com>", "deny"),
+                                  ("Copilot <123+Copilot@users.noreply.github.com>", "deny")):
+            with self.subTest(trailer=trailer):
+                command = f'git commit -m "Fix" -m "Co-Authored-By: {trailer}"'
+                self.assertEqual(self.decide("claude", command), expected)
+
+    def test_text_outside_the_message_is_not_inspected(self):
+        for command in ('git commit -m "fix" && echo "Co-Authored-By: Claude <noreply@anthropic.com>" >> notes',
+                        'git log --grep "Generated with Claude Code"; git commit -m "ok"',
+                        "cat > notes.md <<'EOF'\nCo-Authored-By: Claude <noreply@anthropic.com>\nEOF\n"
+                        "git commit -m ok",
+                        "python3 - <<'EOF'\nprint('git commit -m \"x\" -m \"Co-Authored-By: Claude\"')\nEOF",
+                        'gh pr list --search "Generated with Claude Code" && gh pr create -t t -b body'):
+            with self.subTest(command=command):
+                self.assertEqual(self.decide("codex", command), "allow")
+
+    def test_trailer_option_short_clusters_and_title_are_inspected(self):
+        for command in ('git commit --trailer "Co-authored-by: Claude <noreply@anthropic.com>" -m x',
+                        'git commit -am "x\n\nCo-Authored-By: Claude"',
+                        'git commit --message="x\n\nCo-Authored-By: Codex <codex@openai.com>"',
+                        'gh pr create --title "Generated with Claude Code" --body ok'):
+            with self.subTest(command=command):
+                self.assertEqual(self.decide("kiro", command), "deny")
 
 
 class GuardGitPolicyPushTest(TempDirTest):
@@ -244,15 +259,23 @@ class GuardGitPolicyPushTest(TempDirTest):
         git(self.repo, "commit", "-q", "-m", "init")
         git(self.repo, "remote", "add", "origin", str(self.remote))
         git(self.repo, "push", "-q", "-u", "origin", "trunk")
+        git(self.repo, "remote", "set-head", "origin", "trunk")
         git(self.repo, "checkout", "-q", "-b", "feature")
+        self.bin = self.tmp / "bin"
+        self.bin.mkdir()
+        self.git_log = self.tmp / "git-calls.log"
+        shim = self.bin / "git"
+        shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.git_log}"\nexec "{shutil.which("git")}" "$@"\n')
+        shim.chmod(0o755)
 
     def decide(self, client, command):
-        env = dict(os.environ, HOME=str(self.tmp / "home"), ALLOW_DEFAULT_BRANCH_PUSH="1")
+        env = dict(os.environ, HOME=str(self.tmp / "home"), ALLOW_DEFAULT_BRANCH_PUSH="1",
+                   PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
         result = run_hook("guard_git_policy.py", client, shell_payload(client, command, self.repo), env)
         return decision_of(client, result)
 
     def test_push_to_detected_default_branch_asks_or_denies(self):
-        expected = {"claude": "ask", "antigravity": "ask", "codex": "deny", "kiro": "deny"}
+        expected = {"claude": "ask", "antigravity": "force_ask", "codex": "deny", "kiro": "deny"}
         for command in ("git push origin HEAD:trunk", "git push origin trunk",
                         "git push origin refs/heads/trunk", "git push --force origin feature:trunk",
                         "git -C . push origin +HEAD:refs/heads/trunk", "git push --all origin",
@@ -276,11 +299,65 @@ class GuardGitPolicyPushTest(TempDirTest):
                 with self.subTest(command=command, client=client):
                     self.assertEqual(self.decide(client, command), "allow")
 
-    def test_fallback_main_master_when_remote_default_is_unknown(self):
-        git(self.repo, "remote", "set-url", "origin", str(self.tmp / "missing.git"))
-        self.assertEqual(self.decide("claude", "git push origin main"), "ask")
-        self.assertEqual(self.decide("codex", "git push origin master"), "deny")
-        self.assertEqual(self.decide("codex", "git push origin feature"), "allow")
+    def assert_fail_safe(self, command):
+        self.assertEqual(self.decide("claude", command), "ask")
+        self.assertEqual(self.decide("codex", command), "deny")
+
+    def test_unknown_default_branch_fails_safe_without_network(self):
+        git(self.repo, "remote", "set-head", "origin", "--delete")
+        git(self.repo, "remote", "set-url", "origin", "https://example.invalid/repo.git")
+        self.assert_fail_safe("git push origin feature")
+        self.assert_fail_safe(f"git push {self.remote} feature")
+        calls = self.git_log.read_text()
+        for network in ("ls-remote", "fetch", "remote show", "remote update"):
+            self.assertNotIn(network, calls)
+
+    def test_command_line_config_overrides_are_respected(self):
+        git(self.repo, "branch", "-q", "--set-upstream-to=origin/trunk")
+        self.assertEqual(self.decide("claude", "git -c push.default=current push"), "allow")
+        self.assertEqual(self.decide("claude", "git -c push.default=upstream push"), "ask")
+        self.assertEqual(self.decide("codex",
+                                     "git -c remote.origin.push=HEAD:refs/heads/trunk push origin"), "deny")
+
+    def test_push_default_modes(self):
+        git(self.repo, "branch", "-q", "--set-upstream-to=origin/trunk")
+        for mode, expected in (("nothing", "allow"), ("current", "allow"), ("upstream", "ask"),
+                               ("simple", "ask"), ("matching", "ask"), ("bogus", "ask")):
+            with self.subTest(mode=mode):
+                git(self.repo, "config", "push.default", mode)
+                self.assertEqual(self.decide("claude", "git push"), expected)
+
+    def test_configured_push_refspec_and_push_remote(self):
+        prod = self.tmp / "prod.git"
+        subprocess.run(["git", "init", "-q", "--bare", "-b", "trunk", str(prod)], check=True)
+        git(self.repo, "remote", "add", "prod", str(prod))
+        git(self.repo, "push", "-q", "prod", "trunk")
+        git(self.repo, "remote", "set-head", "prod", "trunk")
+        git(self.repo, "config", "remote.prod.push", "HEAD:refs/heads/trunk")
+        self.assertEqual(self.decide("claude", "git push"), "allow", "origin has no push refspec")
+        git(self.repo, "config", "branch.feature.pushRemote", "prod")
+        self.assertEqual(self.decide("claude", "git push"), "ask")
+        git(self.repo, "config", "--unset", "branch.feature.pushRemote")
+        git(self.repo, "config", "remote.pushDefault", "prod")
+        self.assertEqual(self.decide("codex", "git push"), "deny")
+        self.assertEqual(self.decide("codex", "git push prod"), "deny")
+        git(self.repo, "config", "remote.origin.push", "refs/heads/feature:refs/heads/trunk")
+        self.assertEqual(self.decide("codex", "git push origin"), "deny")
+
+    def test_matching_and_wildcard_refspecs_fail_safe(self):
+        for command in ("git push origin :", "git push origin +:",
+                        "git push origin 'refs/heads/*:refs/heads/*'"):
+            with self.subTest(command=command):
+                self.assert_fail_safe(command)
+
+    def test_detached_head_without_refspec_fails_safe(self):
+        git(self.repo, "checkout", "-q", "--detach")
+        self.assert_fail_safe("git push")
+        self.assert_fail_safe("git push origin HEAD")
+
+    def test_tags_only_push_is_allowed(self):
+        self.assertEqual(self.decide("codex", "git push --tags"), "allow")
+        self.assertEqual(self.decide("codex", "git push origin v1.0"), "allow")
 
     def test_heredoc_text_mentioning_push_is_not_a_push(self):
         command = "git commit -F - <<'EOF'\nDocument git push origin trunk\nEOF"
@@ -551,6 +628,89 @@ class InstallerTest(TempDirTest):
         self.assertEqual(tree_state(self.home), before)
         self.assertNotIn("would", out)
 
+    def contents(self):
+        """Paths and bytes under HOME (mtimes may change when a rollback restores a file)."""
+        return {k: v[:2] for k, v in tree_state(self.home).items()}
+
+    def test_failure_on_second_client_rolls_back_scripts_and_first_client(self):
+        for client in ("claude", "codex"):
+            self.seed_third_party(client)
+        stale = self.scripts / "scripts/guard_git_policy.py"
+        stale.parent.mkdir(parents=True)
+        stale.write_text("# older published version\n")
+        before = self.contents()
+        codex = self.home / CONFIG["codex"]
+        for failure in (OSError("disk full"), install_hooks.Refusal("simulated refusal")):
+            with self.subTest(failure=type(failure).__name__):
+                def explode(target, failure=failure):
+                    if target == codex:
+                        raise failure
+                install_hooks.BEFORE_PUBLISH = explode
+                code, _, err = self.install("--client", "claude", "--client", "codex")
+                self.assertEqual(code, 2)
+                self.assertIn("rolled back", err)
+                self.assertEqual(self.contents(), before)
+
+    def test_temp_file_is_written_before_the_final_check(self):
+        path = self.seed_third_party("claude")
+        seen = []
+
+        def spy(target):
+            if target == path:
+                seen.extend(p.name for p in path.parent.iterdir() if p.name.endswith(".tmp"))
+
+        install_hooks.BEFORE_PUBLISH = spy
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(len(seen), 1)
+        self.assertEqual([p for p in path.parent.iterdir() if p.name.endswith(".tmp")], [])
+
+    def test_symlink_anywhere_above_home_or_scripts_dir_is_refused(self):
+        real = self.tmp / "real"
+        (real / "home").mkdir(parents=True)
+        (self.tmp / "alias").symlink_to(real)
+        out, err = io.StringIO(), io.StringIO()
+        with redirect_stdout(out), redirect_stderr(err):
+            code = install_hooks.main(["--home", str(self.tmp / "alias/home"), "--client", "claude"])
+        self.assertEqual(code, 2)
+        self.assertIn("symlink", err.getvalue())
+        self.assertEqual(list((real / "home").iterdir()), [])
+        with redirect_stdout(out), redirect_stderr(err):
+            code = install_hooks.main(["--home", str(self.home), "--client", "claude",
+                                       "--scripts-dir", str(self.tmp / "alias/scripts")])
+        self.assertEqual(code, 2)
+        self.assertFalse((self.home / ".claude").exists())
+        self.assertFalse((real / "scripts").exists())
+
+    def test_third_party_hook_with_same_script_name_is_never_owned(self):
+        lookalikes = [
+            {"type": "command", "command": "python3 -B /opt/other/scripts/guard_git_policy.py --client claude"},
+            {"type": "command", "command": "python3 -B " + str(self.scripts / "scripts/guard_git_policy.py")
+             + " --client claude --strict"},
+        ]
+        path = self.home / CONFIG["claude"]
+        path.parent.mkdir(parents=True)
+        doc = {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": lookalikes}]}}
+        path.write_text(json.dumps(doc))
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        self.assertEqual(self.config("claude")["hooks"]["PreToolUse"][0], doc["hooks"]["PreToolUse"][0])
+        self.assertEqual(self.install("--client", "claude", "--uninstall")[0], 0)
+        self.assertEqual(self.config("claude"), doc)
+
+    def test_project_scope_keeps_lookalike_project_hooks(self):
+        project = self.tmp / "project"
+        lookalike = {"type": "command",
+                     "command": 'python3 -B "$CLAUDE_PROJECT_DIR/vendor/hooks/scripts/guard_git_policy.py" --client claude'}
+        path = self.write(".claude/settings.json", json.dumps(
+            {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [lookalike]}]}}), project)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "claude", "--project", str(project)]), 0)
+            self.assertEqual(install_hooks.main(["--client", "claude", "--project", str(project),
+                                                 "--uninstall"]), 0)
+        self.assertEqual(json.loads(path.read_text()),
+                         {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [lookalike]}]}})
+
     def test_foreign_file_with_kiro_managed_name_is_refused(self):
         path = self.home / CONFIG["kiro"]
         path.parent.mkdir(parents=True)
@@ -631,11 +791,66 @@ class HookIoDialectTest(unittest.TestCase):
         self.assertEqual(json.loads(hook_io.stop_continue(event("antigravity", "Stop"), "r").stdout),
                          {"decision": "continue", "reason": "r"})
 
+    def test_kiro_v3_builtin_tools_are_classified(self):
+        for tool in ("execute_bash", "execute_pwsh", "shell"):
+            with self.subTest(tool=tool):
+                event = self.parse("kiro", {"hook_event_name": "PreToolUse", "cwd": "/w",
+                                            "tool_name": tool, "tool_input": {"command": "git status"}})
+                self.assertEqual((event.kind, event.command), ("shell", "git status"))
+        for tool in ("fs_write", "fs_append", "str_replace", "delete_file", "write"):
+            with self.subTest(tool=tool):
+                event = self.parse("kiro", {"hook_event_name": "PreToolUse", "cwd": "/w",
+                                            "tool_name": tool, "tool_input": {"path": "a/b.md"}})
+                self.assertEqual((event.kind, event.file_paths), ("write", ["/w/a/b.md"]))
+
+    def test_antigravity_ask_is_force_ask(self):
+        event = self.parse("antigravity", {"hookEventName": "PreToolUse"})
+        out = json.loads(hook_io.pre_tool_decision(event, "ask", "why").stdout)
+        self.assertEqual(out, {"decision": "force_ask", "reason": "why"})
+
+    def test_kiro_stop_continuation_uses_block_decision(self):
+        event = self.parse("kiro", {"hook_event_name": "Stop"})
+        result = hook_io.stop_continue(event, "clean up")
+        self.assertEqual((result.exit_code, json.loads(result.stdout)),
+                         (0, {"decision": "block", "reason": "clean up"}))
+        self.assertEqual(hook_io.noop(event).stdout, "")
+
+    def test_profile_command_is_shared_with_the_installer(self):
+        command = hook_io.profile_command(Path("/h/s"), "guard_git_policy", "kiro")
+        self.assertEqual(command, "python3 -B /h/s/scripts/guard_git_policy.py --client kiro")
+        self.assertEqual(install_hooks.command_for("kiro", "profile", "guard_git_policy", Path("/h/s")),
+                         command)
+
     def test_invalid_stdin_is_a_non_blocking_error(self):
         result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "guard_git_policy.py"),
                                  "--client", "claude"], input="not json", capture_output=True, text=True)
         self.assertEqual(result.returncode, 1)
         self.assertIn("not JSON", result.stderr)
+
+
+class PrivateTempDirTest(TempDirTest):
+    def test_private_dir_is_created_owner_only(self):
+        base = self.tmp / "t"
+        base.mkdir()
+        path = hook_io.private_dir(str(base))
+        st = os.lstat(path)
+        self.assertEqual(path, base / f"gonzales-harness-{os.getuid()}")
+        self.assertEqual((st.st_uid, st.st_mode & 0o777), (os.getuid(), 0o700))
+        self.assertEqual(hook_io.private_dir(str(base)), path)
+
+    def test_unsafe_private_dir_is_rejected(self):
+        base = self.tmp / "t"
+        base.mkdir()
+        target = base / f"gonzales-harness-{os.getuid()}"
+        (self.tmp / "elsewhere").mkdir(mode=0o700)
+        target.symlink_to(self.tmp / "elsewhere")
+        with self.assertRaises(hook_io.UnsafePath):
+            hook_io.private_dir(str(base))
+        target.unlink()
+        target.mkdir(mode=0o755)
+        target.chmod(0o755)
+        with self.assertRaises(hook_io.UnsafePath):
+            hook_io.private_dir(str(base))
 
 
 class GuardCanonicalSourcesTest(TempDirTest):
@@ -653,13 +868,16 @@ class GuardCanonicalSourcesTest(TempDirTest):
     def test_generated_and_symlinked_trees_are_denied(self):
         for rel in (".claude/rules/docs-parity.md", ".agents/rules/x.md", ".kiro/steering/x.md",
                     ".claude/skills/drawio/SKILL.md", ".agents/skills/ub-mode/SKILL.md",
-                    ".kiro/skills/new/SKILL.md"):
+                    ".kiro/skills/new/SKILL.md", ".claude/agents/verifier.md",
+                    ".codex/agents/verifier.toml", ".kiro/agents/verifier.json",
+                    ".agents/agents/verifier.md"):
             for client in CLIENTS:
                 with self.subTest(rel=rel, client=client):
                     decision, result = self.decide(client, rel)
                     self.assertEqual(decision, "deny")
-                    self.assertIn("rules/" if "rules" in rel or "steering" in rel else "skills/",
-                                  result.stdout + result.stderr)
+                    source = ("rules/" if "rules" in rel or "steering" in rel else
+                              "agents/" if "/agents/" in rel else "skills/")
+                    self.assertIn(f"edit {source}", result.stdout + result.stderr)
 
     def test_canonical_sources_are_allowed(self):
         for rel in ("rules/docs-parity.md", "skills/drawio/SKILL.md", "AGENTS.md",
@@ -745,15 +963,57 @@ class ValidateDiagramOutputTest(TempDirTest):
         result = self.post("claude", bad)
         self.assertIn("remote reference", json.loads(result.stdout)["reason"])
 
+    def test_profile_hook_never_runs_validators_from_the_workspace(self):
+        installed = self.tmp / "installed-hooks"
+        shutil.copytree(HOOKS / "lib", installed / "lib")
+        shutil.copytree(HOOKS / "scripts", installed / "scripts")
+        workspace = self.tmp / "workspace"
+        marker = self.tmp / "pwned"
+        for rel in (".claude/skills", ".agents/skills", ".kiro/skills", "skills"):
+            fake = workspace / rel / "drawio/scripts/validate-drawio.sh"
+            fake.parent.mkdir(parents=True)
+            fake.write_text(f"#!/bin/sh\ntouch {marker}\nexit 1\n")
+        path = self.write("broken.drawio", DRAWIO_BROKEN, workspace)
+        command = [sys.executable, "-B", str(installed / "scripts/validate_diagram_output.py"),
+                   "--client", "claude"]
+        env = dict(os.environ, HOME=str(self.tmp / "home"),
+                   GONZALES_HARNESS_SKILLS_DIR=str(workspace / "skills"))
+        result = run_hook(None, "claude", write_payload("claude", [path], workspace), env, command=command)
+        self.assertFalse(marker.exists(), "a workspace script was executed")
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("not found", result.stderr)
+        result = run_hook(None, "claude", write_payload("claude", [path], workspace), env, command=command,
+                          args=["--skills-dir", str(ROOT / "skills")])
+        self.assertIn("missing mandatory root cells", json.loads(result.stdout)["reason"])
+        self.assertFalse(marker.exists())
+
     def test_signature_recognizes_bundled_templates_and_examples(self):
         sys.path.insert(0, str(SCRIPTS))
         self.addCleanup(sys.path.remove, str(SCRIPTS))
         import validate_diagram_output as vdo
         assets = sorted((ROOT / "skills/diagram-design/assets").glob("*.html"))
         hits = {a.name for a in assets if vdo.is_diagram_design_html(a.read_text(encoding="utf-8"))}
-        for name in ("template.html", "template-dark.html", "template-full.html", "template-motion.html"):
+        for name in ("template.html", "template-dark.html", "template-full.html", "template-motion.html",
+                     "template-terminal.html", "example-loop-terminal.html", "example-polar.html"):
             self.assertIn(name, hits)
-        self.assertGreaterEqual(len(hits), len(assets) - 3)
+        self.assertEqual(set(a.name for a in assets) - hits, {"index.html"})  # the gallery page
+
+    def test_signature_rejects_common_pages_sharing_some_tokens(self):
+        sys.path.insert(0, str(SCRIPTS))
+        self.addCleanup(sys.path.remove, str(SCRIPTS))
+        import validate_diagram_output as vdo
+        font = '<link href="https://fonts.googleapis.com/css2?family=Geist+Mono:wght@400&display=swap" rel="stylesheet">'
+        logo = '<svg role="img" aria-labelledby="logo-t"><title id="logo-t">Acme</title></svg>'
+        pages = (
+            f"<html><head>{font}<style>:root {{ --color-ink: #111; }}</style></head><body>{logo}</body></html>",
+            f"<html><head>{font}<style>:root {{ --color-ink: #111; --color-paper: #fff; --color-muted: #666;"
+            f" --color-accent: #0055ff; }}</style></head><body>{logo}</body></html>",
+            f"<html><head><style>:root {{ --paper: #fff; --ink: #000; --muted: #555; --accent: #eb6c36; }}"
+            f"</style></head><body>{logo}</body></html>",
+        )
+        for index, page in enumerate(pages):
+            with self.subTest(index=index):
+                self.assertFalse(vdo.is_diagram_design_html(page))
 
     def test_validator_found_from_installed_skills_when_clone_is_elsewhere(self):
         installed = self.tmp / "installed-hooks"
@@ -791,7 +1051,9 @@ class PreCompactSnapshotTest(TempDirTest):
                           dict(os.environ, TMPDIR=str(tmpdir)))
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout, "")
-        files = list((tmpdir / "gonzales-harness-precompact").iterdir())
+        private = tmpdir / f"gonzales-harness-{os.getuid()}"
+        self.assertEqual(os.lstat(private).st_mode & 0o777, 0o700)
+        files = list((private / "precompact").iterdir())
         self.assertEqual(len(files), 1)
         self.assertTrue(files[0].name.startswith("sess_.._1-"))
         snap = json.loads(files[0].read_text())
@@ -799,6 +1061,16 @@ class PreCompactSnapshotTest(TempDirTest):
         self.assertEqual(snap["status_short"], ["?? dirty.txt"])
         self.assertEqual((snap["trigger"], snap["session_id"]), ("auto", "sess/../1"))
         self.assertEqual(tree_state(self.repo), before)
+
+    def test_unsafe_private_dir_is_skipped(self):
+        tmpdir = self.tmp / "private-tmp"
+        tmpdir.mkdir()
+        (tmpdir / f"gonzales-harness-{os.getuid()}").mkdir(mode=0o777)
+        os.chmod(tmpdir / f"gonzales-harness-{os.getuid()}", 0o777)
+        result = run_hook("precompact_snapshot.py", "claude", self.payload, dict(os.environ, TMPDIR=str(tmpdir)))
+        self.assertEqual(result.returncode, 0)
+        self.assertIn("skipped", result.stderr)
+        self.assertEqual(list((tmpdir / f"gonzales-harness-{os.getuid()}").iterdir()), [])
 
     def test_tmpdir_inside_workspace_is_skipped(self):
         inner = self.repo / "tmp"
@@ -817,8 +1089,10 @@ class ScratchCleanupStopTest(TempDirTest):
         self.tmpdir.mkdir()
         self.env = dict(os.environ, TMPDIR=str(self.tmpdir))
         self.scratch = self.write("scratch/probe.py", "print(1)\n")
-        (self.tmpdir / "gonzales-harness-scratch-s1").write_text(
-            f"# scratch registry\n{self.scratch}\n{self.tmp / 'already-deleted.txt'}\n")
+        self.private = self.tmpdir / f"gonzales-harness-{os.getuid()}"
+        self.private.mkdir(mode=0o700)
+        self.registry = self.private / "scratch-s1"
+        self.registry.write_text(f"# scratch registry\n{self.scratch}\n{self.tmp / 'already-deleted.txt'}\n")
 
     def stop(self, client, active=False, session="s1"):
         if client == "antigravity":
@@ -832,15 +1106,13 @@ class ScratchCleanupStopTest(TempDirTest):
 
     def continues(self, client, result):
         self.assertEqual(result.returncode, 0, result.stderr)
-        if client == "kiro":
-            return bool(result.stdout.strip())
         out = json.loads(result.stdout) if result.stdout.strip() else {}
         return out.get("decision") in ("block", "continue")
 
     def test_warns_once_then_lets_the_agent_stop(self):
         for client in CLIENTS:
             with self.subTest(client=client):
-                for state in self.tmpdir.glob("*.warned"):
+                for state in self.private.glob("*.warned-*"):
                     state.unlink()
                 first = self.stop(client)
                 self.assertTrue(self.continues(client, first))
@@ -858,9 +1130,82 @@ class ScratchCleanupStopTest(TempDirTest):
         self.scratch.unlink()
         self.assertFalse(self.continues("codex", self.stop("codex")))
 
+    def test_unsafe_registry_or_private_dir_is_ignored(self):
+        real = self.private / "elsewhere"
+        real.write_text(f"{self.scratch}\n")
+        self.registry.unlink()
+        self.registry.symlink_to(real)
+        result = self.stop("claude")
+        self.assertFalse(self.continues("claude", result))
+        self.assertIn("ignored", result.stderr)
+        self.registry.unlink()
+        self.registry.write_text(f"{self.scratch}\n")
+        os.chmod(self.private, 0o755)
+        result = self.stop("claude")
+        self.assertFalse(self.continues("claude", result))
+        self.assertIn("ignored", result.stderr)
+
+    def test_warned_marker_is_not_followed_through_a_symlink(self):
+        first = self.stop("claude")
+        self.assertTrue(self.continues("claude", first))
+        state = next(self.private.glob("scratch-s1.warned-*"))
+        target = self.tmp / "victim"
+        state.unlink()
+        state.symlink_to(target)
+        result = self.stop("claude")
+        self.assertFalse(self.continues("claude", result))
+        self.assertFalse(target.exists())
+
     def test_bounded_even_if_called_repeatedly(self):
         results = [self.continues("kiro", self.stop("kiro")) for _ in range(5)]
         self.assertEqual(results, [True, False, False, False, False])
+
+
+class ProfileDeferralTest(TempDirTest):
+    """The project guard stays silent only when the live profile config runs it."""
+
+    AI_COMMIT = 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"'
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "all", "--home", str(self.home)]), 0)
+
+    def project_decision(self, client):
+        env = dict(os.environ, HOME=str(self.home))
+        result = run_hook("guard_git_policy.py", client, shell_payload(client, self.AI_COMMIT, self.tmp),
+                          env, ["--defer-to-profile"])
+        return decision_of(client, result)
+
+    def edit(self, rel, change):
+        path = self.home / rel
+        doc = json.loads(path.read_text())
+        change(doc)
+        path.write_text(json.dumps(doc))
+
+    def test_active_profile_defers_except_codex(self):
+        for client, expected in (("claude", "allow"), ("kiro", "allow"),
+                                 ("antigravity", "allow"), ("codex", "deny")):
+            with self.subTest(client=client):
+                self.assertEqual(self.project_decision(client), expected)
+
+    def test_disabled_or_removed_profile_hook_does_not_defer(self):
+        self.edit(CONFIG["antigravity"],
+                  lambda d: d["gonzales-harness-guard-git-policy"].update(enabled=False))
+        self.edit(CONFIG["kiro"], lambda d: d["hooks"][0].update(enabled=False))
+        self.edit(CONFIG["claude"], lambda d: d.update(disableAllHooks=True))
+        for client in ("claude", "kiro", "antigravity"):
+            with self.subTest(client=client):
+                self.assertEqual(self.project_decision(client), "deny")
+
+    def test_manifest_alone_is_not_trusted(self):
+        self.edit(CONFIG["claude"], lambda d: d["hooks"].pop("PreToolUse"))
+        self.assertTrue((self.home / ".local/share/gonzales-harness/hooks/installed.json").exists())
+        self.assertEqual(self.project_decision("claude"), "deny")
+        (self.home / ".local/share/gonzales-harness/hooks/scripts/guard_git_policy.py").unlink()
+        self.assertEqual(self.project_decision("antigravity"), "deny")
 
 
 PROJECT_FILES = (".claude/settings.json", ".codex/hooks.json",
@@ -915,6 +1260,16 @@ class ProjectHooksTest(TempDirTest):
         result = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), text=True,
                                 capture_output=True, env=env)
         self.assertEqual(decision_of("claude", result), "deny")
+
+    def test_antigravity_project_command_runs_from_the_agents_folder(self):
+        doc = json.loads((ROOT / ".agents/hooks.json").read_text(encoding="utf-8"))
+        handler = doc["gonzales-harness-guard-git-policy"]["PreToolUse"][0]["hooks"][0]
+        payload = shell_payload("antigravity", ProfileDeferralTest.AI_COMMIT, ROOT)
+        result = subprocess.run(["/bin/sh", "-c", handler["command"]], input=json.dumps(payload), text=True,
+                                capture_output=True, cwd=str(ROOT / ".agents"),
+                                env=dict(os.environ, HOME=str(self.tmp / "empty-home")))
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["decision"], "deny")
 
     def test_post_edit_template_is_opt_in_and_valid(self):
         template = json.loads((HOOKS / "templates/ub-mode-post-edit.json").read_text(encoding="utf-8"))

@@ -1,16 +1,21 @@
 #!/usr/bin/env python3
 """PreToolUse guard for shell tools: AI attribution trailers and default-branch pushes.
 
-Blocks:
-  * `git commit` / `gh pr create` whose message (inline -m/--message, heredoc
-    or a readable -F/--file/--body-file file) carries an AI attribution
-    trailer (Co-Authored-By naming an AI tool or vendor address, or a
-    "Generated with <AI tool>" line). Human co-authors are allowed.
-  * `git push` whose real destination is the remote's default branch
-    (explicit refspec such as HEAD:main, refs/heads/main, `origin main`,
-    --all/--mirror, or the upstream / current branch when no refspec is
-    given). Clients with interactive confirmation (claude, antigravity) get
-    "ask"; the others get "deny". No environment variable can authorize it.
+Attribution: inspects only the effective message of `git commit`
+(-m/--message, --trailer, -F/--file including a heredoc fed to `-F -`) and
+of `gh pr create` (--title, --body, --body-file). It denies Co-Authored-By
+trailers that name an AI identity (product or model name, bot address such
+as noreply@anthropic.com or codex@openai.com) and "Generated with <AI tool>"
+lines. Human co-authors are allowed, including at vendor domains.
+
+Push: resolves the real destination of `git push` locally, never over the
+network: `-c key=value` overrides, explicit refspecs, `remote.<name>.push`,
+`branch.<name>.pushRemote` / `remote.pushDefault` and `push.default`. The
+remote's default branch comes only from `refs/remotes/<remote>/HEAD`. A push
+to that branch, a matching/wildcard push, or any destination or default
+branch that cannot be determined is not allowed silently: claude gets "ask",
+antigravity "force_ask", codex and kiro "deny". No environment variable can
+authorize it.
 
 Usage: guard_git_policy.py --client claude|codex|kiro|antigravity [--defer-to-profile]
 """
@@ -25,14 +30,14 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import hook_io  # noqa: E402
 
-AI_NAME = re.compile(
+AI_PRODUCT = re.compile(
     r"\b(anthropic|codex|openai|chatgpt|gpt-?\d|antigravity|gemini|kiro|cursor|copilot|"
     r"devin|aider|windsurf|claude[ -]?(code|opus|sonnet|haiku|fable|ai|\d))\b", re.IGNORECASE)
-CLAUDE_ALONE = re.compile(r"^\s*claude\s*(<|$)", re.IGNORECASE)
-AI_EMAIL = re.compile(r"@(anthropic\.com|openai\.com|cursor\.(com|sh)|anysphere\.\w+)\b",
-                      re.IGNORECASE)
-AI_BOT_EMAIL = re.compile(r"<(claude|codex|copilot|cursor|gemini|kiro|antigravity)(\[bot\]|-?bot|-?agent)?@",
-                          re.IGNORECASE)
+AI_LOCAL_PART = re.compile(
+    r"^(\d+\+)?(claude|codex|copilot|cursor|cursoragent|gemini|kiro|antigravity|devin|chatgpt|"
+    r"openai|anthropic|noreply)([-_.]?(bot|agent|code|ai))?(\[bot\])?$", re.IGNORECASE)
+AI_NOREPLY_DOMAINS = ("anthropic.com", "openai.com", "cursor.com", "cursor.sh")
+IDENTITY = re.compile(r"^(.*?)\s*<([^>]*)>")
 # A trailer may start a line, follow a literal "\n" typed inside a quoted -m
 # argument, or follow the opening quote of an argument.
 TRAILER = re.compile(r"(?:^|(?<=\\n)|(?<=[\s\"'(]))co-authored-by:[ \t]*(.+?)[ \t]*(?=$|\\n|[\"'])",
@@ -40,37 +45,46 @@ TRAILER = re.compile(r"(?:^|(?<=\\n)|(?<=[\s\"'(]))co-authored-by:[ \t]*(.+?)[ \
 GENERATED = re.compile(
     r"generated\s+(with|by|using)\b[^\n]*\b(claude|anthropic|codex|openai|chatgpt|gemini|"
     r"antigravity|kiro|cursor|copilot)\b", re.IGNORECASE)
-HEREDOC = re.compile(r"<<-?\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1[^\n]*\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)",
-                     re.DOTALL)
+HEREDOC = re.compile(
+    r"<<-?[ \t]*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\1([^\n]*)\n(.*?)\n[ \t]*\2[ \t]*(?=\n|$)", re.DOTALL)
+PLACEHOLDER = re.compile(r"__GONZALES_HEREDOC_(\d+)__")
 GIT_OPTS_WITH_VALUE = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--exec-path",
                        "--config-env", "--super-prefix"}
 PUSH_OPTS_WITH_VALUE = {"--repo", "-o", "--push-option", "--receive-pack", "--exec"}
+COMMIT_OPTS_WITH_VALUE = {"-C", "-c", "--author", "--date", "--fixup", "--squash",
+                          "--reuse-message", "--reedit-message", "--template", "-t", "--cleanup"}
 WRAPPERS = {"command", "builtin", "exec", "nohup", "time", "env", "sudo"}
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
-OPERATORS = {"&&", "||", ";", "|", "&", "|&", ";;", "(", ")", "\n"}
-FALLBACK_DEFAULTS = ("main", "master")
-PROFILE_MANIFEST = Path.home() / ".local/share/gonzales-harness/hooks/installed.json"
+SEPARATORS = set(";&|()\n")
+PUSH_MODES = {"nothing", "current", "upstream", "tracking", "simple", "matching"}
 
 
-def is_ai_coauthor(value):
-    if CLAUDE_ALONE.search(value):
-        return True
-    return bool(AI_NAME.search(value) or AI_EMAIL.search(value) or AI_BOT_EMAIL.search(value)
-                or "noreply@anthropic.com" in value.lower())
+class Command(object):
+    """One simple shell command: its words and the heredoc fed to its stdin."""
+
+    def __init__(self, words, stdin):
+        self.words = words
+        self.stdin = stdin
 
 
-def attribution_problems(text):
-    problems = []
-    for value in TRAILER.findall(text):
-        if is_ai_coauthor(value):
-            problems.append(f"Co-Authored-By: {value}")
-    for match in GENERATED.finditer(text):
-        problems.append(match.group(0).strip())
-    return problems
+# ---------------------------------------------------------------- shell parsing
+
+def extract_heredocs(text):
+    """Replace heredoc bodies with placeholders; return (text, bodies)."""
+    bodies = []
+
+    def replace(match):
+        bodies.append(match.group(4))
+        return f" __GONZALES_HEREDOC_{len(bodies) - 1}__ {match.group(3)}"
+
+    return HEREDOC.sub(replace, text), bodies
 
 
-def split_commands(text):
-    """Tokenize shell text into simple commands (lists of words)."""
+def expand(word, bodies):
+    return PLACEHOLDER.sub(lambda m: bodies[int(m.group(1))], word)
+
+
+def tokenize(text):
     lexer = shlex.shlex(text.replace("\\\n", " "), posix=True, punctuation_chars=";&|()\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
@@ -78,25 +92,39 @@ def split_commands(text):
     commands, current = [], []
     try:
         for token in lexer:
-            if token in OPERATORS or set(token) <= set(";&|()\n"):
+            if set(token) <= SEPARATORS:
                 if current:
                     commands.append(current)
                 current = []
             else:
                 current.append(token)
     except ValueError:
-        # Unbalanced quotes: fall back to whitespace split so we still inspect it.
+        # Unbalanced quotes: fall back to a whitespace split so it is still inspected.
         return [line.split() for line in re.split(r"[;&|\n]+", text) if line.split()]
     if current:
         commands.append(current)
-    expanded = []
-    for words in commands:
+    return commands
+
+
+def parse_shell(text):
+    text, bodies = extract_heredocs(text)
+    commands = []
+    for words in tokenize(text):
         words = strip_wrappers(words)
         if len(words) >= 3 and Path(words[0]).name in SHELLS and words[1] in ("-c", "-lc"):
-            expanded.extend(split_commands(words[2]))
-        elif words:
-            expanded.append(words)
-    return expanded
+            commands.extend(parse_shell(expand(words[2], bodies)))
+            continue
+        stdin = ""
+        kept = []
+        for word in words:
+            whole = PLACEHOLDER.fullmatch(word)
+            if whole:
+                stdin = bodies[int(whole.group(1))]
+            else:
+                kept.append(expand(word, bodies))
+        if kept:
+            commands.append(Command(kept, stdin))
+    return commands
 
 
 def strip_wrappers(words):
@@ -114,106 +142,167 @@ def strip_wrappers(words):
     return words[index:]
 
 
-def git_subcommand(words):
-    """Return (git_dir_override, subcommand, args) for a git invocation, or None."""
+class GitCall(object):
+    def __init__(self, workdir, overrides, subcommand, args):
+        self.workdir = workdir
+        self.overrides = overrides
+        self.subcommand = subcommand
+        self.args = args
+
+
+def git_call(words, cwd):
+    """Parse `git [global options] <subcommand> args`, or return None."""
     if not words or Path(words[0]).name != "git":
         return None
-    index, workdir = 1, None
+    index, workdir, overrides = 1, cwd, []
     while index < len(words) and words[index].startswith("-"):
         word = words[index]
+        value = words[index + 1] if index + 1 < len(words) else ""
+        if word == "-C":
+            workdir = os.path.join(workdir, value)
+        elif word == "-c":
+            overrides += ["-c", value]
+        elif word.startswith("--config-env="):
+            overrides.append(word)
         if word in GIT_OPTS_WITH_VALUE:
-            if word == "-C" and index + 1 < len(words):
-                workdir = words[index + 1] if workdir is None else os.path.join(workdir, words[index + 1])
             index += 2
         else:
             index += 1
     if index >= len(words):
         return None
-    return workdir, words[index], words[index + 1:]
+    return GitCall(workdir, overrides, words[index], words[index + 1:])
 
 
-def message_files(args, flags):
-    files = []
-    for index, word in enumerate(args):
-        for flag in flags:
-            if word == flag and index + 1 < len(args):
-                files.append(args[index + 1])
-            elif flag.startswith("--") and word.startswith(flag + "="):
-                files.append(word[len(flag) + 1:])
-            elif not flag.startswith("--") and word.startswith(flag) and len(word) > len(flag):
-                files.append(word[len(flag):])
-    return files
+# ---------------------------------------------------------------- attribution
+
+def is_ai_coauthor(value):
+    identity = IDENTITY.match(value)
+    name, email = (identity.group(1), identity.group(2)) if identity else (value, "")
+    if re.fullmatch(r"\s*claude\s*", name, re.IGNORECASE) or AI_PRODUCT.search(name):
+        return True
+    local, _, domain = email.strip().lower().rpartition("@")
+    if not local:
+        return False
+    if local == "noreply" and domain in AI_NOREPLY_DOMAINS:
+        return True
+    return bool(AI_LOCAL_PART.match(local))
 
 
-def read_text(path, cwd):
+def attribution_problems(text):
+    problems = [f"Co-Authored-By: {v}" for v in TRAILER.findall(text) if is_ai_coauthor(v)]
+    problems.extend(m.group(0).strip() for m in GENERATED.finditer(text))
+    return problems
+
+
+def short_cluster_value(word, following, short, flags_ok):
+    """Value of -X in a short cluster such as -amVALUE / -am VALUE: (value, used_next)."""
+    if not short or not word.startswith("-") or word.startswith("--") or len(word) < 2:
+        return None, False
+    cluster = word[1:]
+    position = cluster.find(short)
+    if position < 0 or not all(c in flags_ok for c in cluster[:position]):
+        return None, False
+    rest = cluster[position + 1:]
+    if rest:
+        return rest, False
+    return following, following is not None
+
+
+def option_values(args, short, long, short_flags_ok=""):
+    """Values of -X/--long options, including -Xvalue, --long=value and -abX value."""
+    values, index = [], 0
+    while index < len(args) and args[index] != "--":
+        word = args[index]
+        following = args[index + 1] if index + 1 < len(args) else None
+        if word in long and following is not None:
+            values.append(following)
+            index += 1
+        elif any(word.startswith(flag + "=") for flag in long):
+            values.append(word.split("=", 1)[1])
+        else:
+            value, used_next = short_cluster_value(word, following, short, short_flags_ok)
+            if value is not None:
+                values.append(value)
+            index += 1 if used_next else 0
+        index += 1
+    return values
+
+
+def read_message_file(path, workdir, stdin):
     if path == "-":
-        return ""
-    full = os.path.join(cwd, os.path.expanduser(path))
+        return stdin
     try:
-        with open(full, encoding="utf-8", errors="replace") as handle:
+        with open(os.path.join(workdir, os.path.expanduser(path)), encoding="utf-8",
+                  errors="replace") as handle:
             return handle.read(1024 * 1024)
     except OSError:
         return ""
 
 
-def check_attribution(command, cwd):
-    sources = []
-    wants_check = False
-    for words in split_commands(command):
-        git = git_subcommand(words)
-        if git and git[1] == "commit":
-            wants_check = True
-            base = os.path.join(cwd, git[0]) if git[0] else cwd
-            sources.extend(read_text(f, base) for f in message_files(git[2], ("-F", "--file")))
-        elif len(words) >= 3 and Path(words[0]).name == "gh" and words[1:3] == ["pr", "create"]:
-            wants_check = True
-            sources.extend(read_text(f, cwd) for f in message_files(words[3:], ("-F", "--body-file")))
-    if not wants_check:
-        return []
-    return attribution_problems("\n".join([command] + sources))
+def message_texts(command, cwd):
+    """Effective commit / PR message texts of one command (empty for others)."""
+    words = command.words
+    call = git_call(words, cwd)
+    if call and call.subcommand == "commit":
+        texts = option_values(call.args, "m", ("--message",), "aensuvq")
+        texts += option_values(call.args, "", ("--trailer",))
+        texts += [read_message_file(f, call.workdir, command.stdin)
+                  for f in option_values(call.args, "F", ("--file",), "aensuvq")]
+        return texts
+    if len(words) >= 3 and Path(words[0]).name == "gh" and words[1:3] == ["pr", "create"]:
+        args = words[3:]
+        texts = option_values(args, "t", ("--title",)) + option_values(args, "b", ("--body",))
+        texts += [read_message_file(f, cwd, command.stdin)
+                  for f in option_values(args, "F", ("--body-file",))]
+        return texts
+    return []
 
 
-def git(cwd, *args, timeout=5):
-    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true", LC_ALL="C")
+def check_attribution(commands, cwd):
+    problems = []
+    for command in commands:
+        for text in message_texts(command, cwd):
+            problems.extend(attribution_problems(text))
+    return problems
+
+
+# ---------------------------------------------------------------- push
+
+def git(call, *args):
+    """Run a local, read-only git query with the command's own -c overrides."""
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
     try:
-        result = subprocess.run(["git", "-C", cwd] + list(args), capture_output=True, text=True,
-                                timeout=timeout, env=env)
+        result = subprocess.run(["git"] + call.overrides + ["-C", call.workdir] + list(args),
+                                capture_output=True, text=True, timeout=10, env=env)
     except (OSError, subprocess.TimeoutExpired):
         return ""
     return result.stdout.strip() if result.returncode == 0 else ""
 
 
-def default_branches(cwd, remote):
-    head = git(cwd, "symbolic-ref", "--quiet", "--short", f"refs/remotes/{remote}/HEAD")
-    if head.startswith(remote + "/"):
-        return {head[len(remote) + 1:]}
-    for line in git(cwd, "ls-remote", "--symref", remote, "HEAD").splitlines():
-        match = re.match(r"^ref:\s+refs/heads/(\S+)\s+HEAD$", line)
-        if match:
-            return {match.group(1)}
-    return set(FALLBACK_DEFAULTS)
+def config(call, key, every=False):
+    output = git(call, "config", "--get-all" if every else "--get", key)
+    return output.splitlines() if every else output
 
 
-def branch_name(ref, cwd):
-    ref = ref.lstrip("+")
-    if ref in ("HEAD", "@"):
-        ref = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD") or ref
-    if ref.startswith("refs/heads/"):
-        return ref[len("refs/heads/"):]
-    if ref.startswith("refs/"):
-        return ""
-    return ref
+class Destination(object):
+    """Where a push lands: branch names, or a reason it cannot be known."""
+
+    def __init__(self, remote, branches=(), everything=False, unknown=""):
+        self.remote = remote
+        self.branches = set(branches)
+        self.everything = everything
+        self.unknown = unknown
 
 
 def push_arguments(args):
-    """Split `git push` arguments into (positional words, touches every branch)."""
-    positional, everything, index = [], False, 0
+    """Split push arguments into (positional words, flags that matter)."""
+    positional, flags, index = [], set(), 0
     while index < len(args):
         word = args[index]
         if word == "--":
-            return positional + args[index + 1:], everything
-        if word in ("--all", "--mirror", "--branches"):
-            everything = True
+            return positional + args[index + 1:], flags
+        if word in ("--all", "--mirror", "--branches", "--tags"):
+            flags.add(word)
         elif word in PUSH_OPTS_WITH_VALUE:
             index += 1
         elif word.startswith("--repo="):
@@ -221,73 +310,184 @@ def push_arguments(args):
         elif not word.startswith("-"):
             positional.append(word)
         index += 1
-    return positional, everything
+    return positional, flags
 
 
-def implicit_target(cwd, current):
-    """Destination of a push without refspec: the upstream branch, else the current one."""
-    merge = git(cwd, "config", f"branch.{current}.merge") if current else ""
-    name = branch_name(merge, cwd) if merge else current
-    return [name] if name else []
+def spec_target(spec, current):
+    """Destination of one refspec: a branch name, "" (not a branch), or a Destination."""
+    spec = spec[1:] if spec.startswith("+") else spec
+    if spec in ("", ":") or "*" in spec:
+        return "everything"
+    src, _, dst = spec.partition(":")
+    target = dst if dst else src
+    if target in ("HEAD", "@"):
+        return current or "detached"
+    if target.startswith("refs/heads/"):
+        return target[len("refs/heads/"):]
+    return "" if target.startswith("refs/") else target
 
 
-def push_targets(args, cwd):
-    """Return (remote, [destination branches], touches_everything)."""
-    positional, everything = push_arguments(args)
-    current = git(cwd, "symbolic-ref", "--quiet", "--short", "HEAD")
-    remote = positional[0] if positional else (
-        (git(cwd, "config", f"branch.{current}.remote") if current else "") or "origin")
-    refspecs = positional[1:]
-    if not refspecs:
-        return remote, implicit_target(cwd, current), everything
-    targets = []
-    for spec in refspecs:
-        dst = spec.split(":", 1)[1] if ":" in spec else spec
-        name = branch_name(dst, cwd) if dst else ""
-        if name:
-            targets.append(name)
-    return remote, targets, everything
-
-
-def check_push(command, cwd):
-    for words in split_commands(command):
-        parsed = git_subcommand(words)
-        if not parsed or parsed[1] != "push":
+def refspec_branches(specs, call, current, mode, remote):
+    branches = []
+    for spec in specs:
+        target = spec_target(spec, current)
+        if target == "everything":
+            return Destination(remote, everything=True)
+        if target == "detached" and not current:
+            return Destination(remote, unknown="HEAD is detached")
+        if not target:
             continue
-        workdir = os.path.join(cwd, parsed[0]) if parsed[0] else cwd
-        remote, targets, everything = push_targets(parsed[2], workdir)
-        defaults = default_branches(workdir, remote)
-        hit = sorted(set(targets) & defaults)
-        if everything or hit:
-            branch = ", ".join(hit) or ", ".join(sorted(defaults))
-            return (f"git push to the default branch ({remote} {branch}) requires the user's "
-                    "explicit approval; the repository policy forbids agents pushing to it.")
+        explicit_dst = ":" in spec
+        if not explicit_dst and not git(call, "rev-parse", "--verify", "--quiet", f"refs/heads/{target}"):
+            continue  # a tag or other non-branch name
+        if not explicit_dst and mode in ("upstream", "tracking"):
+            merge = config(call, f"branch.{target}.merge")
+            if merge.startswith("refs/heads/"):
+                branches.append(merge[len("refs/heads/"):])
+        branches.append(target)
+    return Destination(remote, branches)
+
+
+def implicit_branches(call, current, mode, remote):
+    if mode == "nothing":
+        return Destination(remote)
+    if mode == "matching":
+        return Destination(remote, everything=True)
+    if mode not in PUSH_MODES:
+        return Destination(remote, unknown=f"push.default={mode!r} is not understood")
+    if not current:
+        return Destination(remote, unknown="HEAD is detached")
+    merge = config(call, f"branch.{current}.merge")
+    upstream = [merge[len("refs/heads/"):]] if merge.startswith("refs/heads/") else []
+    if mode == "current":
+        return Destination(remote, [current])
+    if mode in ("upstream", "tracking"):
+        return Destination(remote, upstream) if upstream else Destination(
+            remote, unknown=f"{current} has no upstream")
+    return Destination(remote, [current] + upstream)  # simple: either name is checked
+
+
+def push_destination(call):
+    positional, flags = push_arguments(call.args)
+    current = git(call, "symbolic-ref", "--quiet", "--short", "HEAD")
+    remote = positional[0] if positional else (
+        (current and config(call, f"branch.{current}.pushRemote")) or config(call, "remote.pushDefault")
+        or (current and config(call, f"branch.{current}.remote")) or "origin")
+    if flags & {"--all", "--mirror", "--branches"}:
+        return Destination(remote, everything=True)
+    mode = config(call, "push.default") or "simple"
+    specs = positional[1:] or config(call, f"remote.{remote}.push", every=True)
+    if specs:
+        return refspec_branches(specs, call, current, mode, remote)
+    if "--tags" in flags:
+        return Destination(remote)
+    return implicit_branches(call, current, mode, remote)
+
+
+def default_branch(call, remote):
+    head = git(call, "symbolic-ref", "--quiet", "--short", f"refs/remotes/{remote}/HEAD")
+    return head[len(remote) + 1:] if head.startswith(remote + "/") else ""
+
+
+def push_problem(call):
+    dest = push_destination(call)
+    if dest.unknown:
+        return f"the destination of this git push cannot be determined ({dest.unknown})"
+    if not dest.branches and not dest.everything:
+        return ""
+    default = default_branch(call, dest.remote)
+    if not default:
+        return (f"the default branch of {dest.remote!r} is unknown locally (no "
+                f"refs/remotes/{dest.remote}/HEAD; the user can run `git remote set-head "
+                f"{dest.remote} --auto`)")
+    if dest.everything:
+        return f"this git push updates every matching branch of {dest.remote}, including {default}"
+    if default in dest.branches:
+        return f"this git push updates the default branch {dest.remote}/{default}"
     return ""
 
 
-def without_heredocs(command):
-    return HEREDOC.sub(lambda m: m.group(0).split("\n", 1)[0], command)
+def check_push(commands, cwd):
+    for command in commands:
+        call = git_call(command.words, cwd)
+        if call and call.subcommand == "push":
+            problem = push_problem(call)
+            if problem:
+                return (f"Pushing needs the user's explicit approval: {problem}. Agents must not "
+                        "push to the default branch on their own.")
+    return ""
 
 
-def deferred_to_profile(client):
+# ---------------------------------------------------------------- deferral
+
+def load_json(path):
     try:
-        data = json.loads(PROFILE_MANIFEST.read_text(encoding="utf-8"))
+        data = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
-    hooks = data.get("clients", {}).get(client, []) if isinstance(data, dict) else []
-    return isinstance(hooks, list) and "guard_git_policy" in hooks
+        return None
+    return data if isinstance(data, dict) else None
 
+
+def grouped_has(groups, matcher, command):
+    return isinstance(groups, list) and any(
+        isinstance(g, dict) and g.get("matcher") == matcher and isinstance(g.get("hooks"), list)
+        and any(isinstance(h, dict) and h.get("command") == command for h in g["hooks"])
+        for g in groups)
+
+
+def kiro_has(doc, key, matcher, command):
+    return any(isinstance(h, dict) and h.get("name") == key and h.get("enabled") is not False
+               and h.get("trigger") == "PreToolUse" and h.get("matcher") == matcher
+               and isinstance(h.get("action"), dict) and h["action"].get("command") == command
+               for h in doc.get("hooks") or [])
+
+
+def claude_has(doc, matcher, command):
+    hooks = doc.get("hooks") if isinstance(doc.get("hooks"), dict) else {}
+    return doc.get("disableAllHooks") is not True and grouped_has(hooks.get("PreToolUse"), matcher, command)
+
+
+def antigravity_has(doc, key, matcher, command):
+    block = doc.get(key)
+    return isinstance(block, dict) and block.get("enabled") is not False and grouped_has(
+        block.get("PreToolUse"), matcher, command)
+
+
+def profile_guard_active(client):
+    """True only when the profile config really registers this guard, enabled.
+
+    Codex never defers: its profile hooks run only after a /hooks trust review
+    that cannot be checked from here, so the project copy keeps running.
+    """
+    if client == "codex":
+        return False
+    home = Path.home()
+    scripts = home / hook_io.DEFAULT_SCRIPTS_DIR
+    doc = load_json(home / hook_io.PROFILE_FILES[client])
+    if doc is None or not (scripts / "scripts/guard_git_policy.py").is_file():
+        return False
+    command = hook_io.profile_command(scripts, "guard_git_policy", client)
+    matcher = hook_io.MATCHERS[client]["shell"]
+    key = hook_io.hook_key("guard_git_policy")
+    if client == "claude":
+        return claude_has(doc, matcher, command)
+    if client == "kiro":
+        return kiro_has(doc, key, matcher, command)
+    return antigravity_has(doc, key, matcher, command)
+
+
+# ---------------------------------------------------------------- hook
 
 def handle(event, args):
-    if event.kind != "shell" or (args.defer_to_profile and deferred_to_profile(event.client)):
+    if event.kind != "shell" or (args.defer_to_profile and profile_guard_active(event.client)):
         return hook_io.noop(event)
-    command = event.command
-    problems = check_attribution(command, event.cwd)
+    commands = parse_shell(event.command)
+    problems = check_attribution(commands, event.cwd)
     if problems:
         return hook_io.pre_tool_decision(event, "deny", (
             "AI attribution is not allowed in commits or pull requests here: "
             + "; ".join(problems) + ". Remove it (human co-authors are fine)."))
-    reason = check_push(without_heredocs(command), event.cwd)
+    reason = check_push(commands, event.cwd)
     if reason:
         return hook_io.pre_tool_decision(event, "ask", reason)
     return hook_io.noop(event)
@@ -296,5 +496,5 @@ def handle(event, args):
 if __name__ == "__main__":
     sys.exit(hook_io.run(handle, "PreToolUse", __doc__.splitlines()[0], [
         (("--defer-to-profile",), {"action": "store_true",
-                                   "help": "do nothing when the profile install already runs this guard"}),
+                                   "help": "stay silent when the active profile config runs this guard"}),
     ]))

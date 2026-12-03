@@ -1,11 +1,12 @@
 #!/usr/bin/env python3
 """PreCompact hook (Claude Code): save a light snapshot outside the workspace.
 
-Writes $TMPDIR/gonzales-harness-precompact/<session>-<UTC time>.json with
+Writes $TMPDIR/gonzales-harness-<uid>/precompact/<session>-<UTC time>.json with
 the branch, `git status --short`, the working directory, the compaction
 trigger and the session metadata. Never writes inside the workspace: if the
 snapshot folder would fall inside the git work tree (or the working
-directory), or is a symlink, the hook skips with a note. It never blocks the
+directory), or is not private to the user (symlink, other owner, group or
+other permission bits), the hook skips with a note. It never blocks the
 compaction.
 
 Usage: precompact_snapshot.py --client claude
@@ -21,7 +22,7 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import hook_io  # noqa: E402
 
-FOLDER = "gonzales-harness-precompact"
+FOLDER = "precompact"
 MAX_STATUS_LINES = 200
 
 
@@ -39,16 +40,28 @@ def inside(path, folder):
     return path == folder or path.startswith(folder.rstrip(os.sep) + os.sep)
 
 
+def snapshot_folder(base):
+    folder = hook_io.private_dir(str(base)) / FOLDER
+    try:
+        os.mkdir(folder, 0o700)
+    except FileExistsError:
+        pass
+    hook_io.check_private(folder, directory=True)
+    return folder
+
+
 def handle(event, args):
     cwd = event.cwd
     top = git(cwd, "rev-parse", "--show-toplevel")
-    folder = Path(tempfile.gettempdir()) / FOLDER
+    base = Path(tempfile.gettempdir())
     workspace = [p for p in (top, cwd) if p]
-    if any(inside(str(folder), w) for w in workspace):
-        sys.stderr.write(f"precompact snapshot skipped: {folder} is inside the workspace\n")
+    if any(inside(str(base), w) for w in workspace):
+        sys.stderr.write(f"precompact snapshot skipped: {base} is inside the workspace\n")
         return hook_io.noop(event)
-    if os.path.islink(folder):
-        sys.stderr.write(f"precompact snapshot skipped: {folder} is a symlink\n")
+    try:
+        folder = snapshot_folder(base)
+    except (hook_io.UnsafePath, OSError) as exc:
+        sys.stderr.write(f"precompact snapshot skipped: {exc}\n")
         return hook_io.noop(event)
     status = git(cwd, "status", "--short") if top else None
     lines = status.splitlines() if status else []
@@ -66,7 +79,6 @@ def handle(event, args):
         "status_short": lines[:MAX_STATUS_LINES],
         "status_truncated": len(lines) > MAX_STATUS_LINES,
     }
-    folder.mkdir(mode=0o700, exist_ok=True)
     name = f"{hook_io.safe_name(event.session_id)}-{now.strftime('%Y%m%dT%H%M%SZ')}.json"
     fd, tmp = tempfile.mkstemp(dir=str(folder), prefix=".snapshot.", suffix=".tmp")
     with os.fdopen(fd, "w", encoding="utf-8") as handle_out:

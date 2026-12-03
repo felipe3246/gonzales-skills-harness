@@ -2,11 +2,13 @@
 """PreToolUse guard (project scope only): keep edits on the canonical sources.
 
 Denies write/edit tools that target generated rule projections
-(.claude/rules/, .agents/rules/, .kiro/steering/) or anything under the skill
-symlink trees (.claude/skills/, .agents/skills/, .kiro/skills/). Paths are
+(.claude/rules/, .agents/rules/, .kiro/steering/), the planned generated
+subagent trees (.claude/agents/, .codex/agents/, .kiro/agents/,
+.agents/agents/) or anything under the skill symlink trees
+(.claude/skills/, .agents/skills/, .kiro/skills/). Paths are
 compared lexically, without resolving symlinks, so an edit through
 .claude/skills/<name>/ is caught even though it lands in skills/<name>/.
-Edits in skills/, rules/ and every other path are allowed. Shell commands are
+Edits in skills/, rules/, agents/ and every other path are allowed. Shell commands are
 not inspected (documented limitation).
 
 Usage: guard_canonical_sources.py --client claude|codex|kiro|antigravity [--root DIR]
@@ -26,6 +28,10 @@ GENERATED = {
     ".claude/skills": "skills/",
     ".agents/skills": "skills/",
     ".kiro/skills": "skills/",
+    ".claude/agents": "agents/",
+    ".codex/agents": "agents/",
+    ".kiro/agents": "agents/",
+    ".agents/agents": "agents/",
 }
 
 

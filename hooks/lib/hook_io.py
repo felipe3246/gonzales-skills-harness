@@ -20,11 +20,14 @@ Output contracts:
                  supported by Codex, so it is downgraded to deny).
                  PostToolUse/Stop feedback: {"decision": "block", "reason"};
                  Stop must always print JSON on exit 0.
-    kiro         PreToolUse deny: non-zero exit (2) + stderr ("ask" becomes
-                 deny). PostToolUse feedback: exit 1 + stderr (Kiro sends
-                 stderr of a failed hook to the agent). Stop: stdout on exit 0
-                 is added to the agent context; no continuation contract.
-    antigravity  PreToolUse: {"decision": "allow"|"ask"|"deny", "reason"}.
+    kiro         PreToolUse deny: exit 2 + stderr. No PreToolUse "ask" contract is
+                 documented, so "ask" becomes deny. PostToolUse problem: exit 1
+                 + stderr (a warning, the tool already ran). Stop continuation:
+                 {"decision": "block", "reason"} on exit 0 (the documented V3
+                 SubagentStop shape); plain stdout on exit 0 just ends the turn.
+    antigravity  PreToolUse: {"decision": "allow"|"force_ask"|"deny", "reason"}
+                 ("ask" is sent as "force_ask" so a cached "Always Allow" cannot
+                 skip the confirmation).
                  PostToolUse: always {} (feedback reaching the model is NOT
                  documented, so messages only go to stderr).
                  Stop: {"decision": "continue", "reason"} keeps going.
@@ -35,16 +38,76 @@ import os
 from pathlib import Path
 import re
 import shlex
+import stat
 import sys
+import tempfile
 
 CLIENTS = ("claude", "codex", "kiro", "antigravity")
 SUPPORTS_ASK = {"claude", "antigravity"}
 
-SHELL_TOOLS = {"bash", "shell", "run_command", "execute_bash", "execute_cmd",
+SHELL_TOOLS = {"bash", "shell", "run_command", "execute_bash", "execute_pwsh", "execute_cmd",
                "exec_command", "local_shell", "container.exec"}
 WRITE_TOOLS = {"write", "edit", "multiedit", "notebookedit", "apply_patch", "fs_write",
-               "write_file", "edit_file", "write_to_file", "replace_file_content",
-               "multi_replace_file_content", "create_file", "str_replace_based_edit_tool"}
+               "fs_append", "str_replace", "delete_file", "write_file", "edit_file",
+               "write_to_file", "replace_file_content", "multi_replace_file_content",
+               "create_file", "str_replace_based_edit_tool"}
+
+# Profile layout shared by the installer and the hooks that inspect it.
+DEFAULT_SCRIPTS_DIR = Path(".local/share/gonzales-harness/hooks")
+KEY_PREFIX = "gonzales-harness-"
+PROFILE_FILES = {
+    "claude": ".claude/settings.json",
+    "codex": ".codex/hooks.json",
+    "kiro": ".kiro/hooks/gonzales-harness-profile.json",
+    "antigravity": ".gemini/config/hooks.json",
+}
+
+MATCHERS = {
+    "claude": {"shell": "Bash", "write": "Write|Edit|MultiEdit|NotebookEdit"},
+    "codex": {"shell": "Bash", "write": "apply_patch|Edit|Write"},
+    "kiro": {"shell": "shell", "write": "write"},
+    "antigravity": {"shell": "run_command",
+                    "write": "write_file|edit_file|write_to_file|replace_file_content|"
+                             "multi_replace_file_content"},
+}
+
+
+class UnsafePath(Exception):
+    """A temporary path is not private to the current user."""
+
+
+def profile_command(scripts_dir, name, client):
+    """The exact command line the installer registers for a profile hook."""
+    script = shlex.quote(str(Path(scripts_dir) / "scripts" / f"{name}.py"))
+    return f"python3 -B {script} --client {client}"
+
+
+def hook_key(name):
+    return KEY_PREFIX + name.replace("_", "-")
+
+
+def private_dir(base=None):
+    """$TMPDIR/gonzales-harness-<uid>: created 0700; refused unless owner-only and ours."""
+    path = Path(base or tempfile.gettempdir()) / f"gonzales-harness-{os.getuid()}"
+    try:
+        os.mkdir(path, 0o700)
+    except FileExistsError:
+        pass
+    check_private(path, directory=True)
+    return path
+
+
+def check_private(path, directory):
+    """Refuse symlinks, wrong type, other owners and group/other permission bits."""
+    st = os.lstat(path)
+    kind_ok = stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)
+    if stat.S_ISLNK(st.st_mode) or not kind_ok:
+        raise UnsafePath(f"{path} is not a plain {'directory' if directory else 'file'}")
+    if st.st_uid != os.getuid():
+        raise UnsafePath(f"{path} is owned by another user")
+    if directory and st.st_mode & 0o077:
+        raise UnsafePath(f"{path} is accessible to other users")
+    return st
 PATH_KEYS = ("file_path", "notebook_path", "path", "filePath", "Path", "TargetFile",
              "AbsolutePath", "target_file")
 PATCH_HEADER = re.compile(
@@ -200,7 +263,9 @@ def pre_tool_decision(event, decision, reason):
             "hookEventName": "PreToolUse", "permissionDecision": decision,
             "permissionDecisionReason": reason}}))
     if event.client == "antigravity":
-        return HookResult(_json({"decision": decision, "reason": reason}))
+        # "ask" honors a cached "Always Allow"; force_ask always prompts.
+        antigravity = "force_ask" if decision == "ask" else decision
+        return HookResult(_json({"decision": antigravity, "reason": reason}))
     return HookResult(stderr=reason, exit_code=2)
 
 
@@ -215,11 +280,9 @@ def post_tool_feedback(event, message):
 
 def stop_continue(event, reason):
     """Ask the agent to keep working once (callers check event.stop_active)."""
-    if event.client in ("claude", "codex"):
-        return HookResult(_json({"decision": "block", "reason": reason}))
     if event.client == "antigravity":
         return HookResult(_json({"decision": "continue", "reason": reason}))
-    return HookResult(reason)
+    return HookResult(_json({"decision": "block", "reason": reason}))
 
 
 def safe_name(value):

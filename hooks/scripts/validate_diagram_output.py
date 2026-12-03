@@ -3,16 +3,18 @@
 
   *.drawio  -> drawio/scripts/validate-drawio.sh
   *.html    -> diagram-design/scripts/self_check.py, only when the file carries
-               the diagram-design template signature (Google Fonts stylesheet
-               with Geist Mono, an accessible <svg role="img" aria-labelledby>,
-               and a template token such as --color-paper / Instrument Serif).
-               Ordinary HTML is ignored.
+               the diagram-design design-system signature: the Geist Mono
+               Google Fonts stylesheet, an inline <svg>, the full palette
+               quartet (paper, ink, muted, accent as --color-* or short
+               names) and a template mark (brand accent value, the
+               "eyebrow" class or data-motion-root). Ordinary HTML is ignored.
 
-Validators are looked up in the installed skills, so a moved clone keeps
-working: --skills-dir / $GONZALES_HARNESS_SKILLS_DIR, then the skills/ folder
-next to this hooks/ folder (repository checkout), then the client's profile
-skill folder, then the project skill folders under the working directory.
-Missing validators are skipped with a note on stderr. This hook is the single
+Validators run only from trusted locations, never from the workspace being
+edited: the --skills-dir flag, the skills/ folder next to this hook's own
+hooks/ folder (a repository checkout of these hooks), then the client's
+profile skill folder (~/.claude/skills, ~/.agents/skills, ~/.kiro/skills,
+~/.gemini/config/skills). Missing validators are skipped with a note on
+stderr. This hook is the single
 registration point for these validators (nothing is declared in SKILL.md).
 
 Usage: validate_diagram_output.py --client claude|codex|kiro|antigravity [--skills-dir DIR]
@@ -34,28 +36,30 @@ PROFILE_SKILLS = {
     "kiro": ".kiro/skills",
     "antigravity": ".gemini/config/skills",
 }
-PROJECT_SKILLS = (".claude/skills", ".agents/skills", ".kiro/skills")
-FONT_LINK = re.compile(r"""<link\b[^>]*href=["']https://fonts\.googleapis\.com/css2\?[^"']*"""
+FONT_LINK = re.compile(r"""<link\b[^>]*href\s*=\s*["']https://fonts\.googleapis\.com/css2\?[^"']*"""
                        r"""family=Geist\+Mono""", re.IGNORECASE)
-ACCESSIBLE_SVG = re.compile(r"<svg\b(?=[^>]*\brole=[\"']img[\"'])(?=[^>]*\baria-labelledby=)",
-                            re.IGNORECASE)
-TEMPLATE_TOKENS = ("--color-paper", "--color-ink", "Instrument+Serif", "data-motion-root")
+INLINE_SVG = re.compile(r"<svg\b", re.IGNORECASE)
+PALETTE = ("paper", "ink", "muted", "accent")
+BRAND_ACCENTS = re.compile(r"--(?:color-)?accent\s*:\s*#(eb6c36|f08a59|f7591f|ff5a36)\b", re.IGNORECASE)
+TEMPLATE_MARKS = re.compile(r"""class\s*=\s*["'][^"']*\beyebrow\b|\bdata-motion-root\b""")
 MAX_FEEDBACK = 4000
 
 
+def has_palette(text):
+    return any(all(re.search(rf"--{prefix}{name}\s*:", text) for name in PALETTE)
+               for prefix in ("color-", ""))
+
+
 def is_diagram_design_html(text):
-    return bool(FONT_LINK.search(text) and ACCESSIBLE_SVG.search(text)
-                and any(token in text for token in TEMPLATE_TOKENS))
+    return bool(FONT_LINK.search(text) and INLINE_SVG.search(text) and has_palette(text)
+                and (BRAND_ACCENTS.search(text) or TEMPLATE_MARKS.search(text)))
 
 
 def skill_roots(event, args):
-    roots = []
-    configured = args.skills_dir or os.environ.get("GONZALES_HARNESS_SKILLS_DIR")
-    if configured:
-        roots.append(Path(configured).expanduser())
+    """Trusted validator locations only; the edited workspace is never searched."""
+    roots = [Path(args.skills_dir).expanduser()] if args.skills_dir else []
     roots.append(Path(__file__).resolve().parents[2] / "skills")
     roots.append(Path.home() / PROFILE_SKILLS[event.client])
-    roots.extend(Path(event.cwd) / rel for rel in PROJECT_SKILLS)
     return roots
 
 
