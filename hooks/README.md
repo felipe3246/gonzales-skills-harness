@@ -22,12 +22,12 @@ effect. Anything not listed as observed is still pending.
 
 | Client | Observed | Pending |
 |---|---|---|
-| Claude Code 2.1.334 | Headless runs at `6a4ca258` and `bea2cb1` used a temporary `HOME`, the installed profile hooks, the project's `.claude/settings.json` and a local mock of the Messages API. For a `git commit --dry-run` with an AI trailer, `--include-hook-events` showed two `PreToolUse:Bash` invocations. The project copy deferred to the profile, and the mock received the reason for exactly one denial. The Stop check is described below. | Interactive sessions and hooks beyond these two cases. |
-| Codex CLI 0.173.0 | At `7d7f30f`, app-server `hooks/list` reported 5 enabled hooks (3 profile, 2 project) awaiting trust in a disposable profile and project. Reviewing the profile's Git guard in `/hooks` changed it to `trusted`. The other four kept their `untrusted` status. In `codex exec`, the trusted guard denied a `git commit --dry-run` with an AI trailer and the local Responses API mock received its reason. | Execution of the remaining four hooks. |
+| Claude Code 2.1.334 | At `81a4646`, a headless session loaded the installed profile hooks and the project's `.claude/settings.json` in a temporary `HOME`. For a `git commit --dry-run` with an AI trailer, `--include-hook-events` showed two `PreToolUse:Bash` invocations. The project copy deferred to the profile, and the local Messages API mock received the reason for one denial. The Stop check is described below. | Interactive sessions and hooks beyond these two cases. |
+| Codex CLI 0.173.0 | At `81a4646`, app-server `hooks/list` reported 5 enabled hooks (3 profile, 2 project) awaiting trust in a disposable profile and project. Reviewing the profile's Git guard in `/hooks` changed it to `trusted`. The other four kept their `untrusted` status. In `codex exec`, the trusted guard denied a `git commit --dry-run` with an AI trailer and the local Responses API mock received its reason. | Execution of the remaining four hooks. |
 | Kiro CLI V3 | At `469a03f`, `kiro-cli 2.37.0` started a V3 ACP session with the hooks installed in a disposable profile and project. The client requested an access token. Without credentials, the server advertised no `_kiro/hooks/list` method and the session updates did not identify any managed hook. | Discovery, activation and effect in a session that exposes hooks. |
 | Antigravity | Not measured. | Discovery, activation and effect, including whether `PostToolUse` output reaches the model. |
 
-At `91cb150`, Claude Code 2.1.334 also ran the profile's Stop hook with a
+At `81a4646`, Claude Code 2.1.334 also ran the profile's Stop hook with a
 launcher-created scratch registry. In a headless session, the local mock
 received the registered file's path once. The client invoked Stop a second
 time and finished the turn.
