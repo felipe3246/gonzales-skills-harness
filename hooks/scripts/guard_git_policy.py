@@ -23,7 +23,6 @@ import json
 import os
 from pathlib import Path
 import re
-import shlex
 import subprocess
 import sys
 
@@ -758,23 +757,9 @@ def grouped_has(groups, matcher, command):
         for g in groups)
 
 
-def kiro_has(doc, key, matcher, command):
-    hooks = doc.get("hooks")
-    return doc.get("version") == "v1" and isinstance(hooks, list) and any(
-        isinstance(h, dict) and h.get("name") == key and h.get("enabled") is not False
-        and h.get("trigger") == "PreToolUse" and h.get("matcher") == matcher
-        and is_command_handler(h.get("action"), command) for h in hooks)
-
-
 def claude_has(doc, matcher, command):
     hooks = doc.get("hooks") if isinstance(doc.get("hooks"), dict) else {}
     return doc.get("disableAllHooks") is not True and grouped_has(hooks.get("PreToolUse"), matcher, command)
-
-
-def antigravity_has(doc, key, matcher, command):
-    block = doc.get(key)
-    return isinstance(block, dict) and block.get("enabled") is not False and grouped_has(
-        block.get("PreToolUse"), matcher, command)
 
 
 def readable(path):
@@ -786,28 +771,30 @@ def readable(path):
     return path.is_file()
 
 
-def profile_guard_active(client):
-    """True only when the profile config really registers this guard, enabled.
+def claude_config_dir():
+    """Folder Claude Code reads user settings from: $CLAUDE_CONFIG_DIR, else ~/.claude."""
+    configured = os.environ.get("CLAUDE_CONFIG_DIR")
+    return Path(configured).expanduser() if configured else Path.home() / ".claude"
 
-    Codex never defers: its profile hooks run only after a /hooks trust review
-    that cannot be checked from here, so the project copy keeps running.
+
+def profile_guard_active(client):
+    """True only when Claude Code's active user settings register this guard, enabled.
+
+    Only Claude Code defers: a real session showed it invokes both copies and
+    honors the profile copy's decision. Kiro, Antigravity and Codex keep the
+    project copy deciding (Codex profile hooks also need a /hooks trust review
+    that a hook cannot check), so those clients may report two decisions.
     """
-    if client == "codex":
+    if client != "claude":
         return False
-    home = Path.home()
-    scripts = home / hook_io.DEFAULT_SCRIPTS_DIR
-    doc = load_json(home / hook_io.PROFILE_FILES[client])
+    scripts = Path.home() / hook_io.DEFAULT_SCRIPTS_DIR
+    settings = claude_config_dir() / "settings.json"
+    doc = load_json(settings)
     published = (scripts / "scripts/guard_git_policy.py", scripts / "lib/hook_io.py")
     if doc is None or not all(readable(path) for path in published):
         return False
-    command = hook_io.profile_command(scripts, "guard_git_policy", client)
-    matcher = hook_io.MATCHERS[client]["shell"]
-    key = hook_io.hook_key("guard_git_policy")
-    if client == "claude":
-        return claude_has(doc, matcher, command)
-    if client == "kiro":
-        return kiro_has(doc, key, matcher, command)
-    return antigravity_has(doc, key, matcher, command)
+    command = hook_io.profile_command(scripts, "guard_git_policy", client, "PreToolUse", settings)
+    return claude_has(doc, hook_io.MATCHERS[client]["shell"], command)
 
 
 # ---------------------------------------------------------------- hook

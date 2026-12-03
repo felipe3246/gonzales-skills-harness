@@ -1001,7 +1001,8 @@ class InstallerTest(TempDirTest):
         self.assertIn("could not restore", err)
 
     def test_generated_command_in_another_event_matcher_or_type_is_not_owned(self):
-        command = install_hooks.command_for("claude", "profile", "guard_git_policy", self.scripts)
+        command = install_hooks.command_for("claude", "profile", "guard_git_policy", self.scripts,
+                                            self.home / CONFIG["claude"])
         foreign = {"hooks": {
             "PreToolUse": [{"matcher": "Bash|Shell", "hooks": [{"type": "command", "command": command}]},
                            {"matcher": "Bash", "hooks": [{"type": "prompt", "command": command}]}],
@@ -1166,9 +1167,11 @@ class HookIoDialectTest(unittest.TestCase):
         self.assertEqual(hook_io.noop(event).stdout, "")
 
     def test_profile_command_is_shared_with_the_installer(self):
-        command = hook_io.profile_command(Path("/h/s"), "guard_git_policy", "kiro")
-        self.assertEqual(command, "python3 -B /h/s/scripts/guard_git_policy.py --client kiro")
-        self.assertEqual(install_hooks.command_for("kiro", "profile", "guard_git_policy", Path("/h/s")),
+        config = Path("/h/.kiro/hooks/gonzales-harness-profile.json")
+        command = hook_io.profile_command(Path("/h/s"), "guard_git_policy", "kiro", "PreToolUse", config)
+        self.assertIn("exec python3 -B \"$s\" --client kiro", command)
+        self.assertIn("s=/h/s/scripts/guard_git_policy.py", command)
+        self.assertEqual(install_hooks.command_for("kiro", "profile", "guard_git_policy", Path("/h/s"), config),
                          command)
 
     def test_invalid_stdin_is_a_non_blocking_error(self):
@@ -1586,8 +1589,10 @@ class ProfileDeferralTest(TempDirTest):
         with redirect_stdout(out):
             self.assertEqual(install_hooks.main(["--client", "all", "--home", str(self.home)]), 0)
 
-    def project_decision(self, client):
+    def project_decision(self, client, **extra_env):
         env = dict(os.environ, HOME=str(self.home))
+        env.pop("CLAUDE_CONFIG_DIR", None)  # never inherit the developer's real config dir
+        env.update(extra_env)
         result = run_hook("guard_git_policy.py", client, shell_payload(client, self.AI_COMMIT, self.tmp),
                           env, ["--defer-to-profile"])
         return decision_of(client, result)
@@ -1598,11 +1603,21 @@ class ProfileDeferralTest(TempDirTest):
         change(doc)
         path.write_text(json.dumps(doc))
 
-    def test_active_profile_defers_except_codex(self):
-        for client, expected in (("claude", "allow"), ("kiro", "allow"),
-                                 ("antigravity", "allow"), ("codex", "deny")):
+    def test_only_claude_defers_to_an_active_profile(self):
+        for client, expected in (("claude", "allow"), ("kiro", "deny"),
+                                 ("antigravity", "deny"), ("codex", "deny")):
             with self.subTest(client=client):
                 self.assertEqual(self.project_decision(client), expected)
+
+    def test_claude_deferral_reads_the_active_config_dir(self):
+        self.assertEqual(self.project_decision("claude", CLAUDE_CONFIG_DIR=str(self.home / ".claude")), "allow")
+        other = self.tmp / "other-claude-config"
+        other.mkdir()
+        self.assertEqual(self.project_decision("claude", CLAUDE_CONFIG_DIR=str(other)), "deny",
+                         "the profile install in ~/.claude is not the active configuration")
+        shutil.copy(self.home / CONFIG["claude"], other / "settings.json")
+        self.assertEqual(self.project_decision("claude", CLAUDE_CONFIG_DIR=str(other)), "deny",
+                         "its launcher checks ~/.claude/settings.json, not the active file")
 
     def test_disabled_or_removed_profile_hook_does_not_defer(self):
         self.edit(CONFIG["antigravity"],
@@ -1615,23 +1630,19 @@ class ProfileDeferralTest(TempDirTest):
 
     def test_incomplete_or_ambiguous_profile_entry_does_not_defer(self):
         cases = (
-            ("claude", lambda d: d["hooks"]["PreToolUse"][0]["hooks"][0].update(type="prompt")),
-            ("claude", lambda d: d["hooks"]["PreToolUse"][0].update(matcher="Bash|Write")),
-            ("claude", lambda d: d["hooks"].update(PostToolUse=d["hooks"].pop("PreToolUse"))),
-            ("kiro", lambda d: d.pop("version")),
-            ("kiro", lambda d: d["hooks"][0]["action"].update(type="agent")),
-            ("kiro", lambda d: d["hooks"][0].update(trigger="PostToolUse")),
-            ("antigravity", lambda d: d["gonzales-harness-guard-git-policy"]["PreToolUse"][0]
-             ["hooks"][0].update(type="prompt")),
+            lambda d: d["hooks"]["PreToolUse"][0]["hooks"][0].update(type="prompt"),
+            lambda d: d["hooks"]["PreToolUse"][0].update(matcher="Bash|Write"),
+            lambda d: d["hooks"].update(PostToolUse=d["hooks"].pop("PreToolUse")),
+            lambda d: d.update(disableAllHooks=True),
         )
-        for client, change in cases:
-            with self.subTest(client=client, change=change):
-                path = self.home / CONFIG[client]
+        path = self.home / CONFIG["claude"]
+        for change in cases:
+            with self.subTest(change=change):
                 original = path.read_bytes()
-                self.edit(CONFIG[client], change)
-                self.assertEqual(self.project_decision(client), "deny")
+                self.edit(CONFIG["claude"], change)
+                self.assertEqual(self.project_decision("claude"), "deny")
                 path.write_bytes(original)
-                self.assertEqual(self.project_decision(client), "allow")
+                self.assertEqual(self.project_decision("claude"), "allow")
 
     def test_both_published_files_must_be_readable(self):
         lib = self.home / ".local/share/gonzales-harness/hooks/lib/hook_io.py"
@@ -1643,7 +1654,7 @@ class ProfileDeferralTest(TempDirTest):
             script = self.home / ".local/share/gonzales-harness/hooks/scripts/guard_git_policy.py"
             script.chmod(0o000)
             self.addCleanup(script.chmod, 0o644)
-            self.assertEqual(self.project_decision("kiro"), "deny")
+            self.assertEqual(self.project_decision("claude"), "deny")
 
     def test_manifest_alone_is_not_trusted(self):
         self.edit(CONFIG["claude"], lambda d: d["hooks"].pop("PreToolUse"))
@@ -1651,6 +1662,199 @@ class ProfileDeferralTest(TempDirTest):
         self.assertEqual(self.project_decision("claude"), "deny")
         (self.home / ".local/share/gonzales-harness/hooks/scripts/guard_git_policy.py").unlink()
         self.assertEqual(self.project_decision("antigravity"), "deny")
+
+
+
+DE880B3_PROFILE = "python3 -B {script} --client {client}"
+DE880B3_PROJECT = {
+    "claude": 'python3 -B "$CLAUDE_PROJECT_DIR/hooks/scripts/{name}.py" --client claude{extra}',
+    "other": 'python3 -B "$(git rev-parse --show-toplevel)/hooks/scripts/{name}.py" --client {client}{extra}',
+}
+
+
+class LauncherTest(TempDirTest):
+    """Generated commands: run the hook, report a damaged install, or step aside."""
+
+    AI_COMMIT = 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"'
+
+    def make_project(self):
+        project = self.tmp / "project"
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        shutil.copytree(HOOKS / "lib", project / "hooks/lib")
+        shutil.copytree(HOOKS / "scripts", project / "hooks/scripts")
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "all", "--project", str(project)]), 0)
+        return project
+
+    def run_command(self, command, client, payload, cwd, **env):
+        full = dict(os.environ, HOME=str(self.tmp / "empty-home"))
+        full.pop("CLAUDE_CONFIG_DIR", None)
+        full.update(env)
+        return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), text=True,
+                              capture_output=True, cwd=str(cwd), env=full)
+
+    def project_command(self, project, client, name="guard_git_policy", event="PreToolUse"):
+        return [e[3] for e in install_hooks.entries(client, "project", None)
+                if e[0] == name and e[1] == event][0]
+
+    def test_project_guard_runs_then_steps_aside_when_the_checkout_drops_it(self):
+        project = self.make_project()
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                command = self.project_command(project, client)
+                payload = shell_payload(client, self.AI_COMMIT, project)
+                env = {"CLAUDE_PROJECT_DIR": str(project)}
+                self.assertEqual(decision_of(client, self.run_command(command, client, payload, project, **env)),
+                                 "deny")
+        shutil.rmtree(project / "hooks")
+        for rel in PROJECT_FILES:
+            (project / rel).unlink()
+        for client in CLIENTS:
+            with self.subTest(client=client, state="checkout without hooks"):
+                command = self.project_command(project, client)
+                result = self.run_command(command, client, shell_payload(client, self.AI_COMMIT, project),
+                                          project, CLAUDE_PROJECT_DIR=str(project))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(decision_of(client, result), "allow")
+
+    def test_damaged_active_project_install_keeps_protection_with_a_diagnostic(self):
+        project = self.make_project()
+        (project / "hooks/lib/hook_io.py").unlink()
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                command = self.project_command(project, client)
+                result = self.run_command(command, client, shell_payload(client, "git status", project),
+                                          project, CLAUDE_PROJECT_DIR=str(project))
+                self.assertEqual(decision_of(client, result), "deny")
+                self.assertIn("guard_git_policy", result.stderr)
+                self.assertIn("restore", result.stderr)
+
+    def test_damaged_non_guard_hook_never_blocks_or_loops(self):
+        project = self.tmp / "unused"
+        home = self.tmp / "home"
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "all", "--home", str(home)]), 0)
+        shutil.rmtree(home / ".local/share/gonzales-harness/hooks/scripts")
+        for client in CLIENTS:
+            config = home / CONFIG[client]
+            for name, event, _m, command, _t in install_hooks.entries(
+                    client, "profile", home / ".local/share/gonzales-harness/hooks", config):
+                if event == "PreToolUse":
+                    continue
+                with self.subTest(client=client, hook=name):
+                    payload = {"hook_event_name": event, "hookEventName": event, "cwd": str(self.tmp)}
+                    result = self.run_command(command, client, payload, self.tmp)
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(name, result.stderr)
+                    self.assertNotIn("block", result.stdout)
+                    self.assertNotIn("continue", result.stdout)
+
+    def test_damaged_profile_guard_denies_and_uninstalled_profile_steps_aside(self):
+        home = self.tmp / "home"
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "all", "--home", str(home)]), 0)
+        commands = {}
+        for client in CLIENTS:
+            commands[client] = json.dumps(json.loads((home / CONFIG[client]).read_text()))
+        scripts = home / ".local/share/gonzales-harness/hooks/scripts/guard_git_policy.py"
+        scripts.rename(scripts.with_suffix(".bak"))
+        for client in CLIENTS:
+            command = install_hooks.command_for(client, "profile", "guard_git_policy",
+                                                home / ".local/share/gonzales-harness/hooks",
+                                                home / CONFIG[client])
+            with self.subTest(client=client, state="damaged"):
+                result = self.run_command(command, client, shell_payload(client, "git status", self.tmp),
+                                          self.tmp, HOME=str(home))
+                self.assertEqual(decision_of(client, result), "deny")
+                self.assertIn("install_hooks.py", result.stderr)
+        scripts.with_suffix(".bak").rename(scripts)
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "all", "--home", str(home), "--uninstall"]), 0)
+        for client in CLIENTS:
+            command = install_hooks.command_for(client, "profile", "guard_git_policy",
+                                                home / ".local/share/gonzales-harness/hooks",
+                                                home / CONFIG[client])
+            with self.subTest(client=client, state="uninstalled, session still running"):
+                result = self.run_command(command, client, shell_payload(client, "git status", self.tmp),
+                                          self.tmp, HOME=str(home))
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(decision_of(client, result), "allow")
+
+
+class LegacyCommandUpgradeTest(TempDirTest):
+    """Command lines generated by de880b3 are upgraded and removed; lookalikes stay."""
+
+    def test_profile_upgrade_and_uninstall(self):
+        home = self.tmp / "home"
+        scripts = home / ".local/share/gonzales-harness/hooks"
+        third = {"type": "command", "command": "python3 -B /opt/other/guard_git_policy.py --client claude"}
+        old = DE880B3_PROFILE.format(script=scripts / "scripts/guard_git_policy.py", client="claude")
+        doc = {"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [third]},
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": old, "timeout": 30}]}]}}
+        path = self.write(".claude/settings.json", json.dumps(doc), home)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "claude", "--home", str(home)]), 0)
+        text = path.read_text()
+        self.assertNotIn(json.dumps(old)[1:-1], text)
+        groups = json.loads(text)["hooks"]["PreToolUse"]
+        self.assertEqual(groups[0], {"matcher": "Bash", "hooks": [third]})
+        self.assertEqual(sum("guard_git_policy" in h["command"] for g in groups[1:] for h in g["hooks"]), 1)
+        doc["hooks"]["PreToolUse"][1]["hooks"][0]["command"] = old
+        path.write_text(json.dumps(doc))
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "claude", "--home", str(home), "--uninstall"]), 0)
+        self.assertEqual(json.loads(path.read_text()), {"hooks": {"PreToolUse": [{"matcher": "Bash",
+                                                                                   "hooks": [third]}]}})
+
+    def test_project_upgrade_for_every_client(self):
+        project = self.tmp / "project"
+        for client in CLIENTS:
+            name, extra = "guard_git_policy", " --defer-to-profile"
+            template = DE880B3_PROJECT["claude" if client == "claude" else "other"]
+            old = template.format(name=name, client=client, extra=extra)
+            matcher = hook_io.MATCHERS[client]["shell"]
+            handler = {"type": "command", "command": old, "timeout": 30}
+            if client == "antigravity":
+                doc = {"gonzales-harness-guard-git-policy": {"PreToolUse": [{"matcher": matcher,
+                                                                             "hooks": [handler]}]},
+                       "team": {"Stop": [{"type": "command", "command": "echo team"}]}}
+            elif client == "kiro":
+                doc = {"version": "v1", "hooks": [{"name": "gonzales-harness-guard-git-policy",
+                                                   "trigger": "PreToolUse", "matcher": matcher,
+                                                   "action": {"type": "command", "command": old},
+                                                   "timeout": 30}]}
+            else:
+                doc = {"hooks": {"PreToolUse": [{"matcher": matcher, "hooks": [handler]},
+                                                {"matcher": matcher, "hooks": [
+                                                    {"type": "command", "command": "echo team"}]}]}}
+            rel = {"claude": ".claude/settings.json", "codex": ".codex/hooks.json",
+                   "kiro": ".kiro/hooks/gonzales-harness-project.json", "antigravity": ".agents/hooks.json"}[client]
+            self.write(rel, json.dumps(doc), project)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "all", "--project", str(project)]), 0)
+        for client, rel in zip(CLIENTS, PROJECT_FILES):
+            with self.subTest(rel=rel):
+                commands = re.findall(r'"command":\s*("(?:[^"\\]|\\.)*")', (project / rel).read_text())
+                commands = [json.loads(c) for c in commands]
+                current = install_hooks.command_for(client, "project", "guard_git_policy", None, None)
+                self.assertEqual(commands.count(current), 1, "the de880b3 line became one current entry")
+                self.assertFalse([c for c in commands if c.startswith("python3 -B ")],
+                                 "no de880b3 command line is left")
+        self.assertIn("echo team", (project / ".codex/hooks.json").read_text())
+        self.assertIn("echo team", (project / ".agents/hooks.json").read_text())
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "all", "--project", str(project), "--uninstall"]), 0)
+        self.assertEqual(json.loads((project / ".codex/hooks.json").read_text()), {"hooks": {"PreToolUse": [
+            {"matcher": "Bash", "hooks": [{"type": "command", "command": "echo team"}]}]}})
+        self.assertEqual(json.loads((project / ".agents/hooks.json").read_text()),
+                         {"team": {"Stop": [{"type": "command", "command": "echo team"}]}})
+        self.assertFalse((project / ".kiro/hooks/gonzales-harness-project.json").exists())
 
 
 PROJECT_FILES = (".claude/settings.json", ".codex/hooks.json",
@@ -1676,13 +1880,13 @@ class ProjectHooksTest(TempDirTest):
                 self.assertEqual(names, {"guard_git_policy", "guard_canonical_sources"})
                 for name in names:
                     self.assertTrue((SCRIPTS / f"{name}.py").is_file())
-                self.assertIn("guard_git_policy.py\\\" --client", text)
+                self.assertIn('exec python3 -B \\"$s\\" --client', text)
                 self.assertIn("--defer-to-profile", text)
                 self.assertNotIn(".local/share", text)
 
     def test_project_and_profile_sets_do_not_run_twice(self):
         for client in CLIENTS:
-            profile = {e[0] for e in install_hooks.entries(client, "profile", Path("/x"))}
+            profile = {e[0] for e in install_hooks.entries(client, "profile", Path("/x"), Path("/c"))}
             project = {e[0] for e in install_hooks.entries(client, "project", None)}
             self.assertEqual(profile & project, {"guard_git_policy"})
             self.assertNotIn("guard_canonical_sources", profile)
@@ -1707,12 +1911,18 @@ class ProjectHooksTest(TempDirTest):
         self.assertEqual(decision_of("claude", result), "deny")
 
     def test_antigravity_project_command_runs_from_the_agents_folder(self):
-        doc = json.loads((ROOT / ".agents/hooks.json").read_text(encoding="utf-8"))
+        project = self.tmp / "project"
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        shutil.copytree(HOOKS / "lib", project / "hooks/lib")
+        shutil.copytree(HOOKS / "scripts", project / "hooks/scripts")
+        shutil.copy(ROOT / ".agents/hooks.json", self.write(".agents/hooks.json", "", project))
+        doc = json.loads((project / ".agents/hooks.json").read_text(encoding="utf-8"))
         handler = doc["gonzales-harness-guard-git-policy"]["PreToolUse"][0]["hooks"][0]
-        payload = shell_payload("antigravity", ProfileDeferralTest.AI_COMMIT, ROOT)
+        payload = shell_payload("antigravity", ProfileDeferralTest.AI_COMMIT, project)
+        env = dict(os.environ, HOME=str(self.tmp / "empty-home"))
+        env.pop("GIT_DIR", None)
         result = subprocess.run(["/bin/sh", "-c", handler["command"]], input=json.dumps(payload), text=True,
-                                capture_output=True, cwd=str(ROOT / ".agents"),
-                                env=dict(os.environ, HOME=str(self.tmp / "empty-home")))
+                                capture_output=True, cwd=str(project / ".agents"), env=env)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(json.loads(result.stdout)["decision"], "deny")
 

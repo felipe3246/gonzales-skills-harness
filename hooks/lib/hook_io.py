@@ -76,8 +76,45 @@ class UnsafePath(Exception):
     """A temporary path is not private to the current user."""
 
 
-def profile_command(scripts_dir, name, client):
+def _emit(result):
+    """POSIX sh that reproduces a HookResult's stdout and exit code."""
+    out = f"printf '%s\\n' {shlex.quote(result.stdout)}; " if result.stdout else ""
+    return f"{out}exit {result.exit_code}"
+
+
+def launcher(client, event, name, script, config, marker, fix, label, extra=""):
+    """POSIX sh command for one hook: run it, report a damaged install, or step aside.
+
+    script and config are shell expressions (already quoted). When the script and
+    lib/hook_io.py are readable the hook runs. Otherwise, if config still
+    mentions marker the install is active but damaged: a PreToolUse guard denies
+    and every hook prints a diagnostic; if config no longer mentions it (another
+    checkout, an uninstall during a running session) the client's normal policy
+    applies. Nothing else is executed.
+    """
+    sample = HookEvent(client, event, "", {}, "", "/", False, {})
+    diagnostic = (f"gonzales-harness: {name} is registered in {label} but its script or "
+                  f"lib/hook_io.py is missing or unreadable; {fix}")
+    damaged = (pre_tool_decision(sample, "deny", diagnostic) if event == "PreToolUse"
+               else noop(sample))
+    return (f"s={script}; c={config}; "
+            f'if [ -r "$s" ] && [ -r "${{s%/scripts/*}}/lib/hook_io.py" ]; then '
+            f'exec python3 -B "$s" --client {client}{extra}; fi; '
+            f'if grep -qsF {shlex.quote(marker)} "$c"; then '
+            f"printf '%s\\n' {shlex.quote(diagnostic)} >&2; {_emit(damaged)}; fi; "
+            f"{_emit(noop(sample))}")
+
+
+def profile_command(scripts_dir, name, client, event, config_path):
     """The exact command line the installer registers for a profile hook."""
+    script = str(Path(scripts_dir) / "scripts" / f"{name}.py")
+    return launcher(client, event, name, shlex.quote(script), shlex.quote(str(config_path)), script,
+                    "re-run hooks/install_hooks.py, or remove the entry with --uninstall",
+                    str(config_path))
+
+
+def legacy_profile_command(scripts_dir, name, client):
+    """Profile command generated up to de880b3 (recognized for upgrade and uninstall)."""
     script = shlex.quote(str(Path(scripts_dir) / "scripts" / f"{name}.py"))
     return f"python3 -B {script} --client {client}"
 

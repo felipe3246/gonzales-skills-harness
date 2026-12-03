@@ -7,7 +7,7 @@
       "matcher": "shell",
       "action": {
         "type": "command",
-        "command": "python3 -B \"$(git rev-parse --show-toplevel)/hooks/scripts/guard_git_policy.py\" --client kiro --defer-to-profile"
+        "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; s=\"$r/hooks/scripts/guard_git_policy.py\"; c=\"$r/.kiro/hooks/gonzales-harness-project.json\"; if [ -r \"$s\" ] && [ -r \"${s%/scripts/*}/lib/hook_io.py\" ]; then exec python3 -B \"$s\" --client kiro --defer-to-profile; fi; if grep -qsF hooks/scripts/guard_git_policy.py \"$c\"; then printf '%s\\n' 'gonzales-harness: guard_git_policy is registered in .kiro/hooks/gonzales-harness-project.json but its script or lib/hook_io.py is missing or unreadable; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall' >&2; exit 2; fi; exit 0"
       },
       "timeout": 30
     },
@@ -17,7 +17,7 @@
       "matcher": "write",
       "action": {
         "type": "command",
-        "command": "python3 -B \"$(git rev-parse --show-toplevel)/hooks/scripts/guard_canonical_sources.py\" --client kiro"
+        "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; s=\"$r/hooks/scripts/guard_canonical_sources.py\"; c=\"$r/.kiro/hooks/gonzales-harness-project.json\"; if [ -r \"$s\" ] && [ -r \"${s%/scripts/*}/lib/hook_io.py\" ]; then exec python3 -B \"$s\" --client kiro; fi; if grep -qsF hooks/scripts/guard_canonical_sources.py \"$c\"; then printf '%s\\n' 'gonzales-harness: guard_canonical_sources is registered in .kiro/hooks/gonzales-harness-project.json but its script or lib/hook_io.py is missing or unreadable; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall' >&2; exit 2; fi; exit 0"
       },
       "timeout": 30
     }

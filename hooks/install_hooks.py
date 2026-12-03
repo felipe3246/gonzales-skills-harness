@@ -74,30 +74,60 @@ def hook_specs(client, scope):
     return [h for h in HOOKS if scope in h[3] and client in h[4]]
 
 
-def command_for(client, scope, name, scripts_dir):
-    if scope == "profile":
-        return hook_io.profile_command(scripts_dir, name, client)
+def hook_event(name):
+    return next(h[1] for h in HOOKS if h[0] == name)
+
+
+def project_root_expr(client):
     if client == "claude":
-        script = f'"$CLAUDE_PROJECT_DIR/hooks/scripts/{name}.py"'
-    else:
-        script = f'"$(git rev-parse --show-toplevel)/hooks/scripts/{name}.py"'
-    extra = " --defer-to-profile" if scope == "project" and name == "guard_git_policy" else ""
-    return f"python3 -B {script} --client {client}{extra}"
+        return '"$CLAUDE_PROJECT_DIR"', "$CLAUDE_PROJECT_DIR"
+    return '"$(git rev-parse --show-toplevel 2>/dev/null)"', "$(git rev-parse --show-toplevel)"
 
 
-def entries(client, scope, scripts_dir):
+def command_for(client, scope, name, scripts_dir, config_path):
+    """The command registered for one hook (a launcher, see hook_io.launcher)."""
+    event = hook_event(name)
+    if scope == "profile":
+        return hook_io.profile_command(scripts_dir, name, client, event, config_path)
+    root, _legacy = project_root_expr(client)
+    extra = " --defer-to-profile" if name == "guard_git_policy" else ""
+    prefix = "" if client == "claude" else f"r={root}; "
+    base = root if client == "claude" else '"$r"'
+    script = f'{base[:-1]}/hooks/scripts/{name}.py"'
+    config = f'{base[:-1]}/{PROJECT_FILES[client]}"'
+    return prefix + hook_io.launcher(
+        client, event, name, script, config, f"hooks/scripts/{name}.py",
+        "restore the hooks/ folder of this checkout, or remove the entry with "
+        "hooks/install_hooks.py --project . --uninstall", PROJECT_FILES[client], extra)
+
+
+def legacy_command(client, scope, name, scripts_dir):
+    """The command line generated up to de880b3, owned for upgrade and uninstall."""
+    if scope == "profile":
+        return hook_io.legacy_profile_command(scripts_dir, name, client)
+    _root, legacy = project_root_expr(client)
+    extra = " --defer-to-profile" if name == "guard_git_policy" else ""
+    return f'python3 -B "{legacy}/hooks/scripts/{name}.py" --client {client}{extra}'
+
+
+def entries(client, scope, scripts_dir, config_path=None):
     """Desired managed entries: (name, event, matcher or None, command, timeout)."""
     result = []
     for name, event, kind, _scopes, _clients, timeout in hook_specs(client, scope):
         matcher = MATCHERS[client][kind] if kind else None
-        result.append((name, event, matcher, command_for(client, scope, name, scripts_dir), timeout))
+        command = command_for(client, scope, name, scripts_dir, config_path)
+        result.append((name, event, matcher, command, timeout))
     return result
 
 
-def signatures(client, scope, scripts_dir):
-    """(event, matcher, command) of every entry this installer generates here."""
-    return {(event, matcher, command) for _n, event, matcher, command, _t in
-            entries(client, scope, scripts_dir)}
+def signatures(client, scope, scripts_dir, config_path):
+    """(event, matcher, command) of every entry this installer generates here,
+    plus the command lines earlier versions generated (upgrade and uninstall)."""
+    owned = set()
+    for name, event, matcher, command, _t in entries(client, scope, scripts_dir, config_path):
+        owned.add((event, matcher, command))
+        owned.add((event, matcher, legacy_command(client, scope, name, scripts_dir)))
+    return owned
 
 
 def is_managed_handler(handler, event, matcher, owned):
@@ -126,14 +156,14 @@ def without_managed(event, groups, owned):
     return kept
 
 
-def merge_grouped(doc, wanted, client, scope, scripts_dir):
+def merge_grouped(doc, wanted, client, scope, scripts_dir, config_path):
     """Claude settings.json / Codex hooks.json: {"hooks": {Event: [group]}}."""
     doc = copy.deepcopy(doc)
     hooks = doc.get("hooks", {})
     if not isinstance(hooks, dict):
         raise Refusal('"hooks" is not an object')
     merged = {}
-    owned = signatures(client, scope, scripts_dir)
+    owned = signatures(client, scope, scripts_dir, config_path)
     for event, groups in hooks.items():
         kept = without_managed(event, groups, owned)
         if kept or not groups:
@@ -329,13 +359,14 @@ def json_target(path, display, transform, summary):
 def config_target(client, scope, base, scripts_dir, install, attribution, display):
     rel = (PROFILE_FILES if scope == "profile" else PROJECT_FILES)[client]
     path = base / rel
-    wanted = entries(client, scope, scripts_dir) if install else []
+    wanted = entries(client, scope, scripts_dir, path) if install else []
     notes = []
 
-    generated = entries(client, scope, scripts_dir)
+    generated = entries(client, scope, scripts_dir, path)
     known = {}
     for name, _event, _matcher, command, _timeout in generated:
-        known.setdefault(hook_io.hook_key(name), set()).add(command)
+        known.setdefault(hook_io.hook_key(name), set()).update(
+            {command, legacy_command(client, scope, name, scripts_dir)})
 
     def transform(doc):
         if client == "kiro":
@@ -344,7 +375,7 @@ def config_target(client, scope, base, scripts_dir, install, attribution, displa
         if client == "antigravity":
             merged = merge_antigravity(current, wanted, known)
         else:
-            merged = merge_grouped(current, wanted, client, scope, scripts_dir)
+            merged = merge_grouped(current, wanted, client, scope, scripts_dir, path)
             if client == "claude" and attribution and install:
                 merged = apply_claude_attribution(merged, notes)
         if doc is None and not merged:
@@ -384,7 +415,7 @@ def manifest_target(scripts_dir, clients, install, display):
         registered = dict((doc or {}).get("clients", {}))
         for client in clients:
             if install:
-                registered[client] = [e[0] for e in entries(client, "profile", scripts_dir)]
+                registered[client] = [h[0] for h in hook_specs(client, "profile")]
             else:
                 registered.pop(client, None)
         return {"clients": registered} if registered else None
