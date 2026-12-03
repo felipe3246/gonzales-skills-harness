@@ -67,8 +67,10 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
     - its event;
     - its group `matcher`;
     - `type: "command"`;
-    - the exact `command` (absolute script path under the managed scripts
-      folder plus `--client <client>`).
+    - the exact `command`: the generated launcher (see "Generated commands"),
+      or the exact command line that earlier versions, up to `de880b3`,
+      generated. Install replaces those older lines, and uninstall removes
+      them.
   - Antigravity: only the known keys (`gonzales-harness-guard-git-policy`
     and the others generated here).
     - Unknown keys that share the prefix are kept.
@@ -115,32 +117,64 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
 | Kiro (CLI V3) | `~/.kiro/hooks/gonzales-harness-profile.json` | `.kiro/hooks/gonzales-harness-project.json` |
 | Antigravity | `~/.gemini/config/hooks.json` | `.agents/hooks.json` |
 
+### Generated commands
+
+Every registered command is a short POSIX `sh` launcher. It never runs the
+user's command and only checks files.
+
+- **Normal case:** if the hook script and `lib/hook_io.py` are both
+  readable, the launcher runs `python3 -B <script> --client <client>`.
+- **Active but damaged install:** if either file is missing or unreadable
+  but the client's hook file still names the script, the launcher prints a
+  diagnostic to stderr:
+  - it names the hook and the hook file;
+  - for a profile hook, it says to re-run `hooks/install_hooks.py` or use
+    `--uninstall`;
+  - for a project hook, it says to restore `hooks/` or use `--project .
+    --uninstall`.
+
+  After the diagnostic, the `PreToolUse` guards still deny (Claude Code JSON
+  deny, Antigravity `deny`, exit 2 elsewhere). The other hooks return the
+  client's no-op output, so a broken `Stop`, `PostToolUse` or `PreCompact`
+  hook never blocks or loops.
+- **No longer declared:** if the hook file no longer names the script (a
+  checkout of another revision while a session is open, or an uninstall
+  during a session), the launcher returns the no-op output and the client's
+  normal policy applies.
+
+Changing these commands needs a new `/hooks` trust review in Codex.
+
 ### Project hooks and the "one decision" rule
 
 The project files register `guard_canonical_sources` and `guard_git_policy`.
 When the profile install is also present, the client invokes **both**
-`guard_git_policy` copies. The project copy runs with `--defer-to-profile`
-and returns no decision (it stays silent), so only one decision takes
-effect. In Claude Code this was observed headless: two invocations, one
-denial (see the status table above).
+`guard_git_policy` copies. The project copy runs with `--defer-to-profile`.
 
-The project copy stays silent only when all of these hold:
+**Claude Code** is the only client where the project copy steps aside. A
+real headless session showed both copies invoked and exactly one effective
+decision (see the status table above). The project copy stays silent only
+when all of these hold:
 
-- the client's live profile config registers the guard with the generated
-  event, matcher, `type: "command"` and exact command;
-- the entry is enabled;
-- both published files, the script and `lib/hook_io.py`, exist and are
-  readable.
+- Claude Code's active user settings, `$CLAUDE_CONFIG_DIR/settings.json` (or
+  `~/.claude/settings.json` when that variable is unset), register the
+  guard under `PreToolUse` / `Bash` with `type: "command"` and the exact
+  generated launcher;
+- that launcher points at that same settings file;
+- `disableAllHooks` is not `true`;
+- both published files, the script and `lib/hook_io.py`, are readable.
 
-Anything incomplete or ambiguous keeps the project copy deciding, and
-`installed.json` is not trusted for this.
+A settings file that merely exists, an entry that is incomplete or
+ambiguous, or `installed.json` alone keeps the project copy deciding.
 
-| Client | Extra condition for the project copy to stay silent |
-|---|---|
-| Claude Code | `disableAllHooks` is not `true` |
-| Kiro | the file is `version: v1`, and the hook has `trigger: PreToolUse`, `matcher: shell`, a `command` action, and is not disabled |
-| Antigravity | the key is not `"enabled": false` |
-| Codex | **never silent**: profile hooks only run after a `/hooks` trust review that a hook cannot check. The project copy always decides, and two denials are preferred over none |
+**Codex, Kiro and Antigravity:** the project copy always decides, because
+no hook can prove that the profile copy is active:
+
+- Codex needs a `/hooks` trust review that cannot be checked from a hook;
+- Kiro and Antigravity have no observed activation.
+
+With both installs present, these clients can therefore report two
+decisions for the same command, for example two denials. How each client
+combines two decisions has not been measured.
 
 The deferral check reads the default scripts folder only. With a custom
 `--scripts-dir`, the project copy keeps deciding.
@@ -160,14 +194,35 @@ pushes, or approves the push, directly.
 ### How the push context and destination are resolved (local only)
 
 The hook reads only local Git metadata. It never contacts a remote and never
-runs the user's command.
+runs or evaluates the user's command.
 
+- **Reading the command line:** a small lexer splits it into simple
+  commands. It is not a shell interpreter.
+  - It handles quotes, backslashes, comments, line continuations, control
+    operators and redirections (`2>&1`, `>file` and `&>` are not
+    arguments).
+  - It handles heredocs and here-strings: their text becomes the command's
+    stdin.
+  - The commands inside `$(...)` and backquotes are checked as well.
+  - Commands after `if`, `then`, `elif`, `else`, `do`, `while`, `until`,
+    `{` and `!` are recognized.
+  - Arguments of other commands (`echo`, `printf`, `grep`), quoted text and
+    comments are never read as commands.
+- **Dynamic words:** each word records whether the shell would expand it at
+  run time: `$VAR`, `${...}`, `$(...)`, backquotes, or an unquoted glob.
+  - A push whose remote, refspec or option is dynamic fails safe (ask,
+    `force_ask` or deny).
+  - So does a command that mentions git or gh but cannot be parsed.
+  - Literal words, quoted or not, keep their normal decision.
 - **Working directory:** the payload's `cwd`.
   - A literal `cd <path>` before the push in the same command moves it.
-  - These make the context unknown: `cd` with variables, globs or `-`,
-    `pushd`/`popd`, a `cd` combined with a subshell, a `GIT_DIR`-like
-    environment prefix, and `env` with options.
-  - The hook is not a shell interpreter.
+    The same working directory is used to read a relative `-F` message
+    file.
+  - These make the context unknown: `cd` with a dynamic word or `-`,
+    `pushd`/`popd`, a `cd` once a subshell or command group has appeared, a
+    `GIT_DIR`-like environment prefix, and `env` with options.
+  - An unknown context fails safe for a push. For a commit, a relative or
+    dynamic `-F` file in an unknown location asks.
 - **Repository:**
   - `git -C`, `-c`, `--git-dir`, `--work-tree`, `--namespace` and
     `--config-env` are replayed, in their original order, on the read-only
@@ -256,7 +311,9 @@ The "already warned" marker is created with
     releases.
 - **`guard_git_policy`:**
   - It reads only the effective message: `git commit -m/--message`,
-    `--trailer`, `-F/--file` (a heredoc fed to `-F -` included), and
+    `--trailer` (with `:` or Git's `=` separator), `-F/--file` (a heredoc or
+    here-string fed to `-F -` included, a relative file after a literal
+    `cd`), and
     `gh pr create --title/--body/--body-file`.
   - It does not inspect PR tools outside the shell (MCP or harness PR
     tools), `eval`, editor-composed messages, or scripts that run git
