@@ -27,6 +27,11 @@ effect. Anything not listed as observed is still pending.
 | Kiro CLI V3 | Not measured. | Discovery, activation and effect. |
 | Antigravity | Not measured. | Discovery, activation and effect, including whether `PostToolUse` output reaches the model. |
 
+At `91cb150`, Claude Code 2.1.334 also ran the profile's Stop hook with a
+launcher-created scratch registry. In a headless session, the local mock
+received the registered file's path once. The client invoked Stop a second
+time and finished the turn.
+
 Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
