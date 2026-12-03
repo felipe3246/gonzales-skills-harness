@@ -39,7 +39,9 @@ and the limitations below say so.
 ## Installer
 
 ```bash
-python3 hooks/install_hooks.py --client all --home "$TMP_HOME" --dry-run
+tmp_home=$(mktemp -d) && physical_home=$(cd "$tmp_home" && pwd -P) &&
+  python3 hooks/install_hooks.py --client all --home "$physical_home" --dry-run
+rmdir "$tmp_home"
 python3 hooks/install_hooks.py --client claude --client codex [--empty-claude-attribution]
 python3 hooks/install_hooks.py --client all --uninstall
 python3 hooks/install_hooks.py --client all --project .   # this repository's project hooks
@@ -50,6 +52,9 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   **before** registering them. It then lists the registered clients in
   `installed.json`, which only decides when the published scripts can be
   removed.
+  To move a profile installation, uninstall its clients using the original
+  `--scripts-dir` before installing them in the new directory. Shared client
+  settings files can remain as empty JSON objects after uninstall.
 - **Ownership:** a managed entry is recognized only through schema fields.
   Anything else, including a lookalike, is a third-party entry and is kept.
   - Claude Code and Codex: a handler is managed only when all of these match
@@ -182,12 +187,28 @@ runs the user's command.
 
 ## Scratch registry (Stop)
 
-1. Create the private folder: `mkdir -m 700 -p "${TMPDIR:-/tmp}/gonzales-harness-$(id -u)"`.
-2. Append every scratch path you create, one absolute path per line, to
-   `scratch-<session_id>` inside it. The session id is the `conversationId`
-   in Antigravity.
-3. At `Stop`, the hook lists the paths that still exist, at most once for
-   the same set of paths.
+The Stop reminder checks paths registered for the current session. To use it
+with the profile installation, create a private registry and pass its path to
+one client process. For example, launch Claude Code from the same shell:
+
+```sh
+scratch_hook="$HOME/.local/share/gonzales-harness/hooks/scripts/check_scratch_cleanup.py"
+registry=$(python3 -B "$scratch_hook" --new-registry) &&
+  GONZALES_SCRATCH_REGISTRY="$registry" claude
+```
+
+The same convention works when the launcher passes the variable to both
+the hook and the agent's shell. The installed guidelines tell the agent to
+append one absolute scratch path per line. Each launch gets its own
+registry. At Stop, the hook reports each set of remaining paths once.
+After the session closes, the launcher can remove its registry and any
+adjacent `<registry>.warned-*` files.
+
+Without the launcher variable, the hook reads
+`${TMPDIR:-/tmp}/gonzales-harness-<uid>/scratch-<session_id>`. Antigravity
+supplies this ID as `conversationId`. Register paths this way only when
+the shell knows the session ID. A session with no registered paths gets
+no reminder.
 
 The folder and the registry are ignored, with a note on stderr, when any of
 these holds:

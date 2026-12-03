@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Stop hook (Principle 5): warn once when registered scratch files remain.
 
-Protocol: while working, the agent appends every scratch path it creates, one
-absolute path per line, to $TMPDIR/gonzales-harness-<uid>/scratch-<session_id>
-("#" starts a comment). The folder must be private to the user (mode 0700,
+The agent appends one absolute scratch path per line to the session's
+GONZALES_SCRATCH_REGISTRY, if supplied by the launcher, or to
+$TMPDIR/gonzales-harness-<uid>/scratch-<session_id> when the ID is known.
+Lines starting with "#" are comments. The folder must be private to the user (mode 0700,
 owned by them, not a symlink; create it with `mkdir -m 700`), and the
 registry a regular file owned by the user; anything else is ignored. At Stop
 this hook lists the registered paths that still exist and asks the agent,
@@ -18,11 +19,14 @@ Stop condition (no infinite Stop loop):
     O_NOFOLLOW, so an existing (or planted) marker means "already warned".
 
 Usage: check_scratch_cleanup.py --client claude|codex|kiro|antigravity
+       check_scratch_cleanup.py --new-registry
 """
 import hashlib
 import os
 from pathlib import Path
+import re
 import sys
+import tempfile
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import hook_io  # noqa: E402
@@ -31,7 +35,15 @@ MAX_LISTED = 20
 
 
 def registry_path(session_id):
-    return hook_io.private_dir() / f"scratch-{hook_io.safe_name(session_id)}"
+    directory = hook_io.private_dir()
+    supplied = os.environ.get("GONZALES_SCRATCH_REGISTRY")
+    if not supplied:
+        return directory / f"scratch-{hook_io.safe_name(session_id)}"
+    path = Path(supplied)
+    if (path.parent not in (directory, directory.resolve())
+            or not re.fullmatch(r"scratch-[A-Za-z0-9_-]+", path.name)):
+        raise hook_io.UnsafePath(f"GONZALES_SCRATCH_REGISTRY must name a scratch file inside {directory}")
+    return directory / path.name
 
 
 def leftovers(registry):
@@ -79,4 +91,13 @@ def handle(event, args):
 
 
 if __name__ == "__main__":
-    sys.exit(hook_io.run(handle, "Stop", __doc__.splitlines()[0]))
+    if sys.argv[1:] == ["--new-registry"]:
+        try:
+            fd, path = tempfile.mkstemp(prefix="scratch-", dir=hook_io.private_dir())
+            os.close(fd)
+            print(path)
+        except (OSError, hook_io.UnsafePath) as exc:
+            sys.exit(f"could not create scratch registry: {exc}")
+    else:
+        sys.exit(hook_io.run(handle, "Stop", "Check registered scratch at Stop. "
+                             "Use --new-registry alone to create a registry for a session."))

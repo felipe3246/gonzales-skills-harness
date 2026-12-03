@@ -1353,6 +1353,7 @@ class ScratchCleanupStopTest(TempDirTest):
         self.tmpdir = self.tmp / "private-tmp"
         self.tmpdir.mkdir()
         self.env = dict(os.environ, TMPDIR=str(self.tmpdir))
+        self.env.pop("GONZALES_SCRATCH_REGISTRY", None)
         self.scratch = self.write("scratch/probe.py", "print(1)\n")
         self.private = self.tmpdir / f"gonzales-harness-{os.getuid()}"
         self.private.mkdir(mode=0o700)
@@ -1389,6 +1390,29 @@ class ScratchCleanupStopTest(TempDirTest):
         for client in ("claude", "codex", "antigravity"):
             with self.subTest(client=client):
                 self.assertFalse(self.continues(client, self.stop(client, active=True)))
+
+    def test_session_launcher_can_supply_a_private_registry(self):
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                created = subprocess.run([sys.executable, "-B", str(SCRIPTS / "check_scratch_cleanup.py"),
+                                          "--new-registry"], env=self.env, capture_output=True,
+                                         text=True, check=True)
+                registry = Path(created.stdout.strip())
+                self.assertEqual(registry.parent, self.private)
+                self.assertEqual(registry.stat().st_mode & 0o777, 0o600)
+                self.env["GONZALES_SCRATCH_REGISTRY"] = str(registry)
+                registry.write_text(str(self.scratch) + "\n")
+                first = self.stop(client, session="unknown-to-the-shell")
+                self.assertTrue(self.continues(client, first))
+                self.assertIn(str(self.scratch), first.stdout)
+                self.assertFalse(self.continues(client, self.stop(client, session="unknown-to-the-shell")))
+
+    def test_explicit_registry_must_belong_to_the_private_directory(self):
+        registry = self.write("scratch-outside", str(self.scratch) + "\n")
+        self.env["GONZALES_SCRATCH_REGISTRY"] = str(registry)
+        result = self.stop("claude", session="other")
+        self.assertFalse(self.continues("claude", result))
+        self.assertIn("ignored", result.stderr)
 
     def test_no_registry_or_clean_registry_stops_quietly(self):
         self.assertFalse(self.continues("claude", self.stop("claude", session="other")))
