@@ -72,15 +72,19 @@ these rules natively when a matching file is touched.
 
 `.gitignore` keeps `CLAUDE.md` untracked on purpose (it holds personal,
 local instructions). In a clean clone with no `CLAUDE.md`,
-`.claude/CLAUDE.md` or `CLAUDE.local.md`, Claude Code v2.1.277+ reads this
-`AGENTS.md` directly. If you keep any of those local files, import this map
-from it (Claude Code resolves imports relative to the importing file):
-`@AGENTS.md` in a root `CLAUDE.md` or `CLAUDE.local.md`, and `@../AGENTS.md`
-in `.claude/CLAUDE.md`.
+`.claude/CLAUDE.md` or `CLAUDE.local.md` in the working directory or an
+ancestor directory, Claude Code v2.1.277+ reads this `AGENTS.md` directly.
+If you keep any of those local files, import this map from it (Claude Code
+resolves imports relative to the importing file): `@AGENTS.md` in a root
+`CLAUDE.md` or `CLAUDE.local.md`, and `@../AGENTS.md` in `.claude/CLAUDE.md`.
 
-## Known client caveat
+## Known client caveats
 
-Kiro documents that it loads every nested `AGENTS.md` in the workspace as
-always-included steering, so opening this repository in Kiro may also load
-`guidelines/AGENTS.md` (a duplicate of `~/.kiro/steering/project-guidelines.md`
-when installed). This is documented behavior, not yet verified in a real session.
+- Kiro documents that it loads every nested `AGENTS.md` in the workspace as
+  always-included steering, so opening this repository in Kiro may also load
+  `guidelines/AGENTS.md` (a duplicate of `~/.kiro/steering/project-guidelines.md`
+  when installed).
+- Claude Code (in a clean clone reading `AGENTS.md`) documents loading nested
+  `AGENTS.md` files on demand when reading files under that subdirectory, which
+  also applies to `guidelines/AGENTS.md`.
+- Both behaviors are documented; real-session verification is still pending.

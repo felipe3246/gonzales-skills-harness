@@ -9,8 +9,13 @@ catalog packages available for each client.
 
 ## What's in here
 
+- `AGENTS.md` — concise repository map for coding agents (Claude Code v2.1.277+,
+  Codex, Kiro, Antigravity).
 - `skills/` — the canonical copy of every skill, one directory per skill,
-  each with a `SKILL.md`. This is the only place you edit.
+  each with a `SKILL.md`. Edit skills only here.
+- `rules/` — canonical file-scoped rules for this repository, projected into
+  `.claude/rules/`, `.agents/rules/`, and `.kiro/steering/` by
+  `scripts/sync_project_configs.py`. Edit rules only here.
 - `guidelines/AGENTS.md` — always-on coding guidelines (Karpathy's four
   principles, the `ub-mode` coding contract for implementation workflows,
   plus my additions), installed into each tool's global instruction file.
@@ -352,6 +357,14 @@ that reads a bundled reference, and `research` with a subagent. Runtime
 checks also remain for Context7 library lookup and a Stripe read operation
 in both clients, a Superpowers skill in Antigravity, and a public Terraform
 provider lookup through Docker in Kiro.
+
+Interactive-session verification also remains pending for Phase 1 project
+discovery across all four clients: `AGENTS.md` discovery in a clean clone vs.
+a checkout with a local `CLAUDE.md`, starting at the root vs. a subdirectory,
+glob-scoped rule activation on matching vs. non-matching files (Claude Code
+loaded `.claude/rules/docs-parity.md` when reading `README.md` during
+development; Codex, Kiro, and Antigravity sessions remain pending), and
+nested `guidelines/AGENTS.md` behavior in Kiro and Claude Code.
 
 ## Suggested, not installed
 

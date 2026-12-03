@@ -19,7 +19,10 @@ globs:
 - `disable-model-invocation: true` in `SKILL.md` and
   `policy.allow_implicit_invocation: false` in `agents/openai.yaml` must agree;
   change both together.
-- Do not add frontmatter keys that `skills/skill-creator/scripts/quick_validate.py`
-  rejects without updating that validator first.
+- `skills/skill-creator/scripts/quick_validate.py` allows only the upstream
+  Agent Skills keys (`name`, `description`, `license`, `allowed-tools`,
+  `metadata`, `compatibility`), while existing skills also use `argument-hint`
+  and `disable-model-invocation`. Before introducing any further frontmatter
+  keys (such as `hooks`), check and align that validator explicitly.
 - Edit only `skills/`; `.claude/skills/`, `.agents/skills/` and `.kiro/skills/`
   are symlinks. Verify with `python3 -m unittest tests.test_skill_payloads`.
