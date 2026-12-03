@@ -26,8 +26,8 @@ CODEX_ANTHROPIC_PLUGINS = (
     "code-review", "context7", "frontend-design", "playwright", "ralph-loop", "terraform",
 )
 NATIVE_PLUGINS = {
-    "agy": ("plugin", "antigravity-plugins-partners", ("context7", "stripe", "superpowers")),
-    "kiro-cli": ("powers", "", ("context7", "stripe", "terraform")),
+    "agy": ("plugin", "antigravity-plugins-partners", ("context7", "superpowers")),
+    "kiro-cli": ("powers", "", ("context7", "terraform")),
 }
 NATIVE_PROBES = {
     "agy": ["agy", "plugin", "--help"],
@@ -43,7 +43,7 @@ def native_installs(cli):
 
 
 def all_catalog_calls():
-    claude_ids = (*CODEX_ANTHROPIC_PLUGINS, "stripe", "superdesign", "superpowers")
+    claude_ids = (*CODEX_ANTHROPIC_PLUGINS, "superdesign", "superpowers")
     return [
         ["claude", "plugin", "marketplace", "add", ANTHROPIC_SOURCE, "--scope", "user"],
         *[["claude", "plugin", "install", f"{plugin}@{ANTHROPIC_MARKET}", "--scope", "user", "-y"]
@@ -53,7 +53,6 @@ def all_catalog_calls():
           for plugin in CODEX_ANTHROPIC_PLUGINS],
         ["codex", "plugin", "marketplace", "add", "superdesigndev/superdesign-skill"],
         ["codex", "plugin", "add", "superdesign@superdesign"],
-        ["codex", "plugin", "add", "stripe@openai-api-curated"],
         ["codex", "plugin", "add", "superpowers@openai-api-curated"],
         *NATIVE_PROBES.values(),
         *native_installs("agy"), *native_installs("kiro-cli"),
@@ -951,13 +950,13 @@ exec /bin/cp "$@"
         for cli, reason in cases:
             with self.subTest(cli=cli, reason=reason):
                 Path(self.env["CALL_LOG"]).unlink(missing_ok=True)
-                self.env["FAIL_CALL"] = json.dumps(native_installs(cli)[1])
+                self.env["FAIL_CALL"] = json.dumps(native_installs(cli)[0])
                 self.env["FAIL_REASON"] = reason
                 result = self.setup_cli("--antigravity", "--kiro", "--with-plugins")
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(reason, result.stderr)
                 label = "Antigravity" if cli == "agy" else "Kiro"
-                self.assertIn(f"{label} / stripe", result.stderr)
+                self.assertIn(f"{label} / context7", result.stderr)
                 if cli == "agy":
                     summary = result.stderr.partition("Falhas na configuração")[2]
                     self.assertIn("login no agy", summary)
@@ -965,7 +964,7 @@ exec /bin/cp "$@"
                 self.assertNotIn("Pronto.", result.stdout)
                 calls = self.plugin_calls()
                 self.assertCountEqual(calls, [*NATIVE_PROBES.values(), *expected])
-                _, failed, following = native_installs(cli)
+                failed, following = native_installs(cli)
                 self.assertIn(following, calls[calls.index(failed) + 1:])
                 for flag in ("antigravity", "kiro"):
                     _, skills, rules = DESTINATIONS[flag]

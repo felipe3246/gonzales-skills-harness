@@ -572,14 +572,13 @@ install_marketplace_plugins() {
 install_claude_plugins() {
   echo "== Plugins: Claude Code =="
   install_marketplace_plugins "Claude Code" claude claude-plugins-official anthropics/claude-plugins-official \
-    code-review context7 frontend-design playwright ralph-loop stripe superdesign superpowers terraform
+    code-review context7 frontend-design playwright ralph-loop superdesign superpowers terraform
   echo
 }
 
 install_codex_plugins() {
   echo "== Plugins: Codex =="
   install_plugin Codex superpowers codex plugin add superpowers@openai-api-curated
-  install_plugin Codex stripe codex plugin add stripe@openai-api-curated
   install_marketplace_plugins Codex codex claude-plugins-official anthropics/claude-plugins-official \
     code-review context7 frontend-design playwright ralph-loop terraform
   install_marketplace_plugins Codex codex superdesign superdesigndev/superdesign-skill superdesign
@@ -593,7 +592,7 @@ install_antigravity_plugins() {
     agy plugin --help 2>&1 | grep -E '^[[:space:]]*install[[:space:]]' >/dev/null; }; then
     unavailable="agy plugin install indisponível. Consulte o catálogo do Antigravity."
   fi
-  for id in context7 stripe superpowers; do
+  for id in context7 superpowers; do
     if [ -n "$unavailable" ]; then
       record_failure Antigravity "$id" "$unavailable"
     else
@@ -610,7 +609,7 @@ install_kiro_plugins() {
     kiro-cli powers install --help >/dev/null 2>&1; }; then
     unavailable="kiro-cli powers install indisponível. Abra Powers na IDE."
   fi
-  for id in context7 stripe terraform; do
+  for id in context7 terraform; do
     if [ -n "$unavailable" ]; then
       record_failure Kiro "$id" "$unavailable"
     else

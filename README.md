@@ -292,7 +292,6 @@ selection. For manual setup, register the repository with
 | `frontend-design` | Guides typography, layout, and visual design for interfaces | `/plugin install frontend-design@claude-plugins-official` | `codex plugin add frontend-design@claude-plugins-official` | Skill included in basic setup | Skill included in basic setup |
 | `playwright` | Automates browsers and reads screenshots, network activity, and console output | `/plugin install playwright@claude-plugins-official` | `codex plugin add playwright@claude-plugins-official` | Configure Microsoft's Playwright MCP. [Microsoft](https://github.com/microsoft/playwright-mcp#installation) | Configure the same server from the [Kiro MCP directory](https://kiro.dev/mcp/#mcp-playwright) |
 | `ralph-loop` | Repeats a task in the same session until completion or cancellation | `/plugin install ralph-loop@claude-plugins-official` | `codex plugin add ralph-loop@claude-plugins-official` | Adapt the `Stop` hook, local state, transcript access, and cancellation | Adapt the `Agent Stop` hook, state, transcript access, continuation, and cancellation. [Kiro hooks](https://kiro.dev/docs/hooks/types/#agent-stop) |
-| `stripe` | Provides Stripe tools and integration guidance for payments, Connect, and Apps | `/plugin install stripe@claude-plugins-official` | `codex plugin add stripe@openai-api-curated` | `agy plugin install stripe@antigravity-plugins-partners` | `kiro-cli powers install stripe` |
 | `superdesign` | Builds and compares designs for pages, slides, and posters on a canvas | `/plugin install superdesign@claude-plugins-official` | `codex plugin marketplace add superdesigndev/superdesign-skill`<br>`codex plugin add superdesign@superdesign` | Add the vendor's skill and CLI, then run `superdesign login` | Add the vendor's skill and CLI, then run `superdesign login`. [Superdesign](https://github.com/superdesigndev/superdesign-skill) |
 | `superpowers` | Provides workflows for brainstorming, planning, TDD, debugging, and code review | `/plugin install superpowers@claude-plugins-official` | `codex plugin add superpowers@openai-api-curated` | `agy plugin install superpowers@antigravity-plugins-partners` | Import the vendor's skills and adapt startup behavior from Claude's `SessionStart` hook. [Skills and hooks](https://github.com/obra/superpowers) |
 | `terraform` | Accesses Terraform Registry providers, modules, policies, and HCP Terraform workspaces | `/plugin install terraform@claude-plugins-official` | `codex plugin add terraform@claude-plugins-official` | Configure [HashiCorp's Terraform MCP server](https://github.com/hashicorp/terraform-mcp-server) | `kiro-cli powers install terraform`. The server runs in Docker. |
@@ -318,13 +317,6 @@ prompt. Kiro IDE 1.4.26+ shows Powers installed from the CLI in
 its *Powers* panel, where you can also install them directly.
 [Antigravity marketplace](https://antigravity.google/docs/marketplace/) · [Kiro CLI 2.25.0](https://kiro.dev/changelog/cli/2-25/) · [Kiro Powers installation](https://kiro.dev/docs/powers/installation/)
 
-Stripe's published Agent Plugin for Kiro at version 8.4.5 includes Stripe
-MCP and the `connect-recommend`, `connect-required-verification-information`,
-`metronome`, `stripe-apps`, `stripe-best-practices`, `stripe-bfcm-dashboard`,
-`stripe-directory`, `stripe-docs`, `stripe-implementation-planner`,
-`stripe-pay`, and `stripe-projects` skills.
-[Stripe Agent Plugin source](https://github.com/stripe/ai/tree/d4b19a989bf12bdbd4d42de1f9bfd3aec56fd9da/providers/agent-plugins/plugin)
-
 Configure standalone MCP servers in `~/.gemini/config/mcp_config.json`
 (Antigravity) or `~/.kiro/settings/mcp.json` (Kiro). Check existing server
 entries before enabling the same integration through a catalog package.
@@ -341,17 +333,17 @@ errors. The CLI checks below used fresh profiles.
 
 | Surface | Observed | Pending |
 |---|---|---|
-| Antigravity CLI 1.5.13 | A local fixture reinstalled as one enabled plugin. The three partner installs returned `unknown marketplace` with an empty plugin list in the signed-out profile. `/skills` requested sign-in in both the checkout and an empty project. | Authenticated catalog install and repetition. Confirm project and global discovery and rule loading. |
-| Kiro CLI 2.37.0, V3 chat | Context7, Stripe 8.4.5, and Terraform installed from the catalog and updated on the second run. One of each remained on disk. V3 chat required login in both projects. | Confirm project and global discovery, rules, and Power activation in an authenticated V3 session. |
+| Antigravity CLI 1.5.13 | A local fixture reinstalled as one enabled plugin. The partner installs returned `unknown marketplace` with an empty plugin list in the signed-out profile. `/skills` requested sign-in in both the checkout and an empty project. | Authenticated catalog install and repetition. Confirm project and global discovery and rule loading. |
+| Kiro CLI 2.37.0, V3 chat | Context7 and Terraform installed from the catalog and updated on the second run. One of each remained on disk. V3 chat required login in both projects. | Confirm project and global discovery, rules, and Power activation in an authenticated V3 session. |
 | Antigravity App 2.36.0 and Antigravity IDE | App bundle version inspected. | Discovery, rules, and chat activation in reserved sessions on both surfaces. |
 | Kiro IDE 1.4.121 | IDE bundle version inspected. | Discovery, rules, and the installed Power panel in a reserved session. |
 
 Signed-in chat still needs to exercise explicit and description-based
 invocation of `grill-me`, `grill-with-docs`, `handoff`, and `teach`, a skill
 that reads a bundled reference, and `research` with a subagent. Runtime
-checks also remain for Context7 library lookup and a Stripe read operation
-in both clients, a Superpowers skill in Antigravity, and a public Terraform
-provider lookup through Docker in Kiro.
+checks also remain for Context7 library lookup in both clients, a
+Superpowers skill in Antigravity, and a public Terraform provider lookup
+through Docker in Kiro.
 
 ## Suggested, not installed
 
