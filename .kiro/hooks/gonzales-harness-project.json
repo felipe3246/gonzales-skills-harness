@@ -1,0 +1,25 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "gonzales-harness-guard-git-policy",
+      "trigger": "PreToolUse",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "python3 -B \"$(git rev-parse --show-toplevel)/hooks/scripts/guard_git_policy.py\" --client kiro --defer-to-profile"
+      },
+      "timeout": 30
+    },
+    {
+      "name": "gonzales-harness-guard-canonical-sources",
+      "trigger": "PreToolUse",
+      "matcher": "write",
+      "action": {
+        "type": "command",
+        "command": "python3 -B \"$(git rev-parse --show-toplevel)/hooks/scripts/guard_canonical_sources.py\" --client kiro"
+      },
+      "timeout": 30
+    }
+  ]
+}

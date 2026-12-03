@@ -1,0 +1,74 @@
+{
+  "description": "Opt-in, per-project example of ub-mode quality gates after edits (formatter, linter, crapper, dryer). Not installed by hooks/install_hooks.py or setup.sh. Copy the block for your client into that client's project hook file, replace every REPLACE_ME command with your project's real tools, and keep commands fast: they run after every matching edit. In Codex, review the new hook in /hooks before it runs.",
+  "claude": {
+    "file": ".claude/settings.json",
+    "hooks": {
+      "PostToolUse": [
+        {
+          "matcher": "Write|Edit|MultiEdit",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "REPLACE_ME: e.g. ruff format . && ruff check . && (command -v crapper >/dev/null && crapper || true) && (command -v dryer >/dev/null && dryer || true)",
+              "timeout": 120
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "codex": {
+    "file": ".codex/hooks.json",
+    "hooks": {
+      "PostToolUse": [
+        {
+          "matcher": "apply_patch|Edit|Write",
+          "hooks": [
+            {
+              "type": "command",
+              "command": "REPLACE_ME: e.g. ruff format . && ruff check .",
+              "timeout": 120
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "kiro": {
+    "file": ".kiro/hooks/ub-mode-post-edit.json",
+    "content": {
+      "version": "v1",
+      "hooks": [
+        {
+          "name": "ub-mode-post-edit",
+          "trigger": "PostToolUse",
+          "matcher": "write",
+          "action": {
+            "type": "command",
+            "command": "REPLACE_ME: e.g. ruff format . && ruff check ."
+          },
+          "timeout": 120
+        }
+      ]
+    }
+  },
+  "antigravity": {
+    "file": ".agents/hooks.json",
+    "content": {
+      "ub-mode-post-edit": {
+        "PostToolUse": [
+          {
+            "matcher": "write_file|edit_file|write_to_file|replace_file_content|multi_replace_file_content",
+            "hooks": [
+              {
+                "type": "command",
+                "command": "REPLACE_ME: e.g. ruff format . && ruff check .",
+                "timeout": 120
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

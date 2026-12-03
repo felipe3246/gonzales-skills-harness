@@ -863,5 +863,65 @@ class ScratchCleanupStopTest(TempDirTest):
         self.assertEqual(results, [True, False, False, False, False])
 
 
+PROJECT_FILES = (".claude/settings.json", ".codex/hooks.json",
+                 ".kiro/hooks/gonzales-harness-project.json", ".agents/hooks.json")
+
+
+class ProjectHooksTest(TempDirTest):
+    def test_committed_project_hook_files_match_the_installer(self):
+        for rel in PROJECT_FILES:
+            self.write(rel, (ROOT / rel).read_text(encoding="utf-8"))
+        out = io.StringIO()
+        with redirect_stdout(out):
+            code = install_hooks.main(["--client", "all", "--project", str(self.tmp), "--dry-run"])
+        self.assertEqual(code, 0)
+        self.assertEqual(out.getvalue().count("unchanged"), 4, out.getvalue())
+
+    def test_project_hooks_are_valid_and_point_at_existing_scripts(self):
+        for rel in PROJECT_FILES:
+            with self.subTest(rel=rel):
+                text = (ROOT / rel).read_text(encoding="utf-8")
+                json.loads(text)
+                names = set(re.findall(r"hooks/scripts/(\w+)\.py", text))
+                self.assertEqual(names, {"guard_git_policy", "guard_canonical_sources"})
+                for name in names:
+                    self.assertTrue((SCRIPTS / f"{name}.py").is_file())
+                self.assertIn("guard_git_policy.py\\\" --client", text)
+                self.assertIn("--defer-to-profile", text)
+                self.assertNotIn(".local/share", text)
+
+    def test_project_and_profile_sets_do_not_run_twice(self):
+        for client in CLIENTS:
+            profile = {e[0] for e in install_hooks.entries(client, "profile", Path("/x"))}
+            project = {e[0] for e in install_hooks.entries(client, "project", None)}
+            self.assertEqual(profile & project, {"guard_git_policy"})
+            self.assertNotIn("guard_canonical_sources", profile)
+            for entry in install_hooks.entries(client, "project", None):
+                self.assertEqual("--defer-to-profile" in entry[3], entry[0] == "guard_git_policy")
+
+    def test_project_guard_defers_when_profile_registered_it(self):
+        home = self.tmp / "home"
+        out = io.StringIO()
+        with redirect_stdout(out):
+            self.assertEqual(install_hooks.main(["--client", "claude", "--home", str(home)]), 0)
+        command = json.loads((ROOT / ".claude/settings.json").read_text())["hooks"]["PreToolUse"][0]["hooks"][0]["command"]
+        payload = shell_payload("claude", 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"',
+                                self.tmp)
+        env = dict(os.environ, HOME=str(home), CLAUDE_PROJECT_DIR=str(ROOT))
+        result = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), text=True,
+                                capture_output=True, env=env)
+        self.assertEqual(decision_of("claude", result), "allow", "profile copy runs instead")
+        env["HOME"] = str(self.tmp / "empty-home")
+        result = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), text=True,
+                                capture_output=True, env=env)
+        self.assertEqual(decision_of("claude", result), "deny")
+
+    def test_post_edit_template_is_opt_in_and_valid(self):
+        template = json.loads((HOOKS / "templates/ub-mode-post-edit.json").read_text(encoding="utf-8"))
+        self.assertEqual(set(template) - {"description"}, set(CLIENTS))
+        self.assertIn("Opt-in", template["description"])
+        self.assertNotIn("templates", (HOOKS / "install_hooks.py").read_text(encoding="utf-8"))
+
+
 if __name__ == "__main__":
     unittest.main()
