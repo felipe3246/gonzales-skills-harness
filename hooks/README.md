@@ -24,7 +24,7 @@ effect. Anything not listed as observed is still pending.
 |---|---|---|
 | Claude Code 2.1.334 | Headless runs at `6a4ca258` and `bea2cb1` used a temporary `HOME`, the installed profile hooks, the project's `.claude/settings.json` and a local mock of the Messages API. For a `git commit --dry-run` with an AI trailer, `--include-hook-events` showed two `PreToolUse:Bash` invocations. The project copy deferred to the profile, and the mock received the reason for exactly one denial. The Stop check is described below. | Interactive sessions and hooks beyond these two cases. |
 | Codex CLI 0.173.0 | At `7d7f30f`, app-server `hooks/list` reported 5 enabled hooks (3 profile, 2 project) awaiting trust in a disposable profile and project. Reviewing the profile's Git guard in `/hooks` changed it to `trusted`. The other four kept their `untrusted` status. In `codex exec`, the trusted guard denied a `git commit --dry-run` with an AI trailer and the local Responses API mock received its reason. | Execution of the remaining four hooks. |
-| Kiro CLI V3 | Not measured. | Discovery, activation and effect. |
+| Kiro CLI V3 | At `469a03f`, `kiro-cli 2.37.0` started a V3 ACP session with the hooks installed in a disposable profile and project. The client requested an access token. Without credentials, the server advertised no `_kiro/hooks/list` method and the session updates did not identify any managed hook. | Discovery, activation and effect in a session that exposes hooks. |
 | Antigravity | Not measured. | Discovery, activation and effect, including whether `PostToolUse` output reaches the model. |
 
 At `91cb150`, Claude Code 2.1.334 also ran the profile's Stop hook with a
@@ -150,9 +150,9 @@ The deferral check reads the default scripts folder only. With a custom
 | Situation | Claude Code | Codex | Kiro | Antigravity |
 |---|---|---|---|---|
 | Deny | JSON `permissionDecision: "deny"` | exit 2 + stderr | exit 2 + stderr | `{"decision": "deny"}` |
-| Push to default branch, or unknown context or destination | `ask` | deny (Codex does not support `ask` yet) | deny (no `PreToolUse` ask contract documented) | `force_ask` (plain `ask` would honor a cached "Always Allow") |
+| Push to default branch, or unknown context or destination | `ask` | deny (Codex does not support `ask` yet) | deny using exit 2 across supported V3 versions | `force_ask` (plain `ask` would honor a cached "Always Allow") |
 | `PostToolUse` problem | `{"decision": "block", "reason"}` | `{"decision": "block", "reason"}` | exit 1 + stderr (shown as a warning; the tool already ran) | `{}`; message on stderr only |
-| `Stop` reminder | `decision: block`, guarded by `stop_hook_active` | same, guarded by `stop_hook_active` | `{"decision": "block", "reason"}` on exit 0, **inferred** (see the Kiro limitations), bounded by the warn-once marker | `decision: continue`, guarded by `continuationActive` |
+| `Stop` reminder | `decision: block`, guarded by `stop_hook_active` | same, guarded by `stop_hook_active` | `decision: block` with a reason on exit 0, bounded by the warn-once marker | `decision: continue`, guarded by `continuationActive` |
 
 No environment variable authorizes a push to the default branch. The user
 pushes, or approves the push, directly.
@@ -238,14 +238,15 @@ The "already warned" marker is created with
     `execute_pwsh`, `fs_write`, `fs_append`, `str_replace` and
     `delete_file`, plus the `shell` and `write` aliases. The installer
     registers the category matchers `shell` and `write`.
-  - `PreToolUse` deny uses exit 2. Kiro's docs disagree about other non-zero
-    codes: the actions page says any non-zero exit blocks, the review
-    reports that CLI V3 only warns. So an internal hook error (exit 1) may
-    block or only warn.
-  - **`Agent Stop` is inferred, not documented.** Kiro documents the output
-    contract only for V3 `SubagentStop` (`{"decision": "block", "reason"}`).
-    The hook uses the same shape for `Stop`, and the warn-once marker
-    prevents a loop either way.
+  - The CLI V3 reference specifies that `PreToolUse` exit 2 blocks the call.
+    Other non-zero codes display a warning and let it proceed. CLI 3.4.0
+    introduced a structured `ask` that keeps the usual permission prompt.
+    The guard uses exit 2 so older V3 versions enforce the policy as well.
+    [Pre Tool Use](https://kiro.dev/docs/hooks/types/#pre-tool-use)
+  - For `Stop`, the CLI V3 reference specifies that `decision: "block"`
+    with a `reason` on stdout and exit 0 starts another agent turn. The
+    scratch hook records each reminder before requesting that turn. Its
+    effect in a Kiro session is pending. [Agent Stop](https://kiro.dev/docs/hooks/types/#agent-stop)
   - No per-OS command field is documented. Commands are POSIX (`python3`,
     `$(git rev-parse …)`), and Windows without a POSIX shell is unsupported.
 - **Antigravity:**

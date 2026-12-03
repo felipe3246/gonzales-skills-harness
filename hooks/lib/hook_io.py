@@ -20,11 +20,11 @@ Output contracts:
                  supported by Codex, so it is downgraded to deny).
                  PostToolUse/Stop feedback: {"decision": "block", "reason"};
                  Stop must always print JSON on exit 0.
-    kiro         PreToolUse deny: exit 2 + stderr. No PreToolUse "ask" contract is
-                 documented, so "ask" becomes deny. PostToolUse problem: exit 1
-                 + stderr (a warning, the tool already ran). Stop continuation:
-                 {"decision": "block", "reason"} on exit 0 (the documented V3
-                 SubagentStop shape); plain stdout on exit 0 just ends the turn.
+    kiro         PreToolUse deny: exit 2 + stderr. The guard also uses exit 2
+                 for "ask" to cover V3 versions before structured decisions.
+                 PostToolUse problem: exit 1 + stderr (a warning after the
+                 tool ran). Stop continuation: {"decision": "block", "reason"}
+                 on exit 0. Plain stdout on exit 0 ends the turn.
     antigravity  PreToolUse: {"decision": "allow"|"force_ask"|"deny", "reason"}
                  ("ask" is sent as "force_ask" so a cached "Always Allow" cannot
                  skip the confirmation).
@@ -256,7 +256,7 @@ def pre_tool_decision(event, decision, reason):
         return noop(event)
     if decision == "ask" and event.client not in SUPPORTS_ASK:
         decision = "deny"
-        reason = (f"{reason} This client cannot ask for confirmation, so the action is "
+        reason = (f"{reason} This hook cannot ask for confirmation, so the action is "
                   "blocked: the user must run or approve it directly.")
     if event.client == "claude":
         return HookResult(_json({"hookSpecificOutput": {
