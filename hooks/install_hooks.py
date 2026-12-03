@@ -9,15 +9,15 @@ Profile scope (default, --home DIR):
          codex        <home>/.codex/hooks.json              ("hooks" groups)
          kiro         <home>/.kiro/hooks/gonzales-harness-profile.json (dedicated v1 file)
          antigravity  <home>/.gemini/config/hooks.json      (named keys gonzales-harness-*)
-    3. record the registered hooks in <scripts-dir>/installed.json, which the
-       project copy of guard_git_policy uses to avoid running twice.
+    3. record the registered clients in <scripts-dir>/installed.json so the
+       shared scripts can be removed when the last client is uninstalled.
 Project scope (--project ROOT): registers this repository's project hooks in
 .claude/settings.json, .codex/hooks.json, .kiro/hooks/gonzales-harness-project.json
 and .agents/hooks.json, pointing at ROOT/hooks/scripts (nothing is published).
 
-Managed entries are recognized only through schema fields: the handler
-"command" path (claude, codex), the hook key prefix (antigravity) or the
-dedicated file name (kiro). Third-party hooks are kept untouched.
+Managed entries match the generated handler, event and matcher (claude,
+codex), a known key and its handler (antigravity), or a recognized hook
+in the dedicated file (kiro). Third-party hooks are kept untouched.
 
 Safety: every target is read and validated before anything is written; the
 run refuses (exit 2, no change) on malformed JSON, duplicate keys, symlinked

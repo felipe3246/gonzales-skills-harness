@@ -59,6 +59,7 @@ REPLAYED_GIT_OPTS = {"-C", "-c", "--git-dir", "--work-tree", "--namespace", "--c
 PUSH_OPTS_WITH_VALUE = {"-o", "--push-option", "--receive-pack", "--exec"}
 GIT_CONTEXT_ENV = re.compile(r"^GIT_(DIR|WORK_TREE|COMMON_DIR|NAMESPACE|CONFIG\w*|INDEX_FILE)=")
 WRAPPERS = {"command", "builtin", "exec", "nohup", "time", "env", "sudo"}
+ASSIGNMENT_PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 MENTIONS_GIT = re.compile(r"(?:^|[\s;&|(`$])(?:git|gh)(?:\s|$)")
 PUSH_MODES = {"nothing", "current", "upstream", "tracking", "simple", "matching"}
@@ -72,12 +73,14 @@ class Word(str):
     dynamic: the shell would expand part of it at run time (parameter, command
     or arithmetic substitution, backquotes, or an unquoted glob), so its real
     value is unknown here. quoted: some part of it was quoted or escaped.
+    assignment: the source starts with a literal, unquoted NAME=.
     """
 
-    def __new__(cls, text, dynamic=False, quoted=False):
+    def __new__(cls, text, dynamic=False, quoted=False, assignment=False):
         word = str.__new__(cls, text)
         word.dynamic = dynamic
         word.quoted = quoted
+        word.assignment = assignment
         return word
 
 
@@ -90,10 +93,11 @@ class Command(object):
     environment prefix may change which repository git uses, and the working
     directory it runs in (None when it cannot be known)."""
 
-    def __init__(self, words, stdin="", opaque_context=False):
+    def __init__(self, words, stdin="", substitutions=()):
         self.words = words
         self.stdin = stdin
-        self.opaque_context = opaque_context
+        self.substitutions = substitutions
+        self.opaque_context = False
         self.cwd = None
 
 
@@ -113,7 +117,7 @@ class Lexer(object):
     Handles quotes, backslashes, comments, line continuations, control
     operators, redirections (their targets are dropped), heredocs and
     here-strings (their text becomes the command's stdin), and the commands
-    inside $(...) and backquotes (reported as separate commands).
+    inside command and process substitutions (each in its own shell).
     """
 
     def __init__(self, text):
@@ -133,17 +137,17 @@ class Lexer(object):
         """Commands up to the end of input, or up to an unmatched `stop` (")")."""
         commands, words, pending, nested = [], [], [], []
         state = {"stdin": ""}
+        parens = 0
 
         def finish():
-            commands.extend(nested)
-            del nested[:]
-            if words:
-                command = Command(list(words), state["stdin"])
+            if words or nested:
+                command = Command(list(words), state["stdin"], list(nested))
                 commands.append(command)
                 for item in pending:
                     if item[2] is None:
                         item[2] = command
             del words[:]
+            del nested[:]
             state["stdin"] = ""
 
         while self.i < len(self.text):
@@ -161,21 +165,22 @@ class Lexer(object):
                 self.read_heredoc_bodies(pending)
             elif self.startswith("&>"):
                 self.i += 3 if self.startswith("&>>") else 2
-                self.read_word(required=True)
+                self.read_word(required=True, nested=nested)
             elif c in ";&|":
                 operator = next(op for op in CONTROL_OPERATORS if self.startswith(op))
                 self.i += len(operator)
                 finish()
-            elif c == ")" and stop:
+            elif c == ")" and stop and parens == 0:
                 self.i += 1
                 finish()
                 return commands
             elif c in "()":
                 self.i += 1
+                parens += 1 if c == "(" else -1
                 finish()
                 commands.append(SUBSHELL)
             elif self.at_redirection():
-                self.read_redirection(state, pending)
+                self.read_redirection(state, pending, nested)
             else:
                 start = self.i
                 word = self.read_word(nested=nested)
@@ -198,14 +203,15 @@ class Lexer(object):
         index = self.i
         while index < len(self.text) and self.text[index].isdigit():
             index += 1
-        return index < len(self.text) and self.text[index] in "<>"
+        return (index < len(self.text) and self.text[index] in "<>"
+                and not self.text.startswith("(", index + 1))
 
-    def read_redirection(self, state, pending):
+    def read_redirection(self, state, pending, nested):
         while self.peek().isdigit():
             self.i += 1
         operator = next(op for op in REDIRECTIONS if self.startswith(op))
         self.i += len(operator)
-        target = self.read_word(required=True)
+        target = self.read_word(required=True, nested=None if operator in ("<<", "<<-") else nested)
         if operator in ("<<", "<<-"):
             pending.append([str(target), operator == "<<-", None, state])
         elif operator == "<<<":
@@ -233,11 +239,17 @@ class Lexer(object):
 
     def read_word(self, required=False, nested=None):
         self.skip_blanks()
+        start = self.i
         parts, dynamic, quoted = [], False, False
         nested = nested if nested is not None else []
-        while self.i < len(self.text) and self.peek() not in META:
+        while self.i < len(self.text):
             c = self.peek()
-            if c == "'":
+            if c in "<>" and self.peek(1) == "(":
+                parts.append(self.read_child_shell(nested))
+                dynamic = True
+            elif c in META:
+                break
+            elif c == "'":
                 end = self.text.find("'", self.i + 1)
                 if end < 0:
                     raise ParseError("unterminated single quote")
@@ -247,6 +259,8 @@ class Lexer(object):
                 text, is_dynamic = self.read_double_quoted(nested)
                 parts.append(text)
                 dynamic, quoted = dynamic or is_dynamic, True
+            elif c == "\\" and self.peek(1) == "\n":
+                self.i += 2
             elif c == "\\":
                 parts.append(self.peek(1))
                 self.i, quoted = self.i + 2, True
@@ -263,7 +277,8 @@ class Lexer(object):
                 self.i += 1
         if required and not parts and not quoted:
             raise ParseError("missing word after a redirection")
-        return Word("".join(parts), dynamic, quoted)
+        source = self.text[start:self.i].replace("\\\n", "")
+        return Word("".join(parts), dynamic, quoted, bool(ASSIGNMENT_PREFIX.match(source)))
 
     def read_double_quoted(self, nested):
         self.i += 1
@@ -304,15 +319,12 @@ class Lexer(object):
                 end += 2 if self.text[end] == "\\" else 1
             if end >= len(self.text):
                 raise ParseError("unterminated backquote")
-            nested.extend(Lexer(self.text[self.i + 1:end]).parse())
+            nested.append(Lexer(self.text[self.i + 1:end]).parse())
             self.i = end + 1
         elif self.startswith("$(("):
             self.i = self.matching(self.i + 3, "(", ")", 2)
         elif self.startswith("$("):
-            inner = Lexer(self.text)
-            inner.i = self.i + 2
-            nested.extend(inner.parse(stop=")"))
-            self.i = inner.i
+            return self.read_child_shell(nested), True
         elif self.startswith("${"):
             self.i = self.matching(self.i + 2, "{", "}", 1)
         else:
@@ -325,6 +337,13 @@ class Lexer(object):
             else:
                 return "$", False
         return self.text[start:self.i], True
+
+    def read_child_shell(self, nested):
+        """Keep each $(...), <(...) or >(...) in a separate execution scope."""
+        start = self.i
+        self.i += 2
+        nested.append(self.parse(stop=")"))
+        return self.text[start:self.i]
 
     def matching(self, index, opening, closing, count):
         depth = count
@@ -339,34 +358,17 @@ class Lexer(object):
         raise ParseError(f"unterminated {opening}")
 
 
-def parse_shell(text):
-    """Simple commands of a command line (raises ParseError); `sh -c 'literal'` is
-    parsed as well. Nothing is evaluated or executed."""
-    commands = []
-    for command in Lexer(text).parse():
-        if command is SUBSHELL:
-            commands.append(command)
-            continue
-        words, opaque = strip_wrappers(command.words)
-        if len(words) >= 3 and Path(words[0]).name in SHELLS and words[1] in ("-c", "-lc") \
-                and not words[2].dynamic:
-            commands.extend(parse_shell(words[2]))
-            continue
-        if words:
-            commands.append(Command(words, command.stdin, opaque))
-    return commands
-
-
 def strip_wrappers(words):
     """Drop env assignments and wrappers; report if they may change git's context."""
-    index, opaque = 0, False
+    index, opaque, env_args = 0, False, False
     while index < len(words):
         word = words[index]
-        if not word.quoted and re.match(r"^[A-Za-z_][A-Za-z0-9_]*=", word):
+        if word.assignment or (env_args and ASSIGNMENT_PREFIX.match(word)):
             opaque = opaque or bool(GIT_CONTEXT_ENV.match(word))
             index += 1
         elif Path(word).name in WRAPPERS:
             wrapper = Path(word).name
+            env_args = wrapper == "env"
             index += 1
             while index < len(words) and words[index].startswith("-"):
                 opaque = opaque or wrapper == "env"
@@ -394,23 +396,39 @@ def next_cwd(command, cwd, subshell_seen):
     return os.path.normpath(os.path.join(cwd, target))
 
 
-def assign_contexts(commands, cwd):
-    """Set each command's working directory, following literal `cd` steps.
+def commands_in_context(commands, cwd, opaque_context=False):
+    """Yield commands with their working directories, following literal `cd` steps.
 
     Unknown (None) after a dynamic `cd`, `cd -`, pushd/popd, or any `cd` once a
-    subshell or command group has been seen (its scope is not tracked)."""
+    parenthesized group has been seen. Each substitution and literal `sh -c`
+    inherits the caller's directory and leaves its changes in the child shell."""
     context, subshell_seen = cwd, False
     for command in commands:
         if command is SUBSHELL:
             subshell_seen = True
             continue
+        for child in command.substitutions:
+            yield from commands_in_context(child, context, opaque_context)
+        words, opaque = strip_wrappers(command.words)
+        if not words:
+            continue
+        command.words = words
         command.cwd = context
-        name = Path(command.words[0]).name
+        command.opaque_context = opaque_context or opaque
+        name = Path(words[0]).name
+        if name in SHELLS and len(words) >= 3 and words[1] in ("-c", "-lc") and not words[2].dynamic:
+            yield from commands_in_context(Lexer(words[2]).parse(), context, command.opaque_context)
+            continue
+        yield command
         if name == "cd":
             context = next_cwd(command, context, subshell_seen)
         elif name in ("pushd", "popd"):
             context = None
-    return commands
+
+
+def parse_shell(text, cwd):
+    """Read a command line in its starting directory without executing it."""
+    return list(commands_in_context(Lexer(text).parse(), cwd))
 
 
 class GitCall(object):
@@ -552,8 +570,6 @@ def check_attribution(commands):
     """(AI attribution problems, reasons a message could not be inspected)."""
     problems, unknown = [], []
     for command in commands:
-        if command is SUBSHELL:
-            continue
         for text in message_texts(command):
             if text is None:
                 unknown.append("a commit or PR message file cannot be located from the "
@@ -565,7 +581,7 @@ def check_attribution(commands):
 
 # ---------------------------------------------------------------- push
 
-def git(call, *args):
+def git_query(call, *args):
     """Run a local, read-only git query in the command's own context.
 
     The command's cwd comes first, then its repository-selecting global options
@@ -573,11 +589,15 @@ def git(call, *args):
     """
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
     try:
-        result = subprocess.run(["git", "-C", call.cwd] + call.global_args + list(args),
-                                capture_output=True, text=True, timeout=10, env=env)
+        return subprocess.run(["git", "-C", call.cwd] + call.global_args + list(args),
+                              capture_output=True, text=True, timeout=10, env=env)
     except (OSError, subprocess.TimeoutExpired):
-        return ""
-    return result.stdout.strip() if result.returncode == 0 else ""
+        return None
+
+
+def git(call, *args):
+    result = git_query(call, *args)
+    return result.stdout.strip() if result is not None and result.returncode == 0 else ""
 
 
 def config(call, key, every=False):
@@ -642,8 +662,12 @@ def refspec_branches(specs, call, current, mode, remote):
         if not target:
             continue
         explicit_dst = ":" in spec
-        if not explicit_dst and not git(call, "rev-parse", "--verify", "--quiet", f"refs/heads/{target}"):
-            continue  # a tag or other non-branch name
+        if not explicit_dst:
+            result = git_query(call, "show-ref", "--verify", "--quiet", f"refs/heads/{target}")
+            if result is None or result.returncode not in (0, 1):
+                return Destination(remote, unknown="local branch metadata could not be read")
+            if result.returncode == 1:
+                continue
         if not explicit_dst and mode in ("upstream", "tracking"):
             merge = config(call, f"branch.{target}.merge")
             if merge.startswith("refs/heads/"):
@@ -715,8 +739,6 @@ def push_problem(call):
 def check_push(commands):
     """A push whose context or operands are not literal fails safe."""
     for command in commands:
-        if command is SUBSHELL:
-            continue
         call = git_call(command.words, command.cwd or "/")
         if not call or call.subcommand != "push":
             continue
@@ -803,7 +825,7 @@ def handle(event, args):
     if event.kind != "shell" or (args.defer_to_profile and profile_guard_active(event.client)):
         return hook_io.noop(event)
     try:
-        commands = assign_contexts(parse_shell(event.command), event.cwd)
+        commands = parse_shell(event.command, event.cwd)
     except ParseError as exc:
         if MENTIONS_GIT.search(event.command):
             return hook_io.pre_tool_decision(event, "ask", (

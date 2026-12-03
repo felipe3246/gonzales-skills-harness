@@ -19,6 +19,7 @@ import io
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
 import install_hooks  # noqa: E402
+from scripts import guard_git_policy  # noqa: E402
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks" / "lib"))
 import hook_io  # noqa: E402
 
@@ -480,6 +481,50 @@ class PushContextTest(TempDirTest):
         self.assertEqual(self.decide("claude", f"{current} --repo other origin"), "ask")
         self.assertEqual(self.decide("codex", "git -C ../b push --repo=other develop"), "deny",
                          "'develop' is the repository here, whose default is unknown")
+
+
+class ShellContextTest(TempDirTest):
+    """Check command positions and working directories without running the shell."""
+
+    def commands(self, text):
+        return guard_git_policy.parse_shell(text, "/work")
+
+    def test_assignment_name_and_equals_are_literal_but_value_can_be_quoted(self):
+        for prefix in ('LABEL="two words"', "FIRST='' SECOND='x y'", 'LABEL=a\\ b',
+                       'env "LABEL=two words"', 'env LABEL="$VALUE"', 'LA\\\nBEL="v"'):
+            with self.subTest(prefix=prefix):
+                command, = self.commands(prefix + " printf ok")
+                self.assertEqual(command.words, ["printf", "ok"])
+        for prefix in ('"LABEL=x"', "'LABEL'=x", "LABEL\\=x"):
+            with self.subTest(prefix=prefix):
+                command, = self.commands(prefix + " printf ok")
+                self.assertEqual(command.words, ["LABEL=x", "printf", "ok"])
+
+    def test_repository_environment_is_opaque_in_a_child_shell(self):
+        command, = self.commands("""GIT_DIR="metadata" sh -c 'git status'""")
+        self.assertEqual(command.words, ["git", "status"])
+        self.assertTrue(command.opaque_context)
+
+    def test_each_child_shell_inherits_but_does_not_change_the_parent_directory(self):
+        for children in ('printf "$(cd a; pwd)" "$(cd b; pwd)"',
+                         'printf `cd a; pwd` `cd b; pwd`',
+                         "sh -c 'cd a; pwd'; sh -c 'cd b; pwd'",
+                         'printf <(cd a; pwd) >(cd b; pwd)',
+                         'cat < <(cd a; pwd) > >(cd b; pwd)'):
+            with self.subTest(children=children):
+                commands = self.commands("cd parent; " + children + "; pwd")
+                self.assertEqual([command.cwd for command in commands if command.words == ["pwd"]],
+                                 ["/work/parent/a", "/work/parent/b", "/work/parent"])
+
+    def test_an_unknown_child_directory_stays_in_that_child(self):
+        commands = self.commands("""cd parent; sh -c 'cd "$WHERE"; printf "$(pwd)"; pwd'; pwd""")
+        self.assertEqual([command.cwd for command in commands if command.words == ["pwd"]],
+                         [None, None, "/work/parent"])
+
+    def test_failed_ref_lookup_preserves_uncertainty(self):
+        call = guard_git_policy.GitCall(str(self.tmp), [], "push", [])
+        dest = guard_git_policy.refspec_branches(["topic"], call, "", "simple", "origin")
+        self.assertTrue(dest.unknown)
 
 
 class ShellParserContractTest(TempDirTest):

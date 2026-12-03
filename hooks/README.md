@@ -203,13 +203,17 @@ runs or evaluates the user's command.
     arguments).
   - It handles heredocs and here-strings: their text becomes the command's
     stdin.
-  - The commands inside `$(...)` and backquotes are checked as well.
+  - It recognizes leading environment assignments with quoted or unquoted
+    values. With `env`, assignments are read after shell quote removal.
+  - It also checks commands inside `$(...)`, backquotes, `<(...)` and
+    `>(...)`, including substitutions used as redirection targets.
   - Commands after `if`, `then`, `elif`, `else`, `do`, `while`, `until`,
     `{` and `!` are recognized.
   - Arguments of other commands (`echo`, `printf`, `grep`), quoted text and
     comments are never read as commands.
 - **Dynamic words:** each word records whether the shell would expand it at
-  run time: `$VAR`, `${...}`, `$(...)`, backquotes, or an unquoted glob.
+  run time: `$VAR`, `${...}`, `$(...)`, backquotes, process substitutions,
+  or an unquoted glob.
   - A push whose remote, refspec or option is dynamic fails safe (ask,
     `force_ask` or deny).
   - So does a command that mentions git or gh but cannot be parsed.
@@ -218,6 +222,8 @@ runs or evaluates the user's command.
   - A literal `cd <path>` before the push in the same command moves it.
     The same working directory is used to read a relative `-F` message
     file.
+  - Each command substitution, process substitution and literal `sh -c`
+    starts in the caller's directory. A `cd` inside it applies only there.
   - These make the context unknown: `cd` with a dynamic word or `-`,
     `pushd`/`popd`, a `cd` once a subshell or command group has appeared, a
     `GIT_DIR`-like environment prefix, and `env` with options.
@@ -226,7 +232,8 @@ runs or evaluates the user's command.
 - **Repository:**
   - `git -C`, `-c`, `--git-dir`, `--work-tree`, `--namespace` and
     `--config-env` are replayed, in their original order, on the read-only
-    queries (`config`, `symbolic-ref`, `rev-parse`).
+    queries (`config`, `symbolic-ref`, `show-ref`). When a local branch
+    lookup fails, the guard reports that the destination is unknown.
   - Other global options, such as `--exec-path`, are never replayed.
 - **Remote:** as in git, an explicit `<repository>` argument wins over
   `--repo`. Then come `branch.<b>.pushRemote`, `remote.pushDefault`,
