@@ -22,8 +22,8 @@ effect. Anything not listed as observed is still pending.
 
 | Client | Observed | Pending |
 |---|---|---|
-| Claude Code 2.1.334 | Headless run with the profile install and the project `.claude/settings.json` from commit 6a4ca258, in a temporary `HOME`. The Messages API was a local loopback mock; no real account was used. One case: Bash received a `git commit --dry-run` with an AI trailer. `--include-hook-events` showed two `PreToolUse:Bash` invocations, one silent (the deferring project copy) and one with the guard's denial. The run recorded exactly one denial, and its reason reached the mock API. | Interactive sessions. The other hooks and events. Repeat the measurement on the final commit. |
-| Codex CLI 0.173.0 | Discovery only. With the profile install of 6a4ca258 in a temporary `HOME` and a disposable trusted Git project, app-server `hooks/list` found 5 entries (3 profile, 2 project). All were `enabled=true` and `trustStatus=untrusted`, with no warnings or errors. Hook trust was not bypassed. | Approval in `/hooks`, execution and effect. Repeat on the final commit. |
+| Claude Code 2.1.334 | Headless runs at `6a4ca258` and `bea2cb1` used a temporary `HOME`, the installed profile hooks, the project's `.claude/settings.json` and a local mock of the Messages API. For a `git commit --dry-run` with an AI trailer, `--include-hook-events` showed two `PreToolUse:Bash` invocations. The project copy deferred to the profile, and the mock received the reason for exactly one denial. | Interactive sessions and the other hooks and events. |
+| Codex CLI 0.173.0 | At `6a4ca258` and `bea2cb1`, app-server `hooks/list` found 5 entries (3 profile, 2 project) in a temporary `HOME` with a disposable trusted Git project. All five showed `enabled=true` and `trustStatus=untrusted`. The client reported zero warnings or errors. | Approval in `/hooks`, execution and effect. |
 | Kiro CLI V3 | Not measured. | Discovery, activation and effect. |
 | Antigravity | Not measured. | Discovery, activation and effect, including whether `PostToolUse` output reaches the model. |
 
