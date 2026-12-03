@@ -1,7 +1,11 @@
+import importlib.util
+import math
 import os
 from pathlib import Path
 import re
 import shlex
+import shutil
+import sys
 import tempfile
 import unittest
 
@@ -10,18 +14,38 @@ ROOT = Path(__file__).resolve().parents[1]
 SKILLS = ROOT / "skills"
 PROJECT_SKILL_DIRS = (".claude/skills", ".agents/skills", ".kiro/skills")
 BODY_LIMIT = 24000
+# Claude Code keeps ~5,000 tokens per invoked skill after compaction; warn early.
+TOKEN_WARNING = 4500
+# Skills already over the warning; Phase 4 trims them. New offenders fail.
+KNOWN_OVER_TOKEN_WARNING = {"diagram-design", "drawio", "skill-creator"}
 BLOCK_SCALARS = (">", ">-", ">+", "|", "|-", "|+")
-LINK = re.compile(r"\[[^\]]*\]\(\s*<?([^)\s>]+)>?(?:\s+\"[^\"]*\")?\s*\)")
+INLINE_LINK = re.compile(
+    r"\]\(\s*(?:<([^>\n]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
+REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(?:<([^>\n]*)>|(\S+))")
 SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
-FENCE = re.compile(r"^\s*(`{3,}|~{3,})")
+FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+_spec = importlib.util.spec_from_file_location(
+    "sync_project_configs", ROOT / "scripts" / "sync_project_configs.py")
+_sync = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_sync)
+
+
+def parse_scalar(raw):
+    """Shared strict YAML scalar decoding (scripts/sync_project_configs.py)."""
+    try:
+        return _sync.parse_scalar(raw)
+    except _sync.SyncError as exc:
+        raise ValueError(str(exc)) from None
 
 
 def parse_frontmatter(data):
     """Split SKILL.md bytes into (top-level frontmatter dict, body bytes).
 
-    Stdlib-only subset of YAML: top-level `key: value` pairs, quoted
-    scalars and folded/literal block scalars. Indented lines under a key
-    (nested maps, block text) belong to that key and are joined.
+    Stdlib-only subset of YAML: top-level `key: value` pairs with plain,
+    single- or double-quoted scalars, and folded/literal block scalars.
+    Indented lines under a key (nested maps, block text) are joined into
+    that key's value. Duplicate keys and unclosed quotes raise ValueError.
     """
     if not data.startswith(b"---\n"):
         raise ValueError("frontmatter must start with '---' on the first line")
@@ -38,35 +62,83 @@ def parse_frontmatter(data):
         if not sep or key in fields:
             raise ValueError(f"bad or duplicate frontmatter line: {line!r}")
         value = value.strip()
-        fields[key] = "" if value in BLOCK_SCALARS else value.strip("\"'")
+        fields[key] = "" if value in BLOCK_SCALARS else parse_scalar(value)
     return fields, body
 
 
-def relative_links(markdown):
-    """Yield link targets that point at local files, outside fenced code."""
-    in_fence = None
+def outside_fences(markdown):
+    """Yield lines that are not inside fenced code blocks (CommonMark fences)."""
+    fence = None
     for line in markdown.split("\n"):
-        fence = FENCE.match(line)
-        if fence:
-            marker = fence.group(1)[0]
-            in_fence = None if in_fence == marker else (in_fence or marker)
-            continue
-        if in_fence:
-            continue
-        for target in LINK.findall(re.sub(r"`[^`]*`", "", line)):
-            if not target.startswith("#") and not SCHEME.match(target):
+        match = FENCE.match(line)
+        if fence is None and match and not (match.group(1)[0] == "`" and "`" in match.group(2)):
+            fence = match.group(1)
+        elif fence is not None:
+            if (match and match.group(1)[0] == fence[0]
+                    and len(match.group(1)) >= len(fence) and not match.group(2).strip()):
+                fence = None
+        else:
+            yield line
+
+
+def relative_links(markdown):
+    """Yield inline and reference-definition targets that point at local files."""
+    for line in outside_fences(markdown):
+        line = re.sub(r"`[^`]*`", "", line)
+        found = INLINE_LINK.findall(line) + REFERENCE_LINK.findall(line)
+        for target in (angle or bare for angle, bare in found):
+            if target and not target.startswith("#") and not SCHEME.match(target):
                 yield target.split("#", 1)[0]
 
 
 def implicit_invocation_allowed(openai_yaml):
-    match = re.search(r"^\s+allow_implicit_invocation:\s*(\w+)", openai_yaml, re.M)
-    return not (match and match.group(1).lower() == "false")
+    """Read policy.allow_implicit_invocation (default true) from agents/openai.yaml."""
+    section = None
+    for line in openai_yaml.split("\n"):
+        if line[:1] not in (" ", "\t", "#", ""):
+            section = line.partition(":")[0].strip()
+            continue
+        key, _, value = line.strip().partition(":")
+        if section == "policy" and key == "allow_implicit_invocation":
+            return parse_scalar(value).lower() != "false"
+    return True
+
+
+def estimate_body_tokens(body):
+    """Deterministic rough estimate: ceil(UTF-8 characters / 4)."""
+    return math.ceil(len(body.decode("utf-8", errors="replace")) / 4)
+
+
+def over_token_warning(body):
+    return estimate_body_tokens(body) > TOKEN_WARNING
+
+
+def invocation_problems(skill_dir, fields):
+    disabled = fields.get("disable-model-invocation", "").lower() == "true"
+    openai = skill_dir / "agents" / "openai.yaml"
+    if not openai.is_file():
+        return ["disable-model-invocation: true needs agents/openai.yaml"] if disabled else []
+    if disabled == implicit_invocation_allowed(openai.read_text(encoding="utf-8")):
+        return ["disable-model-invocation and policy.allow_implicit_invocation disagree"]
+    return []
+
+
+def link_problems(skill_dir, text):
+    base, problems = skill_dir.resolve(), []
+    for target in relative_links(text):
+        resolved = (skill_dir / target).resolve()
+        if base not in resolved.parents or not resolved.is_file():
+            problems.append(f"broken link: {target}")
+    return problems
 
 
 def skill_problems(skill_dir):
     try:
         fields, body = parse_frontmatter((skill_dir / "SKILL.md").read_bytes())
-    except (OSError, ValueError, UnicodeDecodeError) as exc:
+        text = body.decode("utf-8")
+    except UnicodeDecodeError as exc:
+        return [f"not valid UTF-8: {exc}"]
+    except (OSError, ValueError) as exc:
         return [f"frontmatter: {exc}"]
     problems = []
     if fields.get("name") != skill_dir.name:
@@ -75,22 +147,11 @@ def skill_problems(skill_dir):
         problems.append("description is empty")
     if len(body) > BODY_LIMIT:
         problems.append(f"body is {len(body)} bytes (> {BODY_LIMIT})")
-    base = skill_dir.resolve()
-    for target in relative_links(body.decode("utf-8")):
-        resolved = (skill_dir / target).resolve()
-        if base not in resolved.parents or not resolved.is_file():
-            problems.append(f"broken link: {target}")
-    openai = skill_dir / "agents" / "openai.yaml"
-    if openai.is_file():
-        disabled = fields.get("disable-model-invocation", "").lower() == "true"
-        if disabled == implicit_invocation_allowed(openai.read_text(encoding="utf-8")):
-            problems.append("disable-model-invocation and allow_implicit_invocation disagree")
-    return problems
+    return problems + link_problems(skill_dir, text) + invocation_problems(skill_dir, fields)
 
 
-def setup_excluded_skills():
-    text = (ROOT / "setup.sh").read_text(encoding="utf-8")
-    match = re.search(r"^EXCLUDE_SKILLS=\(([^)]*)\)", text, re.M)
+def setup_excluded_skills(setup_text):
+    match = re.search(r"^EXCLUDE_SKILLS=\(([^)]*)\)", setup_text, re.M)
     return set(shlex.split(match.group(1))) if match else set()
 
 
@@ -102,9 +163,20 @@ class SkillPayloadTests(unittest.TestCase):
             with self.subTest(skill=skill.name):
                 self.assertEqual(skill_problems(skill), [])
 
+    def test_no_new_skill_exceeds_the_token_warning(self):
+        over = {}
+        for path in sorted(SKILLS.glob("*/SKILL.md")):
+            _, body = parse_frontmatter(path.read_bytes())
+            if over_token_warning(body):
+                over[path.parent.name] = estimate_body_tokens(body)
+        if over:
+            print(f"\nskills over ~{TOKEN_WARNING} estimated tokens: "
+                  + ", ".join(f"{name}={tokens}" for name, tokens in over.items()),
+                  file=sys.stderr)
+        self.assertLessEqual(set(over), KNOWN_OVER_TOKEN_WARNING)
+
     def test_project_skill_symlinks_mirror_skills(self):
-        excluded = setup_excluded_skills()
-        self.assertIn("reflect", excluded)
+        excluded = setup_excluded_skills((ROOT / "setup.sh").read_text(encoding="utf-8"))
         wanted = {p.parent.name for p in SKILLS.glob("*/SKILL.md")} - excluded
         for rel in PROJECT_SKILL_DIRS:
             with self.subTest(dir=rel):
@@ -169,6 +241,66 @@ class SkillCheckerTests(unittest.TestCase):
     def test_body_at_limit_is_accepted(self):
         self.write("name: demo\ndescription: d\n", "x" * BODY_LIMIT)
         self.assertEqual(skill_problems(self.skill), [])
+
+    def test_byte_limit_counts_utf8_bytes_not_characters(self):
+        self.write("name: demo\ndescription: d\n", "é" * (BODY_LIMIT // 2))
+        self.assertEqual(skill_problems(self.skill), [])
+        self.write("name: demo\ndescription: d\n", "é" * (BODY_LIMIT // 2) + "x")
+        self.assertIn("body is", skill_problems(self.skill)[0])
+
+    def test_invalid_utf8_body_is_reported(self):
+        (self.skill / "SKILL.md").write_bytes(b"---\nname: demo\ndescription: d\n---\n\xff\n")
+        problems = skill_problems(self.skill)
+        self.assertEqual(len(problems), 1, problems)
+        self.assertIn("UTF-8", problems[0])
+
+    def test_quoted_scalars_are_decoded_strictly(self):
+        fields, _ = parse_frontmatter(b"---\nname: 'it''s'\ndescription: \"a \\\"b\\\" \\\\\"\n---\n")
+        self.assertEqual(fields, {"name": "it's", "description": 'a "b" \\'})
+        for bad in (b"name: 'open\n", b'name: "open\n', b"name: 'a'b'\n"):
+            with self.subTest(bad=bad):
+                with self.assertRaises(ValueError):
+                    parse_frontmatter(b"---\n" + bad + b"---\n")
+
+    def test_longer_fences_and_link_forms(self):
+        body = ("````md\n```\n[inner](references/missing.md)\n```\n````\n"
+                "~~~\n```\n[tilde](references/missing.md)\n~~~\n"
+                "[spaced](<references/with space.md>) and [ref][r]\n\n"
+                "[r]: references/ok.md\n[gone]: references/gone.md \"title\"\n")
+        (self.skill / "references" / "with space.md").write_text("ok\n")
+        self.write("name: demo\ndescription: d\n", body)
+        self.assertEqual(skill_problems(self.skill), ["broken link: references/gone.md"])
+
+    def test_manual_invocation_requires_policy_in_openai_yaml(self):
+        front = "name: demo\ndescription: d\ndisable-model-invocation: true\n"
+        cases = {
+            "missing": None,
+            "outside policy": "interface:\n  allow_implicit_invocation: false\n",
+            "policy true": "policy:\n  allow_implicit_invocation: true\n",
+        }
+        for label, openai in cases.items():
+            with self.subTest(label=label):
+                if (self.skill / "agents").exists():
+                    shutil.rmtree(self.skill / "agents")
+                self.write(front, "Body.\n", openai)
+                problems = skill_problems(self.skill)
+                self.assertEqual(len(problems), 1, problems)
+                self.assertIn("invocation", problems[0])
+        shutil.rmtree(self.skill / "agents")
+        self.write(front, "Body.\n", "interface:\n  x: 1\npolicy:\n  allow_implicit_invocation: false\n")
+        self.assertEqual(skill_problems(self.skill), [])
+
+    def test_token_estimate_and_warning_threshold(self):
+        self.assertEqual(estimate_body_tokens(b""), 0)
+        self.assertEqual(estimate_body_tokens(b"abcde"), 2)
+        self.assertEqual(estimate_body_tokens("é".encode() * 8), 2)
+        self.assertFalse(over_token_warning(b"x" * (TOKEN_WARNING * 4)))
+        self.assertTrue(over_token_warning(b"x" * (TOKEN_WARNING * 4 + 1)))
+
+    def test_setup_exclusions_are_parsed(self):
+        self.assertEqual(setup_excluded_skills('A=1\nEXCLUDE_SKILLS=("a" "b c")\n'), {"a", "b c"})
+        self.assertEqual(setup_excluded_skills("EXCLUDE_SKILLS=()\n"), set())
+        self.assertEqual(setup_excluded_skills("nothing here\n"), set())
 
     def test_rejects_malformed_frontmatter(self):
         for label, text in {"no opener": "name: demo\n---\n", "no closer": "---\nname: demo\n",
