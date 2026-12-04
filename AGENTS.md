@@ -13,7 +13,8 @@ index; procedures live in skills, file-specific standards live in `rules/`.
 | `guidelines/AGENTS.md` | Global guidelines installed into every client's user scope |
 | `rules/<name>.md` | File-scoped project rules (`description` + `globs` frontmatter) |
 | `setup.sh` | The installer (user-scope copies + marked guidelines block) |
-| `agents/`, `hooks/` | Planned canonical subagents and hooks (later phases) |
+| `hooks/` | Canonical hook scripts, `hook_io` library and `install_hooks.py` (see `hooks/README.md`) |
+| `agents/` | Planned canonical subagents (later phase) |
 
 Note: `guidelines/AGENTS.md` is the *global* guidelines payload, not
 instructions for this repository.

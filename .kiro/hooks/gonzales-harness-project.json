@@ -1,0 +1,25 @@
+{
+  "version": "v1",
+  "hooks": [
+    {
+      "name": "gonzales-harness-guard-git-policy",
+      "trigger": "PreToolUse",
+      "matcher": "shell",
+      "action": {
+        "type": "command",
+        "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; s=\"$r/hooks/scripts/guard_git_policy.py\"; c=\"$r/.kiro/hooks/gonzales-harness-project.json\"; hook_status=0; grep -qsF gonzales-harness-kiro-PreToolUse-3e2cbfc08f29f8f57ae8d98aa1d1b651ebc0204649e9173d7c487c3d33acbf3d \"$c\" || hook_status=$?; if [ \"$hook_status\" -eq 1 ] || [ ! -e \"$c\" ]; then exit 0; fi; if [ \"$hook_status\" -eq 0 ] && [ -r \"$s\" ] && [ -r \"${s%/scripts/*}/lib/hook_io.py\" ]; then exec python3 -B \"$s\" --client kiro --defer-to-profile; fi; printf '%s\\n' 'gonzales-harness: check the registration of guard_git_policy in .kiro/hooks/gonzales-harness-project.json and the readability of its script and lib/hook_io.py; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall' >&2; exit 2"
+      },
+      "timeout": 30
+    },
+    {
+      "name": "gonzales-harness-guard-canonical-sources",
+      "trigger": "PreToolUse",
+      "matcher": "write",
+      "action": {
+        "type": "command",
+        "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; s=\"$r/hooks/scripts/guard_canonical_sources.py\"; c=\"$r/.kiro/hooks/gonzales-harness-project.json\"; hook_status=0; grep -qsF gonzales-harness-kiro-PreToolUse-6171c1cad5d0134eeaead50c497b317a381ae11c8197b3e7d395014ddc4f1ef3 \"$c\" || hook_status=$?; if [ \"$hook_status\" -eq 1 ] || [ ! -e \"$c\" ]; then exit 0; fi; if [ \"$hook_status\" -eq 0 ] && [ -r \"$s\" ] && [ -r \"${s%/scripts/*}/lib/hook_io.py\" ]; then exec python3 -B \"$s\" --client kiro; fi; printf '%s\\n' 'gonzales-harness: check the registration of guard_canonical_sources in .kiro/hooks/gonzales-harness-project.json and the readability of its script and lib/hook_io.py; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall' >&2; exit 2"
+      },
+      "timeout": 30
+    }
+  ]
+}

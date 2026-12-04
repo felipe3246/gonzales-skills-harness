@@ -29,6 +29,17 @@ if [ "$#" -eq 0 ]; then
   exit 2
 fi
 
+# Private scratch directory per run, so concurrent validations never share files.
+WORK_DIR="$(mktemp -d "${TMPDIR:-/tmp}/validate-drawio.XXXXXX")" || {
+  echo "cannot create a temporary directory" >&2
+  exit 2
+}
+trap 'rm -rf "$WORK_DIR"' EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
+WF_LOG="$WORK_DIR/well-formed.txt"
+XSD_LOG="$WORK_DIR/xsd.txt"
+
 fail_total=0
 
 for FILE in "$@"; do
@@ -43,11 +54,11 @@ for FILE in "$@"; do
 
   # 1. well-formedness
   if command -v xmllint >/dev/null 2>&1; then
-    if xmllint --noout "$FILE" 2>/tmp/_dio_wf.txt; then
+    if xmllint --noout "$FILE" 2>"$WF_LOG"; then
       echo "  ok    XML well-formed"
     else
       echo "  FAIL  XML not well-formed:"
-      sed 's/^/          /' /tmp/_dio_wf.txt
+      sed 's/^/          /' "$WF_LOG"
       failed=1
     fi
   else
@@ -64,17 +75,18 @@ for FILE in "$@"; do
 
   # 3. XSD
   if command -v xmllint >/dev/null 2>&1 && [ -f "$XSD" ]; then
-    if xmllint --noout --schema "$XSD" "$FILE" >/dev/null 2>/tmp/_dio_xsd.txt; then
+    if xmllint --noout --schema "$XSD" "$FILE" >/dev/null 2>"$XSD_LOG"; then
       echo "  ok    XSD valid"
     else
       echo "  FAIL  XSD invalid:"
-      grep -v 'validates$' /tmp/_dio_xsd.txt | sed 's/^/          /'
+      grep -v 'validates$' "$XSD_LOG" | sed 's/^/          /'
       failed=1
     fi
   fi
 
   # 4/5/6. structural + shape-name + style checks
-  if python3 - "$FILE" "$RESICONS" "$SHAPES" "$GROUPICONS" <<'PY'
+  # -I: isolated mode, so modules in the current folder are never imported.
+  if python3 -I - "$FILE" "$RESICONS" "$SHAPES" "$GROUPICONS" <<'PY'
 import re, sys, xml.etree.ElementTree as ET
 
 path, resicons_path, shapes_path, groups_path = sys.argv[1:5]
@@ -215,8 +227,6 @@ PY
     fail_total=$((fail_total + 1))
   fi
 done
-
-rm -f /tmp/_dio_wf.txt /tmp/_dio_xsd.txt
 
 if [ "$fail_total" -gt 0 ]; then
   echo

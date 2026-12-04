@@ -138,9 +138,9 @@ from them, repositories cloned only for reading, throwaway fixtures, build or
 export output outside the project, worktrees made for an experiment, files
 under the system temp directory.
 
-- Before reporting a task as done, delete the temporary work you created.
-  Prefer creating it under one dedicated directory so cleanup is a single
-  removal.
+- Keep scratch under one directory and delete it before reporting completion.
+  If the session provides `GONZALES_SCRATCH_REGISTRY`, append each scratch
+  directory or standalone scratch file to it, one absolute path per line.
 - When you delegate to sub-agents, put this instruction in their brief and
   check that they followed it. Sub-agents may not load these guidelines.
 - Delete only what you created as scratch. Never remove user files, project

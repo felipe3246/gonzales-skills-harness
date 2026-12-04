@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; s=\"$r/hooks/scripts/guard_git_policy.py\"; c=\"$r/.codex/hooks.json\"; hook_status=0; grep -qsF gonzales-harness-codex-PreToolUse-3e2cbfc08f29f8f57ae8d98aa1d1b651ebc0204649e9173d7c487c3d33acbf3d \"$c\" || hook_status=$?; if [ \"$hook_status\" -eq 1 ] || [ ! -e \"$c\" ]; then exit 0; fi; if [ \"$hook_status\" -eq 0 ] && [ -r \"$s\" ] && [ -r \"${s%/scripts/*}/lib/hook_io.py\" ]; then exec python3 -B \"$s\" --client codex --defer-to-profile; fi; printf '%s\\n' 'gonzales-harness: check the registration of guard_git_policy in .codex/hooks.json and the readability of its script and lib/hook_io.py; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall' >&2; exit 2",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "apply_patch|Edit|Write",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "r=\"$(git rev-parse --show-toplevel 2>/dev/null)\"; s=\"$r/hooks/scripts/guard_canonical_sources.py\"; c=\"$r/.codex/hooks.json\"; hook_status=0; grep -qsF gonzales-harness-codex-PreToolUse-6171c1cad5d0134eeaead50c497b317a381ae11c8197b3e7d395014ddc4f1ef3 \"$c\" || hook_status=$?; if [ \"$hook_status\" -eq 1 ] || [ ! -e \"$c\" ]; then exit 0; fi; if [ \"$hook_status\" -eq 0 ] && [ -r \"$s\" ] && [ -r \"${s%/scripts/*}/lib/hook_io.py\" ]; then exec python3 -B \"$s\" --client codex; fi; printf '%s\\n' 'gonzales-harness: check the registration of guard_canonical_sources in .codex/hooks.json and the readability of its script and lib/hook_io.py; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall' >&2; exit 2",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}
