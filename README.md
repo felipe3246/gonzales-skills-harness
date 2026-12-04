@@ -23,22 +23,25 @@ catalog packages available for each client.
 - `agents/` — four canonical subagents (`researcher`, `coding-worker`,
   `verifier`, `interface-designer`), projected into `.claude/agents/`,
   `.agents/agents/`, `.codex/agents/` and `.kiro/agents/` by the same
-  script. Project scope only; `setup.sh` does not install them yet. See
-  "Subagents" below.
+  script. `setup.sh` installs the same files in each client's user scope
+  with `scripts/install_agents.py`. See "Subagents" below.
 - `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` point each client
   to the same project skills.
 - `hooks/` — deterministic hooks (git policy, canonical sources, diagram
   validation, PreCompact snapshot, scratch cleanup) and
   `hooks/install_hooks.py`. The installer merges managed entries into each
-  client's own hook file; `setup.sh` does not call it yet. This repository
+  client's own hook file, and `setup.sh` calls it for each selected client. This repository
   registers its project hooks in `.claude/settings.json`, `.codex/hooks.json`,
   `.kiro/hooks/` and `.agents/hooks.json`. Tests with disposable profiles
   and local model fixtures observed the Git guard in Claude Code and Codex,
   plus the Stop reminder in Claude Code. In Codex the guard ran after its
   `/hooks` trust review. Live Kiro and Antigravity checks are pending.
   [Per-client verification](hooks/README.md#verification-status).
-- `setup.sh` installs user-scope copies of the skills and a marked block
-  of guidelines. It can also install each client's selected catalog packages.
+- `setup.sh` installs, per client, user-scope copies of the skills, a marked
+  block of guidelines, the four subagents and the profile hooks. It can also
+  install each client's selected catalog packages.
+- `docs/steering-modes.md` — output styles, the per-run unattended append
+  (`guidelines/unattended-append.md`) and the model/effort dials per client.
 
 ## Quick start
 
@@ -51,17 +54,67 @@ cd gonzales-skills-harness
 ./setup.sh --antigravity --no-plugins  # Antigravity skills and guidelines
 ./setup.sh --all --with-plugins  # also install the curated plugins, no prompt
 ./setup.sh --all --dry-run       # show what it would do, change nothing
+./setup.sh --all --no-agents     # skip the subagents
+./setup.sh --all --no-hooks      # skip the hooks
 ```
 
+**Requirements.** Bash 3.2 or later (macOS `/bin/bash` works). Subagents
+and hooks need **Python 3.9 or later** as `python3` on `PATH`; setup checks
+it once and, without it, reports the two layers as failed for each selected
+client while skills and guidelines still install. `--no-agents --no-hooks`
+needs no Python. The installed hooks also call `python3` when the client
+runs them.
+
 In an interactive terminal, `--all` offers plugins once. Press Enter to
-install skills and guidelines only. Without a terminal, `--all` defaults to
-skills and guidelines. Use `--with-plugins` to include the catalog packages.
+install the local layers only. Without a terminal, `--all` defaults to the
+local layers. Use `--with-plugins` to include the catalog packages.
+
+Setup publishes the layers in this order: skills, guidelines, subagents,
+hooks, then the optional catalog packages. Each layer of each client is an
+independent step: a failure is listed in the final summary (exit 1) and the
+other steps still run, so a re-run after fixing the cause completes the
+rest.
+
+| Layer | Claude Code | Codex | Kiro | Antigravity | How it is managed |
+|---|---|---|---|---|---|
+| Skills | `~/.claude/skills/` | `~/.agents/skills/` | `~/.kiro/skills/` | `~/.gemini/config/skills/` | Copies with `.installed-from`; foreign folders move to `.bak-*` |
+| Guidelines | `~/.claude/rules/project-guidelines.md` | `~/.codex/AGENTS.md` | `~/.kiro/steering/project-guidelines.md` | `~/.gemini/AGENTS.md` | Marked block; bytes outside it are kept |
+| Subagents (`--no-agents`) | `~/.claude/agents/<name>.md` | `~/.codex/agents/<name>.toml` | `~/.kiro/agents/<name>.json` | `~/.gemini/config/agents/<name>.md` | Generated marker; foreign files and name collisions refuse that client |
+| Hooks (`--no-hooks`) | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.kiro/hooks/gonzales-harness-profile.json` | `~/.gemini/config/hooks.json` | Scripts in `~/.local/share/gonzales-harness/hooks/` first, then managed entries; third-party entries are kept |
+
+The subagent and hook installers share one set of guarantees. They read
+and validate every target before writing and refuse (nothing written for
+that client) a malformed JSON file, a hard link, a non-regular file, or a
+symlinked file or folder above it, including `HOME` itself. They publish
+each file atomically, keep its mode, and leave unchanged files and their
+`mtime` alone. A target that changes while they run stops the run and rolls
+back that run's changes. See [hooks/README.md](hooks/README.md#installer)
+for the hook details. Setup never removes subagents or hooks; uninstall the
+hooks with `python3 hooks/install_hooks.py --client all --uninstall`.
+
+Setup writes to `~/.claude` and `~/.codex`. If `CLAUDE_CONFIG_DIR` or
+`CODEX_HOME` points somewhere else, it prints a warning, because that client
+will not read these copies. Claude Code's native `attribution` setting is
+left as it is; `python3 hooks/install_hooks.py --client claude
+--empty-claude-attribution` sets it to empty strings where it is missing.
+
+One run at a time: a real run holds the lock folder
+`${TMPDIR:-/tmp}/gonzales-harness-setup-<uid>.lock` and a second run exits
+without changes. The lock is removed on exit, Ctrl-C or `SIGTERM`. After a
+`kill -9`, remove it by hand. Runs with different `TMPDIR` values do not
+see each other's lock. If the folder cannot be created, setup warns and
+continues without it.
+
+In Codex, review and trust the new hooks in `/hooks`; every change to a
+hook definition needs a new review.
 
 The 15 skills are installed as **user-scope copies** in `~/.claude/skills`,
 `~/.agents/skills` (Codex), `~/.kiro/skills`, and `~/.gemini/config/skills`
-(Antigravity). They include references and scripts and keep working if you
-move or delete the clone. Re-run `./setup.sh` to publish edits from
-`skills/` and `guidelines/` to the global destinations below.
+(Antigravity). They include references and scripts. Subagents are rendered
+from `agents/` and hook scripts are copied to
+`~/.local/share/gonzales-harness/hooks/`, so every layer keeps working if
+you move or delete the clone. Re-run `./setup.sh` to publish edits from
+`skills/`, `guidelines/`, `agents/` and `hooks/`.
 
 `.installed-from` records the source path of each managed copy. Re-running
 setup keeps identical copies, refreshes changed ones, and converts links
@@ -78,7 +131,12 @@ available while you resolve the failure and retry.
 
 `--dry-run` checks the selected destinations, reports which files would
 change, and prints the requested plugin commands. It makes zero vendor CLI
-calls and leaves the profile untouched.
+calls and leaves the profile untouched. It still runs `python3 -I -B`
+(no bytecode written) to plan subagents and hooks, and reports the same
+refusals as a real run. Each client's hook plan is computed against the
+current disk, so the shared hook scripts and `installed.json` appear as
+"would create" under every client; the real run publishes them with the
+first one.
 
 ## How it works
 
@@ -183,6 +241,28 @@ and `antigravity-model`. None is set.
 [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) ·
 [Kiro agent configuration](https://kiro.dev/docs/custom-agents/configuration-reference/) ·
 [Antigravity subagents](https://antigravity.google/docs/subagents)
+
+**User scope.** `setup.sh` runs `scripts/install_agents.py`, which renders
+the same four files into `~/.claude/agents/`, `~/.codex/agents/`,
+`~/.kiro/agents/` and `~/.gemini/config/agents/`. A profile file is managed
+only when it carries its generated marker. Managed files whose source left
+`agents/` are removed. A foreign file at a generated path, or a foreign file
+the client loads that declares one of the four names, refuses that client
+until you move it. When this repository is open, the project copies and the
+profile copies share names:
+
+- Claude Code documents that a project agent wins over a user agent of the
+  same name.
+- Codex loads roles per config layer: `$CODEX_HOME/agents/` for the user and
+  `.codex/agents/` for the project (`codex-rs/agent-roles/src/loader.rs`).
+- Kiro scans `.kiro/agents/` and `~/.kiro/agents/`. A V3 launch on
+  2.37 or later also upgrades V2-format agents in both folders and keeps a
+  `.json.bak`. [Kiro agent upgrade](https://kiro.dev/docs/cli/v3/upgrade-agent/)
+- Antigravity documents both folders.
+
+Which copy Codex, Kiro and Antigravity pick when both exist has not been
+observed. The files are identical, so the choice changes nothing until the
+two copies drift.
 
 On Claude Code, `coding-worker` and `verifier` use the `ub-mode` contract
 embedded in their prompts. Their tool lists omit `Skill`, and their project
@@ -444,11 +524,82 @@ using names such as `mcp/docs::pdf-forms`.
 
 ## Verification
 
-On macOS, `setup.sh --all --no-plugins` installed 15 skills and the global
-guidelines in each of the four client directories under a temporary `HOME`.
-The 60 skill copies matched their canonical files. A second run preserved the file
-contents and modification times. The project link test checks all three
-symlink trees against the same 15 sources.
+### Support matrix by layer
+
+Each cell separates three claims: the client **finds** the file
+(discovery), **loads** it when expected (activation) and **changes behavior**
+(effect). "Installed" means only that the automated tests checked the files
+`setup.sh` writes; it says nothing about a client reading them. Session
+evidence comes from the tables below and from
+[hooks/README.md](hooks/README.md#verification-status). Kiro and Antigravity
+sessions are reserved for a manual check by the repository owner.
+
+| Layer | Claude Code | Codex | Kiro | Antigravity |
+|---|---|---|---|---|
+| Root `AGENTS.md` (project) | Pending | Pending | Pending | Pending |
+| Guidelines (user) | Installed. Activation pending | Installed. Activation pending | Installed. Activation pending | Installed. Activation pending |
+| Rules (project) | Activation observed once during development (`docs-parity` on reading `README.md`) | No glob rules: root pointers only | Pending | Pending |
+| Skills (user) | Installed. `/reflect` body reached the request (Phase 4) | Installed. `$reflect` body reached the request (Phase 4) | Installed. Stopped at sign-in | Installed. `agy plugin validate --strict` counted 15 skills; chat stopped at sign-in |
+| Subagents (project) | Discovery and tool scope observed with a mock API | Discovery and spawn observed with a mock API | Files read by `agent upgrade --dry-run`; session pending | Pending |
+| Subagents (user) | Installed. Session pending | Installed. Session pending | Installed. Session pending | Installed. Session pending |
+| Hooks (user + project) | Git guard: one effective decision with both copies, observed in a headless session | Git guard denied after `/hooks` trust; four hooks untrusted | Installed. No hook exposed in a signed-out session | Installed. Not measured |
+| Output styles / per-run append | Flags listed by `--help`; effect pending ([steering modes](docs/steering-modes.md)) | `-c` listed by `--help`; effect pending | Documentation only | Documentation only |
+
+### Installer (automated, offline)
+
+`python3 -m unittest discover -s tests` runs every test with `HOME`,
+`TMPDIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the XDG folders inside one
+private temporary folder, a restricted `PATH` that lists each command setup
+needs (`python3` included), and fake vendor CLIs. No test reads or writes a
+real profile. Run it with `/usr/bin/python3` on macOS to cover Python 3.9.
+`tests/test_setup.py` and `tests/test_install_agents.py` check:
+
+- `--all --no-plugins` installs, in each of the four clients, 15 skills, the
+  guidelines block, four subagents byte-identical to the committed project
+  projections, and the profile hooks. The hook scripts match `hooks/`. A
+  second run leaves every file's content, mode and `mtime` unchanged.
+- `--dry-run` changes nothing in the profile, writes no `__pycache__` in the
+  checkout and calls no vendor CLI, even with `--with-plugins`. It reports
+  the same per-file decisions and refusals as a real run.
+- `--no-agents --no-hooks` works without `python3`. A missing or pre-3.9
+  `python3` is reported for the two layers of each selected client, and
+  skills and guidelines still install.
+- Third-party entries in `settings.json` and `hooks.json` survive with their
+  mode. A corrupt `~/.codex/hooks.json` fails only that step and stays
+  byte-identical, and the next run completes once it is fixed.
+- A hard-linked hook file and a symlinked `~/.gemini/config` are refused
+  with a diagnostic, and nothing is written through the link.
+- A run interrupted between two clients' hooks leaves no lock or temporary
+  file, and the next run converges to the state a single run produces. A
+  second concurrent run is refused by the lock, or runs after the first.
+- A guidelines file edited while setup runs is not overwritten.
+- From an exported copy of the repository that is deleted after setup, the
+  registered commands of each client run from the profile in an empty Git
+  project. The Git guard denies an AI co-author trailer and allows
+  `git status`, and the diagram validator resolves `validate-drawio.sh` from
+  the installed skill copy.
+- With the profile installed, this repository's project guard defers to the
+  profile copy in Claude Code (one decision), while both copies decide in
+  Codex, as documented in `hooks/README.md`.
+
+These are file and command-level checks. They do not show that a client
+loads the files in a session.
+
+**Offline acceptance at `323bed8`.** The commit was exported with
+`git archive` to a scratch folder. `HOME`, `TMPDIR`, `CLAUDE_CONFIG_DIR`,
+`CODEX_HOME` and the XDG folders pointed into one private temporary folder,
+with `PATH=/usr/bin:/bin` (Python 3.9.6). From the export:
+
+| Step | Result |
+|---|---|
+| `./setup.sh --all --dry-run` | Exit 0. Nothing created in the profile. 16 subagent files listed as "would create" |
+| `./setup.sh --all --no-plugins` | Exit 0. 60 skill copies, 4 guidelines blocks, 16 subagent files, 5 hook scripts, `installed.json` listing the 4 clients |
+| Same command again | Exit 0. Every path, mode, size and `mtime` unchanged (same listing hash), no write reported |
+| Export deleted; each client's registered command run with its own payload in an empty Git project | Git guard: AI co-author trailer denied in all four (Claude Code JSON deny, Codex and Kiro exit 2, Antigravity `deny`). `git status` allowed. Broken `.drawio`: `block` with the validator report in Claude Code and Codex, exit 1 with the report in Kiro, `{}` with the report on stderr only in Antigravity |
+
+These runs show that the files are installed and that their commands work
+without the clone. Whether each client loads and runs them in a session is
+what the support matrix above tracks.
 
 The following Phase 4 checks used the skill definitions at `963c788` and
 fresh profiles. Claude Code and Codex sent requests to a local API fixture

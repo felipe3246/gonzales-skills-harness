@@ -1,8 +1,9 @@
 # Deterministic hooks (Phase 2)
 
 Canonical hook scripts for Claude Code, Codex, Kiro and Google Antigravity.
-Python 3.9+ standard library only. `setup.sh` does not install them yet; the
-Phase 5 work will call `hooks/install_hooks.py`.
+Python 3.9+ standard library only. `setup.sh` calls `hooks/install_hooks.py`
+once per selected client (profile scope, after skills, guidelines and
+subagents); `--no-hooks` skips it.
 
 | Path | Role |
 |---|---|
