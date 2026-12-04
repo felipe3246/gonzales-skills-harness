@@ -608,13 +608,20 @@ The separate empty-project runs also confirmed the four profile roles and
 the complete `researcher`, `reflect` and unattended instructions.
 [Project hook configuration](hooks/README.md#opt-in-leave-the-git-guard-to-the-profile---use-profile-git-guard)
 
+At `714c859`, a fresh installation repeated those checks and then restored
+the portable configuration in the same disposable project. With all Codex
+hook registrations trusted in each mode, its launcher recorded one Git
+guard invocation in profile-only mode and two in portable mode. Claude Code
+recorded the same counts. Each run returned one denial to the model fixture.
+
 ### Installer (automated, offline)
 
-`python3 -m unittest discover -s tests` runs every test with `HOME`,
-`TMPDIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the XDG folders inside one
-private temporary folder, a restricted `PATH` that lists each command setup
-needs (`python3` included), and fake vendor CLIs. No test reads or writes a
-real profile. Run it with `/usr/bin/python3` on macOS to cover Python 3.9.
+Run `python3 -m unittest discover -s tests` for the full suite. The setup
+tests install into disposable profiles with a restricted `PATH` and fake
+vendor CLIs. The headless client checks above also redirected `HOME`,
+`TMPDIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the XDG folders to private
+temporary directories. Run the suite with `/usr/bin/python3` on macOS to
+cover Python 3.9.
 `tests/test_setup.py` and `tests/test_install_agents.py` check:
 
 - `--all --no-plugins` installs, in each of the four clients, 15 skills, the
