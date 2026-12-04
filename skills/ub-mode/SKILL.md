@@ -207,3 +207,7 @@ When you spawn a sub-agent (or hand off) whose job is implementation, fixing,
 refactoring, or code verification, copy the "Coding default (ub-mode)"
 paragraph from `guidelines/AGENTS.md` into the brief. That paragraph is the
 single source of the contract; do not paraphrase it here.
+
+The `coding-worker` and `verifier` subagents from `agents/` already carry that
+paragraph and the cleanup rule verbatim; when you use one of them, brief only
+the task.

@@ -457,6 +457,13 @@ class RepositoryAgentTests(unittest.TestCase):
             with self.subTest(term=term):
                 self.assertIn(f"**{term}**", glossary)
 
+    def test_skills_route_to_the_agents_with_fallbacks(self):
+        research = self.flat("skills/research/SKILL.md")
+        self.assertIn("`researcher`", research)
+        self.assertIn("If the `researcher` subagent is not available", research)
+        design = self.text("skills/codebase-design/DESIGN-IT-TWICE.md")
+        self.assertIn("`interface-designer`", design)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -103,7 +103,8 @@ checks as its verification side.
 ## 6. Close the evidence path
 
 After implementation, follow the planned path and interpret the resulting
-evidence against the original claim.
+evidence against the original claim. To close it in a clean context, hand the
+claim and the planned checks to the `verifier` subagent when it is available.
 
 Report whether the claim was established, limited, or refuted; distinguish
 known facts from remaining uncertainty.
