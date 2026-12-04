@@ -58,13 +58,17 @@ cd gonzales-skills-harness
 ./setup.sh --all --no-hooks      # skip the hooks
 ```
 
-**Requirements.** Bash 3.2 or later (macOS `/bin/bash` works) and
-**Python 3.9 or later** as `python3` on `PATH`. A real run uses Python for
-the profile lock (below) and, unless `--no-agents --no-hooks`, for the
-subagent and hook installers. Without it, a real run stops before writing
-anything. `--dry-run` needs Python only for the subagent and hook layers and
-otherwise reports them as failed for each selected client. The installed
-hooks also call `python3` when the client runs them.
+**Requirements.**
+- Bash 3.2 or later (macOS `/bin/bash` works).
+- **Python 3.9 or later** as `python3` on `PATH` for the subagent and hook
+  layers only. Without it, or with an older version, those two layers fail
+  for each selected client with their own diagnostic, and the skills and
+  guidelines still install. `--no-agents --no-hooks` needs no Python.
+- For a real run, one lock helper on `PATH`: `python3` (any version), Perl
+  with its core `Fcntl` module (shipped with macOS and most Linux
+  distributions), or util-linux `flock`. With none of them, a real run stops
+  before writing anything. `--dry-run` needs no lock helper.
+- The installed hooks call `python3` when the client runs them.
 
 In an interactive terminal, `--all` offers plugins once. Press Enter to
 install the local layers only. Without a terminal, `--all` defaults to the
@@ -109,14 +113,18 @@ left as it is; `python3 hooks/install_hooks.py --client claude
 --empty-claude-attribution` sets it to empty strings where it is missing.
 
 One real run per profile. Before its first write, setup opens `HOME` on file
-descriptor 9 and takes an exclusive `flock()` on that folder. The lock
-belongs to the physical profile folder, so it holds across `TMPDIR` values
-and paths that reach the same folder through a symlink. It writes nothing
-and changes no `mtime`. The kernel releases it when setup exits, including
-after `kill -9`, so a re-run never needs manual cleanup. A second real run
-on the same profile exits before writing anything, and so does a run that
-cannot take the lock (no Python 3.9+, unreadable `HOME`). `--dry-run` takes
-no lock. Vendor CLIs and the Python installers start without descriptor 9,
+descriptor 9 and takes an exclusive `flock()` on that folder through the
+first helper that works: `python3`, `perl` or `flock`. All three lock the same
+descriptor, so runs exclude each other whichever helper each one uses. The
+lock belongs to the physical profile folder, so it holds across `TMPDIR`
+values and paths that reach the same folder through a symlink. It writes
+nothing and changes no `mtime`. The kernel releases it when setup exits,
+including after `kill -9`, so a re-run never needs manual cleanup. A second
+real run on the same profile exits before writing anything, and so does a
+run that cannot take the lock (no helper, unreadable `HOME`). `--dry-run`
+takes no lock. The `python3` and Perl helpers were tested on macOS. The
+util-linux `flock` call (`flock -n -E 75 9`) was tested only with a stand-in,
+because macOS does not ship it. Vendor CLIs and the Python installers start without descriptor 9,
 so a background process they leave behind cannot keep the lock. Network
 file systems may not honor `flock()`.
 

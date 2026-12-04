@@ -1158,44 +1158,67 @@ exec /bin/cp "$@"
                         self.assertIn(f"~/{LAYERS[client][2]}: would create", result.stdout)
         self.assertEqual(sorted(str(p) for p in ROOT.rglob("__pycache__")), repo_before)
 
-    def test_without_python_a_real_run_stops_before_writing(self):
+    def use_perl_only(self):
+        """No python3 on PATH; Perl (core Fcntl) is the lock helper."""
         (self.bin / "python3").unlink()
-        result = self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks", "--dry-run")
+        (self.bin / "perl").symlink_to(shutil.which("perl"))
+
+    def test_without_python_skills_and_guidelines_still_install(self):
+        self.use_perl_only()
+        result = self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Camadas: skills, guidelines\n", result.stdout)
-        self.assertIn("teach: instalar", result.stdout)
-        for flags in (("--no-agents", "--no-hooks"), ()):
+        for _, skills, rules in DESTINATIONS.values():
+            self.assertEqual(len(list((self.profile / skills).glob("*/SKILL.md"))), 15)
+            self.assertTrue((self.profile / rules).is_file())
+        for path in (".claude/agents", ".claude/settings.json", ".local"):
+            self.assertFalse((self.profile / path).exists(), path)
+        snapshot = self.snapshot_profile()
+        self.assertEqual(self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks")
+                         .returncode, 0)
+        self.assertEqual(self.snapshot_profile(), snapshot)
+
+        for flags in ((), ("--dry-run",)):
             with self.subTest(flags=flags):
-                result = self.setup_cli("--all", "--no-plugins", *flags)
+                result = self.setup_cli("--codex", "--no-plugins", *flags)
                 self.assertEqual(result.returncode, 1)
-                self.assertIn("Trava do perfil indisponível, nada foi alterado: python3 não encontrado",
+                self.assertEqual(self.failures(result.stderr), [
+                    f"Codex / {self.profile / '.codex/agents'}",
+                    f"Codex / {self.profile / '.codex/hooks.json'}"])
+                self.assertIn("python3 não encontrado no PATH; subagentes e hooks precisam",
                               result.stderr)
-                self.assertEqual(list(self.profile.iterdir()), [])
+        self.assertTrue((self.profile / ".codex/AGENTS.md").is_file())
 
-        result = self.setup_cli("--codex", "--no-plugins", "--no-hooks", "--dry-run")
-        self.assertEqual(result.returncode, 1)
-        summary = result.stderr.partition("Falhas na configuração")[2]
-        self.assertIn(f"Codex / {self.profile / '.codex/agents'} — python3 não encontrado", summary)
-        self.assertNotIn("hooks.json", summary)
-
-    def test_old_python_is_diagnosed_per_layer_and_blocks_real_runs(self):
+    def test_without_any_lock_helper_a_real_run_stops_before_writing(self):
         (self.bin / "python3").unlink()
+        result = self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Trava do perfil indisponível, nada foi alterado: nenhum de python3, perl ou flock",
+                      result.stderr)
+        self.assertEqual(list(self.profile.iterdir()), [])
+        dry = self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertEqual(list(self.profile.iterdir()), [])
+
+    def test_old_python_fails_only_the_python_layers(self):
+        self.use_perl_only()
         fake = self.bin / "python3"
         fake.write_text("#!/bin/bash\n"
                         'case "$*" in *version_info*) exit 1 ;; *version.split*) echo "python3 3.8.18" ;; '
                         '*) echo "unexpected call: $*" >&2; exit 9 ;; esac\n')
         fake.chmod(0o755)
-        result = self.setup_cli("--kiro", "--no-plugins", "--dry-run")
-        self.assertEqual(result.returncode, 1)
-        summary = result.stderr.partition("Falhas na configuração")[2]
-        for dest in (".kiro/agents", LAYERS["kiro"][2]):
-            self.assertIn(f"Kiro / {self.profile / dest} — python3 3.8.18 é anterior a 3.9", summary)
-        self.assertNotIn("unexpected call", result.stderr)
-        result = self.setup_cli("--kiro", "--no-plugins")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Trava do perfil indisponível, nada foi alterado: python3 3.8.18", result.stderr)
-        self.assertNotIn("unexpected call", result.stderr)
-        self.assertEqual(list(self.profile.iterdir()), [])
+        for flags in ((), ("--dry-run",)):
+            with self.subTest(flags=flags):
+                result = self.setup_cli("--kiro", "--no-plugins", *flags)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(self.failures(result.stderr), [
+                    f"Kiro / {self.profile / dest}" for dest in (".kiro/agents", LAYERS["kiro"][2])])
+                self.assertIn("python3 3.8.18 é anterior a 3.9", result.stderr)
+                self.assertNotIn("unexpected call", result.stderr)
+        self.assertTrue((self.profile / ".kiro/steering/project-guidelines.md").is_file())
+        self.assertEqual(len(list((self.profile / ".kiro/skills").glob("*/SKILL.md"))), 15)
+        result = self.setup_cli("--kiro", "--no-plugins", "--no-agents", "--no-hooks")
+        self.assertEqual(result.returncode, 0, result.stderr)
 
     def test_third_party_hooks_survive_and_a_corrupt_file_blocks_only_its_client(self):
         settings = self.profile / ".claude/settings.json"
@@ -1321,6 +1344,94 @@ exec /bin/cp "$@"
         finally:
             holder.communicate("")
         self.assertEqual(self.setup_cli("--codex", "--no-plugins").returncode, 0)
+
+    def test_python_and_perl_helpers_exclude_each_other_across_tmpdirs(self):
+        perl_holder = [shutil.which("perl"), "-e",
+                       'use Fcntl qw(:flock); open(my $d, "<", $ARGV[0]) or die; '
+                       'flock($d, LOCK_EX) or die; $| = 1; print "held\\n"; <STDIN>;',
+                       str(self.profile)]
+        cases = (("python holds, setup locks with perl", "python", True),
+                 ("perl holds, setup locks with python", "perl", False))
+        for label, holder_kind, setup_uses_perl in cases:
+            with self.subTest(label):
+                bin_dir = self.work / f"bin-{holder_kind}"
+                shutil.copytree(self.bin, bin_dir, symlinks=True)
+                if setup_uses_perl:
+                    (bin_dir / "python3").unlink()
+                    (bin_dir / "perl").symlink_to(shutil.which("perl"))
+                if holder_kind == "python":
+                    holder = self.hold_profile_lock(self.profile)
+                else:
+                    holder = subprocess.Popen(perl_holder, stdin=subprocess.PIPE,
+                                              stdout=subprocess.PIPE, text=True)
+                    self.assertEqual(holder.stdout.readline().strip(), "held")
+                try:
+                    other_tmp = self.work / f"tmp-{holder_kind}"
+                    other_tmp.mkdir()
+                    env = dict(self.isolated_env(), TMPDIR=str(other_tmp), PATH=str(bin_dir))
+                    result = subprocess.run([str(ROOT / "setup.sh"), "--codex", "--no-plugins",
+                                             "--no-agents", "--no-hooks"], cwd=ROOT, env=env,
+                                            capture_output=True, text=True, timeout=60)
+                    self.assertEqual(result.returncode, 1)
+                    self.assertIn("Outra execução do setup.sh está usando este perfil", result.stderr)
+                    self.assertEqual(list(self.profile.iterdir()), [])
+                finally:
+                    holder.communicate("")
+                result = subprocess.run([str(ROOT / "setup.sh"), "--codex", "--no-plugins",
+                                         "--no-agents", "--no-hooks"], cwd=ROOT, env=env,
+                                        capture_output=True, text=True, timeout=60)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                shutil.rmtree(self.profile)
+                self.profile.mkdir()
+
+    def test_util_linux_flock_call_contract(self):
+        """setup.sh calls `flock -n -E 75 9` on the inherited descriptor. util-linux
+        is not on macOS; this stand-in applies the same flock(2) to fd 9."""
+        (self.bin / "python3").unlink()
+        # -IB: Apple's Command Line Tools Python caches bytecode under HOME otherwise.
+        (self.bin / "flock").write_text(
+            "#!" + sys.executable + " -IB\n"
+            "import errno, fcntl, sys\n"
+            "assert sys.argv[1:] == ['-n', '-E', '75', '9'], sys.argv\n"
+            "try:\n"
+            "    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)\n"
+            "except OSError as exc:\n"
+            "    sys.exit(75 if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else 1)\n")
+        (self.bin / "flock").chmod(0o755)
+        args = ("--kiro", "--no-plugins", "--no-agents", "--no-hooks")
+        holder = self.hold_profile_lock(self.profile)
+        try:
+            result = self.setup_cli(*args)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Outra execução do setup.sh está usando este perfil", result.stderr)
+            self.assertEqual(list(self.profile.iterdir()), [])
+        finally:
+            holder.communicate("")
+        result = self.setup_cli(*args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_a_run_killed_while_holding_the_perl_lock_releases_it(self):
+        self.use_perl_only()
+        gate = self.work / "gate"
+        real_cp = os.readlink(self.bin / "cp")
+        (self.bin / "cp").unlink()
+        (self.bin / "cp").write_text(
+            "#!/bin/bash\n"
+            f'if [ ! -e "{gate}" ]; then : > "{gate}"; kill -KILL 0; fi\n'
+            f'exec "{real_cp}" "$@"\n')
+        (self.bin / "cp").chmod(0o755)
+        result = subprocess.run([str(ROOT / "setup.sh"), "--all", "--no-plugins", "--no-agents",
+                                 "--no-hooks"], cwd=ROOT, env=self.isolated_env(),
+                                capture_output=True, text=True, start_new_session=True, timeout=120)
+        self.assertEqual(result.returncode, -signal.SIGKILL)
+        self.assertTrue(gate.exists())
+        # The kernel dropped the lock with the process: the next real run takes it.
+        result = self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snapshot = self.snapshot_profile()
+        self.assertEqual(self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks")
+                         .returncode, 0)
+        self.assertEqual(self.snapshot_profile(), snapshot)
 
     def test_two_real_runs_with_different_tmpdirs_are_serialized(self):
         gate = self.work / "gate"

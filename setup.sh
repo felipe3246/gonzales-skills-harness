@@ -17,8 +17,9 @@
 #   ./setup.sh --all --dry-run          print what would happen, change nothing
 #   ./setup.sh --all --no-agents        skip the subagents
 #   ./setup.sh --all --no-hooks         skip the hooks
+#   Subagents and hooks need Python 3.9+ (python3); skills and guidelines do not.
+#   A real run locks the profile with python3, perl or util-linux flock.
 #
-# Subagents and hooks need Python 3.9+ as python3 on PATH.
 #
 # Re-running is safe. Every copy this script makes carries a marker file
 # (.installed-from) so it can tell its own installs apart from anything else:
@@ -214,45 +215,66 @@ exit_on_signal() {
   trap 'exit 143' TERM
 }
 
-# Python 3.9+ runs the subagent and hook installers and takes the profile
-# lock of a real run.
+# Python 3.9+ runs the subagent and hook installers only. Without it, those
+# two layers fail for each selected client; skills and guidelines still run.
 python_problem=''
-if ! $DRY_RUN || $DO_AGENTS || $DO_HOOKS; then
+if $DO_AGENTS || $DO_HOOKS; then
   if ! command -v python3 >/dev/null 2>&1; then
-    python_problem="python3 não encontrado no PATH; o setup precisa de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ para a trava do perfil, os subagentes e os hooks"
+    python_problem="python3 não encontrado no PATH; subagentes e hooks precisam de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ (ou use --no-agents --no-hooks)"
   elif ! python3 -I -B -c "import sys; sys.exit(sys.version_info[:2] < ($PYTHON_MIN_MAJOR, $PYTHON_MIN_MINOR))" >/dev/null 2>&1; then
-    python_problem="$(python3 -I -B -c 'import sys; print("python3 " + sys.version.split()[0])' 2>/dev/null || echo python3) é anterior a $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR; o setup precisa de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ para a trava do perfil, os subagentes e os hooks"
+    python_problem="$(python3 -I -B -c 'import sys; print("python3 " + sys.version.split()[0])' 2>/dev/null || echo python3) é anterior a $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR; subagentes e hooks precisam de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ (ou use --no-agents --no-hooks)"
   fi
 fi
 
 # One real run per profile. File descriptor 9 holds the profile folder open
-# and a Python helper takes flock() on it, so the lock belongs to the
+# and a helper takes flock() on it: python3 (any version), Perl's core Fcntl,
+# or util-linux flock, whichever works first. All three lock the same open
+# file description, so they exclude each other. The lock belongs to the
 # physical folder (any path or TMPDIR reaches the same one), writes nothing
 # and is released by the kernel when this shell exits, even after kill -9.
-# Vendor CLIs and the installers start without descriptor 9 (see run), so a
-# background process they leave cannot keep the lock.
+# Each helper exits 75 when the lock is busy. Vendor CLIs and the installers
+# start without descriptor 9 (see run), so a background process they leave
+# cannot keep the lock.
 LOCK_PY='import errno, fcntl, sys
 try:
     fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
 except OSError as exc:
     sys.exit(75 if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else 1)'
+LOCK_PL='use Fcntl qw(:flock); open(my $fh, "<&=", 9) or exit 1;
+flock($fh, LOCK_EX | LOCK_NB) and exit 0; exit($!{EWOULDBLOCK} ? 75 : 1)'
+
+# 0 locked, 75 busy, 1 no helper could lock. A helper that fails any other
+# way (missing module, unsupported option) hands over to the next one.
+lock_profile() {
+  local helper status
+  for helper in python3 perl flock; do
+    command -v "$helper" >/dev/null 2>&1 || continue
+    status=0
+    case "$helper" in
+      python3) python3 -I -B -c "$LOCK_PY" 2>/dev/null || status=$? ;;
+      perl) perl -e "$LOCK_PL" 2>/dev/null || status=$? ;;
+      flock) flock -n -E 75 9 2>/dev/null || status=$? ;;
+    esac
+    if [ "$status" -eq 0 ] || [ "$status" -eq 75 ]; then
+      return "$status"
+    fi
+  done
+  return 1
+}
+
 if ! $DRY_RUN; then
   lock_status=0
-  if [ -n "$python_problem" ]; then
-    printf 'Trava do perfil indisponível, nada foi alterado: %s.\n' "$python_problem" >&2
-    exit 1
-  fi
   if [ ! -d "$HOME" ] || [ ! -r "$HOME" ]; then
     printf 'Trava do perfil indisponível, nada foi alterado: HOME não é um diretório legível (%s).\n' "$HOME" >&2
     exit 1
   fi
   exec 9<"$HOME"
-  python3 -I -B -c "$LOCK_PY" || lock_status=$?
+  lock_profile || lock_status=$?
   if [ "$lock_status" -eq 75 ]; then
     printf 'Outra execução do setup.sh está usando este perfil (%s), nada foi alterado. Rode de novo quando ela terminar.\n' "$HOME" >&2
     exit 1
   elif [ "$lock_status" -ne 0 ]; then
-    printf 'Trava do perfil indisponível, nada foi alterado: flock falhou em %s (status %s).\n' "$HOME" "$lock_status" >&2
+    printf 'Trava do perfil indisponível, nada foi alterado: nenhum de python3, perl ou flock conseguiu travar %s.\n' "$HOME" >&2
     exit 1
   fi
 fi
