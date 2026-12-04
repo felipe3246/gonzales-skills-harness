@@ -1,7 +1,8 @@
 # Steering modes: output styles, per-run appends, model and effort
 
-Two kinds of steering sit outside the layers `setup.sh` installs
-(instructions, rules, skills, subagents and hooks):
+`setup.sh` installs skills, global guidelines, subagents and hooks in the
+user profile. File-scoped rules live in the project. Two additional choices
+control how the agent responds:
 
 - a **persistent posture** that changes how the agent responds in every
   session until you switch it off (an output style in Claude Code);
@@ -50,8 +51,8 @@ steering, and custom agents.
 
 | Client | Persistent posture | Notes |
 |---|---|---|
-| Claude Code | Output style (built-in or custom) | Documented above |
-| Codex | A config profile: `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, started with `codex -p <name>` | `-p, --profile` is listed by `codex exec --help` in 0.173.0. The field comes from `codex-rs/config/src/config_toml.rs` |
+| Claude Code | Output style (built-in or custom) | A headless run included the selected custom style's text in the request |
+| Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | `codex exec -p <name>` included the selected profile's instructions in the request |
 | Kiro | A custom agent (`kiro-cli chat --agent <name>`) or manual steering (`inclusion: manual`) | [Headless flags](https://kiro.dev/docs/cli/headless/) · [Steering](https://kiro.dev/docs/steering/) |
 | Antigravity | A custom agent (`agy --agent <name>`) | [CLI reference](https://antigravity.google/docs/cli/reference) |
 
@@ -82,9 +83,9 @@ claude -p --append-system-prompt-file guidelines/unattended-append.md "<task>"
 - For a loop such as the `ralph-loop` plugin, start the session that runs
   the loop with the flag; the loop continues in that same session. This
   combination has not been exercised here.
-- *Observed:* `claude --help` in Claude Code 2.1.334 lists
-  `--append-system-prompt`, `--model`, `--effort` and `--agent`, and mentions
-  the `-file` form. The effect on a model has not been measured.
+- *Observed in Claude Code 2.1.334:* the local Messages API received the
+  complete unattended appendix alongside the installed guidelines and the
+  `/reflect` skill. The fixture returned a fixed answer.
 
 ### Codex
 
@@ -100,8 +101,9 @@ codex exec -c developer_instructions="$(cat guidelines/unattended-append.md)" "<
 - Subagents spawned from custom agent files use the `developer_instructions`
   of their own TOML file, applied verbatim
   (`codex-rs/core/src/agent/role.rs`).
-- *Observed:* `codex exec --help` in Codex CLI 0.173.0 lists `-c, --config`,
-  `-m, --model` and `-p, --profile`. The effect has not been measured.
+- *Observed in Codex CLI 0.173.0:* the local Responses API received the
+  complete appendix from `-c developer_instructions`, the installed
+  guidelines and the `$reflect` skill. The fixture returned a fixed answer.
 
 ### Kiro CLI
 
@@ -111,10 +113,10 @@ Two documented routes reach the same effect:
 ```bash
 # Prepend the rules to the instruction read from stdin.
 { cat guidelines/unattended-append.md; printf '\n%s\n' "<task>"; } |
-  kiro-cli chat --no-interactive
+  kiro-cli chat --v3 --no-interactive
 
 # Or keep them in a custom agent's prompt and select it.
-kiro-cli chat --no-interactive --agent unattended "<task>"
+kiro-cli chat --v3 --no-interactive --agent unattended "<task>"
 ```
 
 The first route puts the rules in the user turn, not the system prompt.
@@ -135,9 +137,10 @@ a manual check; not exercised here.
 
 ## The two dials: model and effort
 
-Model and reasoning effort are independent. The default everywhere in this
-repository is to **inherit both** from the session or the parent agent, so
-no file pins a model ID that changes per vendor or subscription.
+Model and reasoning effort are independent. The four canonical agents leave
+both choices to the client. Claude Code inherits the session settings.
+Codex resolves its spawn and agent defaults before falling back to the
+parent. Kiro uses its default model. Antigravity documents model inheritance.
 
 | Client | Per run | Per subagent (`agents/*.md` override → native field) |
 |---|---|---|
@@ -158,7 +161,7 @@ Sources: [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
 
 | Client | Observed | Pending |
 |---|---|---|
-| Claude Code 2.1.334 | Flags listed by `--help` in a temporary profile | Effect of a built-in style, a custom style with and without `keep-coding-instructions`, and the unattended append on the request sent to the model |
-| Codex CLI 0.173.0 | Flags listed by `codex exec --help` in a temporary `CODEX_HOME` | Effect of `-c developer_instructions` on the request |
+| Claude Code 2.1.334 | In a disposable profile, the request contained the selected custom style's text with `keep-coding-instructions: true`. A separate run included the complete unattended appendix. | Built-in styles, comparison with `keep-coding-instructions: false`, and behavior with a live model |
+| Codex CLI 0.173.0 | In a disposable `CODEX_HOME`, separate runs included the instructions selected by `-p` and the complete appendix supplied through `-c`. | Behavior with a live model |
 | Kiro CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
 | Antigravity CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |

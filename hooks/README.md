@@ -33,6 +33,16 @@ launcher-created scratch registry. In a headless session, the local mock
 received the registered file's path once. The client invoked Stop a second
 time and finished the turn.
 
+At `e2ee96a`, `setup.sh` installed the profile guards in a temporary home.
+In an empty Git project, each client denied a `git commit --dry-run` carrying
+an AI trailer. In a second project with both registrations, Claude Code
+reported two `PreToolUse:Bash` invocations and delivered one denial. In
+Codex, `hooks/list` confirmed trust for both Git guards. A temporary
+`python3` launcher recorded each guard's path before executing it, and the
+local Responses API received one denial. When only the profile Git guard
+was trusted, the same probe recorded only the profile script and received
+the same denial.
+
 Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
@@ -148,8 +158,8 @@ Changing these commands needs a new `/hooks` trust review in Codex.
 ### Project hooks and the "one decision" rule
 
 The project files register `guard_canonical_sources` and `guard_git_policy`.
-When the profile install is also present, the client invokes **both**
-`guard_git_policy` copies. The project copy runs with `--defer-to-profile`.
+With a profile install, both scopes register `guard_git_policy`. The project
+copy runs with `--defer-to-profile`. In Codex, trust is reviewed per entry.
 
 **Claude Code** is the only client where the project copy steps aside. A
 real headless session showed both copies invoked and exactly one effective
@@ -173,9 +183,10 @@ no hook can prove that the profile copy is active:
 - Codex needs a `/hooks` trust review that cannot be checked from a hook;
 - Kiro and Antigravity have no observed activation.
 
-With both installs present, these clients can therefore report two
-decisions for the same command, for example two denials. How each client
-combines two decisions has not been measured.
+With both guards trusted, the Codex headless probe above executed both and
+returned one denial to the model for the tested command. Kiro and
+Antigravity still need a session measurement of execution and combined
+feedback with both registrations.
 
 The deferral check reads the default scripts folder only. With a custom
 `--scripts-dir`, the project copy keeps deciding.

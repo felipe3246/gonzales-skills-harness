@@ -88,9 +88,12 @@ that client) a malformed JSON file, a hard link, a non-regular file, or a
 symlinked file or folder above it, including `HOME` itself. They publish
 each file atomically, keep its mode, and leave unchanged files and their
 `mtime` alone. A target that changes while they run stops the run and rolls
-back that run's changes. See [hooks/README.md](hooks/README.md#installer)
-for the hook details. Setup never removes subagents or hooks; uninstall the
-hooks with `python3 hooks/install_hooks.py --client all --uninstall`.
+back that run's changes. When a canonical agent is retired, the selected
+agent installer removes its generated profile copy after verifying its
+ownership marker. `--no-agents` and `--no-hooks` leave the respective
+installed layer in place. To uninstall profile hooks, run
+`python3 hooks/install_hooks.py --client all --uninstall`.
+[Hook installer and rollback](hooks/README.md#installer)
 
 Setup writes to `~/.claude` and `~/.codex`. If `CLAUDE_CONFIG_DIR` or
 `CODEX_HOME` points somewhere else, it prints a warning, because that client
@@ -537,13 +540,30 @@ sessions are reserved for a manual check by the repository owner.
 | Layer | Claude Code | Codex | Kiro | Antigravity |
 |---|---|---|---|---|
 | Root `AGENTS.md` (project) | Pending | Pending | Pending | Pending |
-| Guidelines (user) | Installed. Activation pending | Installed. Activation pending | Installed. Activation pending | Installed. Activation pending |
+| Guidelines (user) | Complete installed body reached the request | Complete installed body reached the request | Installed. Activation pending | Installed. Activation pending |
 | Rules (project) | Activation observed once during development (`docs-parity` on reading `README.md`) | No glob rules: root pointers only | Pending | Pending |
 | Skills (user) | Installed. `/reflect` body reached the request (Phase 4) | Installed. `$reflect` body reached the request (Phase 4) | Installed. Stopped at sign-in | Installed. `agy plugin validate --strict` counted 15 skills; chat stopped at sign-in |
 | Subagents (project) | Discovery and tool scope observed with a mock API | Discovery and spawn observed with a mock API | Files read by `agent upgrade --dry-run`; session pending | Pending |
-| Subagents (user) | Installed. Session pending | Installed. Session pending | Installed. Session pending | Installed. Session pending |
-| Hooks (user + project) | Git guard: one effective decision with both copies, observed in a headless session | Git guard denied after `/hooks` trust; four hooks untrusted | Installed. No hook exposed in a signed-out session | Installed. Not measured |
-| Output styles / per-run append | Flags listed by `--help`; effect pending ([steering modes](docs/steering-modes.md)) | `-c` listed by `--help`; effect pending | Documentation only | Documentation only |
+| Subagents (user) | All four listed. The spawned `researcher` received its installed prompt | All four listed. The spawned `researcher` received its installed prompt | Installed. Session pending | Installed. Session pending |
+| Hooks (user + project) | Two Git guard invocations, one effective denial | One Git guard invocation with only the profile guard trusted. Two with both trusted, one denial delivered | Installed. No hook exposed in a signed-out session | Installed. Not measured |
+| Output styles / per-run append | Selected custom style and per-run append reached the request in separate runs | Selected config profile and per-run instructions reached the request in separate runs | Documentation only | Documentation only |
+
+**Phase 5 headless acceptance at `e2ee96a`.** `setup.sh --claude --codex
+--no-plugins` installed into a disposable profile. The exported checkout
+was deleted before Claude Code 2.1.334 and Codex CLI 0.173.0 opened an empty
+Git project. Both clients sent the full guidelines, explicitly invoked
+`reflect` body and unattended appendix to local API fixtures. Both listed
+the four profile agents and sent the installed `researcher` prompt in a
+child request. Responses were scripted. Model adherence remains unmeasured.
+[Steering modes](docs/steering-modes.md)
+
+In a second project with both hook registrations, the same harmless
+`git commit --dry-run` produced one denial visible to the model in both
+clients. Claude's hook events showed two invocations. A transparent Python
+launcher recorded both Codex script paths when both Git guards were trusted.
+Trusting only the profile Git guard in the disposable Codex profile produced
+one invocation and the same denial. With both copies enabled, the literal
+single-invocation criterion remains open. [Hook evidence](hooks/README.md#verification-status)
 
 ### Installer (automated, offline)
 
