@@ -1,6 +1,6 @@
 ---
 name: drawio
-description: Generate diagrams as native, editable .drawio files (draw.io / diagrams.net) with optional PNG/SVG/PDF export or an app.diagrams.net link. Use whenever the user asks for a draw.io or .drawio file, an AWS architecture diagram with official AWS icons (VPC, subnets, services), or a diagram they will keep editing in draw.io, even if they only say "architecture diagram" or "infrastructure diagram". Also handles flowcharts, sequence, ER and other standard diagram types when the output should be a .drawio. Not for diagrams delivered as styled HTML/SVG pages.
+description: Generate editable .drawio files (draw.io / diagrams.net) with optional PNG/SVG/PDF export or an app.diagrams.net link. Use for draw.io requests, AWS or infrastructure architecture with official AWS icons, diagrams the user will keep editing, and flowchart, sequence or ER as .drawio. Not for styled HTML/SVG pages.
 argument-hint: "<format> <description>"
 ---
 
@@ -62,25 +62,12 @@ Opening: `open` (macOS) · `xdg-open` (Linux) · `cmd.exe /c start "" "$(wslpath
 
 # AWS Architecture Diagrams
 
+Read these three rules before writing XML. Exact icon, group and connector
+styles live in **`references/aws-styles.md`**; copy them, do not improvise.
+
 ## RULE 1 — Always use the official service name
 
-Every AWS icon label MUST be the official service name, including the `Amazon` or `AWS` prefix. Never abbreviate to a bare acronym.
-
-| Correct | Wrong |
-|---------|-------|
-| `Amazon EC2` | `EC2` |
-| `Amazon S3` | `S3`, `Simple Storage Service` |
-| `AWS Lambda` | `Lambda` |
-| `Amazon RDS` | `RDS`, `Database` |
-| `Elastic Load Balancing` | `ELB`, `Load Balancer` |
-| `Amazon Data Firehose` | `Kinesis Data Firehose` (renamed Feb 2024) |
-| `Amazon SageMaker AI` | `SageMaker` (renamed Dec 2024) |
-
-The prefix is part of the name and is not interchangeable: `Amazon EC2` but `AWS Lambda`. Look up the exact name and its `resIcon` in **`references/aws-service-catalog.md`** — do not guess it.
-
-Sub-resources that AWS documents in lowercase stay lowercase: `NAT gateway`, `internet gateway`, `Availability Zone`.
-
-Because official names are long, they change the layout maths — see RULE 2.
+Every AWS icon label MUST be the official service name, including the `Amazon` or `AWS` prefix: `Amazon EC2`, `Amazon S3`, `AWS Lambda`, `Amazon RDS`, `Elastic Load Balancing` — never `EC2`, `S3`, `Lambda`, `Database` or `Load Balancer`. Use current names: `Amazon Data Firehose` (not Kinesis Data Firehose, renamed Feb 2024), `Amazon SageMaker AI` (renamed Dec 2024). The prefix is not interchangeable. Look up the exact name and its `resIcon` in **`references/aws-service-catalog.md`** — do not guess it. Sub-resources AWS documents in lowercase stay lowercase: `NAT gateway`, `internet gateway`, `Availability Zone`. Long official names change the layout maths — see RULE 2.
 
 ## RULE 2 — Layout grid
 
@@ -103,67 +90,13 @@ value="Amazon Simple&#xa;Notification Service"
 
 ## RULE 3 — Arrows must never overlap
 
-Draw.io's built-in router has **no obstacle awareness**: it draws a straight or single-right-angle path and will run an edge straight through any icon in between. Two edges leaving the same node both default to the side midpoint, so they land exactly on top of each other. Both failures are avoided by the four rules below.
+Draw.io's router has **no obstacle awareness**. Full playbook and a worked example: **`references/edge-routing.md`**.
 
-### 3a. Never let two edges share a connection point
-
-Every edge declares its exit and entry explicitly. The AWS `points=[...]` array exposes sixteen anchors; use the `0.25 / 0.5 / 0.75` fractions of a side to fan out.
-
-```
-exitX=1;exitY=0.25;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;
-```
-
-With N edges on one side, assign `0.25`, `0.5`, `0.75` in order. Never reuse a fraction on the same side of the same node.
-
-### 3b. Never attach to the bottom of an icon
-
-The service name sits **below** the icon, so `exitY=1` or `entryY=1` puts the edge straight through the icon's own label. Use the **top, left or right** side only. To go downward, leave from a side, run a short horizontal at the icon's own y (which is above the label), then descend in a corridor.
-
-For the same reason, a descending vertical must not land inside another icon's label span — roughly that icon's centre ±60px — nor inside a container's header label, which starts 30px in from the container's left edge.
-
-### 3c. Route skip-edges through a corridor
-
-An edge whose straight path would cross a third icon must be routed around it through a reserved empty band. Corridor centrelines follow from the grid:
-
-- vertical corridor between columns `c` and `c+1`: `x = X0 + c*160 + 110`
-- horizontal corridor below row `r`: `y = Y0 + r*150 + 125`
-
-Give the edge two waypoints on that centreline:
-
-```xml
-<mxGeometry relative="1" as="geometry">
-  <Array as="points">
-    <mxPoint x="100" y="70" />
-    <mxPoint x="700" y="70" />
-  </Array>
-</mxGeometry>
-```
-
-Reserve one empty band inside the outermost container (typically just below its header) as the long-haul corridor before placing any icons.
-
-### 3d. The edge's `parent` decides the waypoint coordinate space
-
-Set the edge's `parent` to the **nearest common ancestor** of source and target. Waypoints are interpreted in **that container's** coordinate space, not the canvas.
-
-| Source and target | Edge `parent` |
-|---|---|
-| same subnet | that subnet |
-| different subnets, same VPC | the VPC |
-| inside VPC ↔ outside VPC | AWS Cloud (or `"1"`) |
-
-Getting this wrong is the most common cause of an arrow flying off to a corner.
-
-### 3e. Stagger the labels
-
-Two parallel edges put their labels at the same midpoint. Move them apart along the edge with the relative `x` (`-1` = source, `0` = middle, `1` = target) and lift them off the line with an offset:
-
-```xml
-<mxGeometry x="0.2" relative="1" as="geometry">
-  <mxPoint as="offset" x="0" y="-10" />
-</mxGeometry>
-```
-
-Always add `labelBackgroundColor=#FFFFFF;` so the text never blends into a line it crosses.
+- **3a. One connection point per edge.** Declare `exitX/exitY/entryX/entryY` (with `Dx/Dy=0`) on every edge; fan out N edges on one side with `0.25`, `0.5`, `0.75`; never reuse a fraction on the same side of the same node.
+- **3b. Never attach to the bottom of an icon** (`exitY=1` / `entryY=1` crosses its label). Use top, left or right; to go down, leave from a side at the icon's own y, then descend in a corridor. A descending vertical must not land in another icon's label span (centre ±60px) or a container header label.
+- **3c. Route skip-edges through a corridor** with two waypoints on its centreline: vertical between columns `c` and `c+1` at `x = X0 + c*160 + 110`; horizontal below row `r` at `y = Y0 + r*150 + 125`. Reserve one empty band inside the outermost container as the long-haul corridor before placing icons.
+- **3d. The edge's `parent` is the nearest common ancestor** of source and target (same subnet → the subnet; different subnets → the VPC; across the VPC → AWS Cloud or `"1"`). Waypoints use that container's coordinates; a wrong parent sends the arrow to a corner.
+- **3e. Stagger labels** of parallel edges with the geometry's relative `x` (`-1` source … `1` target) plus `<mxPoint as="offset" x="0" y="-10" />`, and always add `labelBackgroundColor=#FFFFFF;`.
 
 ### Pre-write checklist
 
@@ -177,99 +110,13 @@ Always add `labelBackgroundColor=#FFFFFF;` so the text never blends into a line 
 
 Deep dive and worked examples: **`references/edge-routing.md`**.
 
-## Icon conventions
+## Styles at a glance
 
-Three distinct forms — using the wrong one is off-brand:
+- **Icons** — a service: `shape=mxgraph.aws4.resourceIcon;resIcon=<name>` with the category `fillColor` and `strokeColor=#ffffff`; a specific resource: `shape=mxgraph.aws4.<name>` with `strokeColor=none`; VPC components and external actors: white tile, `strokeColor=#232F3E`. Never resize (`aspect=fixed`). `gradientColor=none` is required; never emit `gradientColor=#RRGGBB` or `gradientDirection`.
+- **Groups** — nesting order: External actors → AWS Cloud → AWS Account → Region → VPC → Availability Zone → Subnet → services. Annotate CIDR blocks on VPC and subnets; mark Multi-AZ / Auto Scaling where relevant.
+- **Connectors** — orthogonal, `jettySize=20`. Use open arrows for synchronous flow and dashed pink async flow. Encrypted flow is dashed red with `endArrow=classic;endFill=1`. Label with protocol and port (`HTTPS 443`, `TCP 5432`).
 
-| Use for | Style | Renders as |
-|---------|-------|------------|
-| **A service** (Amazon EC2, AWS Lambda) | `shape=mxgraph.aws4.resourceIcon;resIcon=<name>` + `fillColor=<category>;strokeColor=#ffffff` | Coloured square, white glyph |
-| **A specific resource** (one ALB, one Lambda function) | `shape=mxgraph.aws4.<name>` + `fillColor=<category>;strokeColor=none` | Line-art glyph, no tile |
-| **VPC components & external actors** (NAT gateway, Users) | `shape=mxgraph.aws4.resourceIcon;resIcon=<name>` + `fillColor=#ffffff;strokeColor=#232F3E` | White tile, dark glyph |
-
-Shared base style for all three:
-
-```
-sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];
-outlineConnect=0;fontColor=#232F3E;gradientColor=none;dashed=0;
-verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;
-```
-
-`gradientColor=none` is required. The current AWS icon set is **flat** — only 6 of 575 official icons use a gradient. Never emit `gradientColor=#RRGGBB` or `gradientDirection`.
-
-### Category colours (current AWS palette)
-
-| Category | fillColor | Examples |
-|----------|-----------|----------|
-| Compute | `#ED7100` | Amazon EC2, Amazon ECS, Amazon EKS, AWS Fargate, AWS Lambda, AWS Batch |
-| Storage | `#7AA116` | Amazon S3, Amazon EBS, Amazon EFS, Amazon S3 Glacier, AWS Backup |
-| Database | `#C925D1` | Amazon RDS, Amazon Aurora, Amazon DynamoDB, Amazon ElastiCache, Amazon Neptune |
-| Networking & Content Delivery | `#8C4FFF` | Amazon VPC, Amazon CloudFront, Amazon Route 53, Elastic Load Balancing, AWS Direct Connect |
-| Security, Identity & Compliance | `#DD344C` | AWS IAM, Amazon Cognito, AWS KMS, AWS WAF, AWS Shield, Amazon GuardDuty |
-| App Integration & Management | `#E7157B` | Amazon SQS, Amazon SNS, Amazon EventBridge, AWS Step Functions, Amazon API Gateway, Amazon CloudWatch, AWS CloudFormation |
-| Analytics | `#8C4FFF` | Amazon Kinesis Data Streams, Amazon Data Firehose, Amazon Athena, AWS Glue, Amazon EMR |
-| Machine Learning | `#01A88D` | Amazon SageMaker AI, Amazon Bedrock, Amazon Comprehend, Amazon Textract |
-| Developer Tools | `#C925D1` | AWS CodePipeline, AWS CodeBuild, AWS CodeDeploy |
-| Neutral / actors | `#ffffff` + `strokeColor=#232F3E` | Users, Client, NAT gateway, internet gateway, AWS Certificate Manager |
-
-Exact `resIcon` per service: **`references/aws-service-catalog.md`**. Machine-checkable name lists: `references/valid-aws4-resicons.tsv`, `references/valid-aws4-shapes.tsv`, `references/valid-aws4-groups.tsv`.
-
-### Example: service icon
-
-```xml
-<mxCell id="10" value="Amazon EC2" style="sketch=0;points=[[0,0,0],[0.25,0,0],[0.5,0,0],[0.75,0,0],[1,0,0],[0,1,0],[0.25,1,0],[0.5,1,0],[0.75,1,0],[1,1,0],[0,0.25,0],[0,0.5,0],[0,0.75,0],[1,0.25,0],[1,0.5,0],[1,0.75,0]];outlineConnect=0;fontColor=#232F3E;gradientColor=none;fillColor=#ED7100;strokeColor=#ffffff;dashed=0;verticalLabelPosition=bottom;verticalAlign=top;align=center;html=1;fontSize=11;fontStyle=0;aspect=fixed;shape=mxgraph.aws4.resourceIcon;resIcon=mxgraph.aws4.ec2;" vertex="1" parent="4">
-  <mxGeometry x="40" y="40" width="60" height="60" as="geometry" />
-</mxCell>
-```
-
-## Group containers
-
-Base style for every AWS group:
-
-```
-points=[[0,0],[0.25,0],[0.5,0],[0.75,0],[1,0],[1,0.25],[1,0.5],[1,0.75],[1,1],[0.75,1],[0.5,1],[0.25,1],[0,1],[0,0.75],[0,0.5],[0,0.25]];
-outlineConnect=0;gradientColor=none;html=1;whiteSpace=wrap;fontSize=12;fontStyle=0;shape=mxgraph.aws4.group;
-verticalAlign=top;align=left;spacingLeft=30;labelBackgroundColor=none;container=1;pointerEvents=0;
-collapsible=0;recursiveResize=0;
-```
-
-`spacingLeft=30` clears the `grIcon` badge. `pointerEvents=0` stops the container capturing child connections.
-
-| Group | grIcon | strokeColor | fillColor | fontColor | dashed |
-|-------|--------|-------------|-----------|-----------|--------|
-| AWS Cloud | `group_aws_cloud_alt` | `#232F3E` | none | `#232F3E` | 0 |
-| AWS Account | `group_account` | `#CD2264` | none | `#CD2264` | 0 |
-| Region | `group_region` | `#00A4A6` | none | `#00A4A6` | 1 |
-| Availability Zone | `group_availability_zone` | `#00A4A6` | none | `#00A4A6` | 1 |
-| VPC | `group_vpc` | `#8C4FFF` | none | `#8C4FFF` | 0 |
-| Public subnet | `group_security_group` | `#7AA116` | `#E9F3D2` | `#248814` | 0 |
-| Private subnet | `group_security_group` | `#00A4A6` | `#E6F6F7` | `#147EBA` | 0 |
-| Security group | `group_security_group` | `#DD344C` | `#F2DEDE` | `#DD344C` | 0 |
-| Auto Scaling group | `group_auto_scaling_group` | `#ED7100` | none | `#ED7100` | 1 |
-| Corporate data center | `group_corporate_data_center` | `#7D8998` | none | `#5A6C86` | 0 |
-
-Nesting order: External actors → AWS Cloud → AWS Account → Region → VPC → Availability Zone → Subnet → services.
-
-The stroke colours above are AWS's current architecture-diagram convention (VPC in the Networking purple, subnets in their public/private colours). draw.io's shape picker still ships several of these groups with a neutral grey default (`#879196` for Region, VPC and Auto Scaling; `#545B64` for Availability Zone). Prefer the table — it is the deliberate choice, not a mistake. `references/valid-aws4-groups.tsv` records draw.io's shipped defaults if you need them.
-
-Placement by scope:
-
-- **Outside Region** (global): Amazon Route 53, Amazon CloudFront, AWS IAM, AWS WAF
-- **In Region, outside VPC**: Amazon S3, Amazon DynamoDB, Amazon SQS, Amazon SNS, AWS Lambda, Amazon API Gateway
-- **In VPC, outside subnet**: NAT gateway, internet gateway, Elastic Load Balancing
-- **In subnet**: Amazon EC2, Amazon RDS, Amazon ElastiCache
-
-Annotate CIDR blocks on VPC and subnets, and mark Multi-AZ / Auto Scaling where relevant.
-
-## Connector styles
-
-| Meaning | Style |
-|---------|-------|
-| Synchronous data flow | `edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=20;html=1;endArrow=open;endFill=0;strokeColor=#545B64;strokeWidth=2;` |
-| Async / event | same + `dashed=1;strokeColor=#E7157B;` |
-| Encrypted | same + `dashed=1;dashPattern=5 5;strokeColor=#DD344C;endArrow=classic;endFill=1;` |
-
-Always add `fontSize=10;labelBackgroundColor=#FFFFFF;` when the edge carries a label. Label edges with the protocol and port (`HTTPS 443`, `TCP 5432`).
+Base styles, the category colour table, group colours and placement by scope: **`references/aws-styles.md`**.
 
 ---
 
@@ -290,7 +137,7 @@ Always add `fontSize=10;labelBackgroundColor=#FFFFFF;` when the edge carries a l
 </mxfile>
 ```
 
-- Use the full `<mxfile>` wrapper. A bare `<mxGraphModel>` is valid draw.io but **fails XSD validation**, so it cannot be checked.
+- Use the full `<mxfile>` wrapper; a bare `<mxGraphModel>` **fails XSD validation**.
 - `adaptiveColors="auto"` enables dark-mode adaptation.
 - IDs `0` and `1` are reserved; start your own at `2` and keep them unique.
 - Landscape `1169×827` for architecture.
@@ -314,24 +161,14 @@ It also checks that ids are unique, that every `parent` resolves, and that no la
 
 ## Troubleshooting
 
-| Problem | Cause | Fix |
-|---------|-------|-----|
-| Icon is a blank coloured square | `resIcon`/`shape` name does not exist | Look it up in `references/valid-aws4-resicons.tsv`. Names are `snake_case`, never camelCase |
-| Arrow crosses an icon | No corridor waypoints | Apply RULE 3c |
-| Two arrows drawn on top of each other | Both use the side midpoint | Apply RULE 3a |
-| Arrow flies to a far corner | Edge `parent` is not the common ancestor | Apply RULE 3d |
-| Arrow crosses an icon's own name | Edge attached to the icon's bottom | Apply RULE 3b |
-| Edge missing entirely | Edge `mxCell` is self-closing | Add the `<mxGeometry relative="1" as="geometry" />` child |
-| Labels overlap each other | Pitch below 160px, or long name on one line | Apply RULE 2 |
-| `--layout libavoid` never finishes | Known hang in draw.io Desktop | Do not use it; route manually |
-| Blank diagram | Missing root cells | Ensure `id="0"` and `id="1"` exist |
-| CLI not found | Desktop app not installed | Deliver the `.drawio` and tell the user which install unlocks export |
+Blank coloured square → unknown `resIcon`/`shape` (check `references/valid-aws4-resicons.tsv`; names are `snake_case`). Arrow crosses an icon → 3c; arrows on top of each other → 3a; arrow flies to a corner → 3d; arrow crosses an icon's own name → 3b; edge missing → self-closing edge cell, add `<mxGeometry relative="1" as="geometry" />`; labels overlap → RULE 2; blank diagram → missing `id="0"` / `id="1"`; `--layout libavoid` never finishes → do not use it; CLI not found → deliver the `.drawio` and say which install unlocks export.
 
 ## References
 
 | File | Contents |
 |------|----------|
 | `references/aws-service-catalog.md` | Official service names → `resIcon` → category colour |
+| `references/aws-styles.md` | Icon forms, base styles, category colours, group containers, connector styles |
 | `references/edge-routing.md` | Anti-overlap routing playbook with worked examples |
 | `references/drawio-xml-reference.md` | Layers, tags, metadata, placeholders, dark mode, tables |
 | `references/general-diagrams.md` | Mermaid route, ELK presets, URL output, non-AWS shapes |

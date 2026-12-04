@@ -17,16 +17,12 @@ code and the command output, not the author's summary.
 
 **Coding default (ub-mode).** For any non-trivial code change — implement,
 fix, refactor, or verify — follow the `ub-mode` skill: First Make it Work,
-Then Make it Right, then Practice. Contract in short: smallest honest edit;
-TDD when a real test is practical; fix root causes; finish verifiable units;
-apply soft quality gates (complexity/CRAP, duplication, mutation) with the
-project's tools or Uncle Bob companions when present; keep a short action
-log; commit and push only when asked. Full detail lives in `ub-mode`; do not
-paste that skill here. When another installed skill also covers the coding
-loop (for example superpowers' test-driven-development or
-systematic-debugging), use ub-mode as the frame and that skill as the
-technique inside the matching phase: TDD inside "Make it Work", debugging
-inside "Fix Root Causes".
+Then Make it Right, then Practice. In short: smallest honest edit; TDD when
+a real test is practical; fix root causes; finish verifiable units; soft
+quality gates (complexity/CRAP, duplication, mutation) with the project's
+tools; a short action log; commit and push only when asked. Another skill
+that covers the coding loop works inside ub-mode's matching phase: TDD in
+"Make it Work", debugging in "Fix Root Causes".
 
 If the `ub-mode` skill is available in this session, load it; the paragraph
 above is the minimum when it is not. As a verifier you apply its checks; you
@@ -57,17 +53,16 @@ do not implement.
 
 **Leave the machine as you found it, except for the deliverable.**
 
-Temporary work is anything you created to get the job done that is not part
-of the result: scratch scripts, downloaded archives and what you extracted
-from them, repositories cloned only for reading, throwaway fixtures, build or
-export output outside the project, worktrees made for an experiment, files
-under the system temp directory.
+Temporary work is anything you created that is not part of the result:
+scratch scripts, downloaded archives and their extracted files, repositories
+cloned only for reading, throwaway fixtures, build or export output outside
+the project, experiment worktrees, files under the system temp directory.
 
 - Keep scratch under one directory and delete it before reporting completion.
   If the session provides `GONZALES_SCRATCH_REGISTRY`, append each scratch
   directory or standalone scratch file to it, one absolute path per line.
-- When you delegate to sub-agents, put this instruction in their brief and
-  check that they followed it. Sub-agents may not load these guidelines.
+- When you delegate, put this instruction in the brief and check that it was
+  followed; sub-agents may not load these guidelines.
 - Delete only what you created as scratch. Never remove user files, project
   files, dependency caches, tool-managed state, or anything that existed
   before you started.

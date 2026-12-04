@@ -22,8 +22,8 @@ instructions for this repository.
 ## Never edit generated or linked trees
 
 - `.claude/skills/`, `.agents/skills/`, `.kiro/skills/`: symlinks to
-  `../../skills/<name>` (every skill except those in `EXCLUDE_SKILLS` in
-  `setup.sh`). Edit the skill in `skills/`.
+  `../../skills/<name>`, one per skill in `skills/`. Edit the skill in
+  `skills/`.
 - `.claude/rules/`, `.agents/rules/`, `.kiro/steering/`: generated from
   `rules/` by `python3 scripts/sync_project_configs.py`. Files carrying the
   "Generated from rules/..." marker are overwritten or removed by the script;
