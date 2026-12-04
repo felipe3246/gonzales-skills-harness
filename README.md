@@ -251,8 +251,8 @@ session. `tests/test_skill_payloads.py` keeps it within 95–110 lines. The full
 upstream `EXAMPLES.md` is ~500 lines and is not installed; the Wrong/Right
 pairs in the guidelines are condensed from it.
 
-This repo itself gets the guidelines through that global install; there is
-no copy at the repo root, so nothing loads twice when working here.
+In this repository, the root `AGENTS.md` is a project map. Kiro may also
+load the nested `guidelines/AGENTS.md` alongside its installed copy.
 
 ## Supported tools
 
@@ -264,7 +264,7 @@ no copy at the repo root, so nothing loads twice when working here.
 | `domain-modeling` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Workspace file access |
 | `handoff` | Manual | Manual | Slash or description | Slash invocation documented for skills | Workspace file access |
 | `teach` | Manual | Manual | Slash or description | Slash invocation documented for skills | Maintains learning files in the working directory |
-| `reflect` | Manual | Manual | Slash or description | Slash invocation documented for skills | Reads project guidance and recent sessions; writes only the changes the user approves |
+| `reflect` | `/reflect` | `$reflect` in `codex exec` | Chat activation pending | Chat activation pending for standalone and plugin skills | Reads project guidance and recent sessions; writes only the changes the user approves |
 | `codebase-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | `DESIGN-IT-TWICE.md` needs at least three parallel subagents |
 | `research` | Delegation | Delegation available. Skill run unverified | Delegation | Delegation | Uses a research subagent and access to primary sources |
 | `diagram-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Bundled checks use Python. PNG export uses Playwright and Chromium |
@@ -444,11 +444,26 @@ using names such as `mcp/docs::pdf-forms`.
 
 ## Verification
 
-The project links and user-scope copies were checked in disposable profiles
-on macOS. Each destination had the 14 skills and the global guidelines file.
-The Antigravity strict validator reported 14 skills with zero warnings or
-errors. Both checks predate `reflect` joining the installed set; repeating
-them with 15 skills is pending. The CLI checks below used fresh profiles.
+On macOS, `setup.sh --all --no-plugins` installed 15 skills and the global
+guidelines in each of the four client directories under a temporary `HOME`.
+The 60 skill copies matched their canonical files. A second run preserved the file
+contents and modification times. The project link test checks all three
+symlink trees against the same 15 sources.
+
+The following Phase 4 checks used the skill definitions at `c02e0c7` and
+fresh profiles. Claude Code and Codex sent requests to a local API fixture
+that returned a fixed acknowledgment. The observations cover the text sent
+to the model. A model's execution of the reflection and approval workflow
+remains unverified.
+
+| Client | Observed |
+|---|---|
+| Claude Code 2.1.334 | In headless chat, `/reflect` loaded the full skill. A fresh session given only a matching description omitted `reflect` from the model's skill list and request body. In one continuous session, the first request after manual `/compact` contained the full bodies of `reflect`, `diagram-design`, `drawio`, `skill-creator`, and `ub-mode`. The previous `diagram-design` at `46a52f0` retained only 19,922 of its 22,451 UTF-8 body bytes in the control session (outer whitespace excluded). |
+| Codex CLI 0.173.0 | `$reflect` in `codex exec` included the full body. The literal `/reflect` and a description-matching prompt each omitted it in separate runs. |
+| Kiro CLI 2.37.0, V3 chat | Both the explicit `/reflect` and the description-matching prompt stopped at sign-in. Discovery, activation and manual exclusivity in chat still need an authenticated session. |
+| Antigravity CLI 1.5.23 | `agy plugin validate --strict --json` counted 15 skills with zero warnings or errors. Installing the local fixture produced one enabled plugin listing `reflect`. Both prompts stopped at sign-in with the standalone project skill and with the plugin. Chat activation and manual exclusivity remain pending for both layouts. |
+
+Earlier catalog and client checks used separate disposable profiles.
 
 | Surface | Observed | Pending |
 |---|---|---|
