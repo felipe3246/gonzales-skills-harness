@@ -65,9 +65,9 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
 
 - **Order:** profile scope publishes `lib/` and `scripts/` to
   `~/.local/share/gonzales-harness/hooks/` (`--scripts-dir` overrides it)
-  **before** registering them. It then lists the registered clients in
-  `installed.json`, which only decides when the published scripts can be
-  removed.
+  **before** registering them. It lists the registered clients in `installed.json`
+  to recognize an earlier installation and remove shared scripts when the last
+  client is uninstalled.
   A published script that differs from `hooks/` is replaced only when
   `installed.json` in that folder has the exact shape every version of
   this installer wrote: `{"clients": {...}}` with at least one known
@@ -102,10 +102,11 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
     run refuses.
 - **Preservation:** an Antigravity or Kiro hook the user disabled
   (`"enabled": false`) stays disabled.
-- **Malformed entries:** a matcher that is not a string, a command handler
-  whose `command` is not a string, or a Kiro hook whose `name` is not a
-  string is refused for that file, with its path; the file keeps its bytes,
-  and with `--per-client` the other clients go ahead.
+- **Malformed entries.** Claude and Codex groups accept an omitted, `null`
+  or string `matcher`. A command handler requires a string `command`, and a
+  Kiro hook requires a string `name`. For an invalid entry, the installer
+  reports the file path and preserves its bytes. With `--per-client` it
+  continues with the other clients.
 - **Before writing:** every target is read and validated. The run refuses
   (exit code 2, nothing written) on any of these:
   - malformed JSON or duplicate keys;

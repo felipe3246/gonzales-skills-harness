@@ -1319,7 +1319,8 @@ class InstallerTest(TempDirTest):
         library = self.scripts / "lib/hook_io.py"
         manifests = ('{"owner": "fixture"}', '{"clients": {}}', '{"clients": {"claude": []}}',
                      '{"clients": {"claude": ["guard_git_policy"]}}',
-                     '{"clients": {"mystery": []}}', '{"clients": [], "x": 1}')
+                     '{"clients": {"mystery": []}}', '{"clients": {"mystery": null}}',
+                     '{"clients": [], "x": 1}')
         for manifest in manifests:
             for args in (("--client", "claude"), ("--client", "claude", "--dry-run"),
                          ("--client", "all", "--per-client"), ("--client", "claude", "--uninstall")):

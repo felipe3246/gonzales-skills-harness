@@ -594,7 +594,7 @@ def check_manifest(doc):
     expected = {c: [h[0] for h in hook_specs(c, "profile")] for c in CLIENTS}
     clients = doc.get("clients") if set(doc) == {"clients"} else None
     if not isinstance(clients, dict) or not clients or any(
-            expected.get(client) != names for client, names in clients.items()):
+            client not in expected or expected[client] != names for client, names in clients.items()):
         raise Refusal("not a manifest written by this installer; move it away")
 
 
