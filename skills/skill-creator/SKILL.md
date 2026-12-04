@@ -5,31 +5,24 @@ description: Create new skills, modify and improve existing skills, and measure 
 
 # Skill Creator
 
-*Modified from Anthropic's Skill Creator for Gonzales Skills and Harness. The evaluation and description optimization procedures now live in the references listed below.*
+*Modified from Anthropic's Skill Creator for Gonzales Skills and Harness. The evaluation, description optimization, writing and environment details live in the references listed below.*
 
 A skill for creating new skills and iteratively improving them.
 
-At a high level, the process of creating a skill goes like this:
+## The core loop
 
-- Decide what you want the skill to do and roughly how it should do it
-- Write a draft of the skill
-- Create a few test prompts and run claude-with-access-to-the-skill on them
-- Help the user evaluate the results both qualitatively and quantitatively
-  - While the runs happen in the background, draft some quantitative evals if there aren't any (if there are some, you can either use as is or modify if you feel something needs to change about them). Then explain them to the user (or if they already existed, explain the ones that already exist)
-  - Use the `eval-viewer/generate_review.py` script to show the user the results for them to look at, and also let them look at the quantitative metrics
-- Rewrite the skill based on feedback from the user's evaluation of the results (and also if there are any glaring flaws that become apparent from the quantitative benchmarks)
-- Repeat until you're satisfied
-- Expand the test set and try again at larger scale
+1. Figure out what the skill is about (capture intent, interview).
+2. Draft or edit the skill.
+3. Write 2-3 realistic test prompts and run claude-with-access-to-the-skill on them, with baselines.
+4. With the user, evaluate the outputs: draft quantitative evals while the runs happen, create `benchmark.json` and run `eval-viewer/generate_review.py` so the user can review results and metrics.
+5. Rewrite the skill from the user's feedback (and any glaring flaw in the benchmarks); repeat until you and the user are satisfied, then expand the test set and try again at larger scale.
+6. Optionally optimize the description for triggering, then package the final skill and return it to the user.
 
-Your job when using this skill is to figure out where the user is in this process and then jump in and help them progress through these stages. So for instance, maybe they're like "I want to make a skill for X". You can help narrow down what they mean, write a draft, write the test cases, figure out how they want to evaluate, run all the prompts, and repeat.
+If you track tasks with a todo list, add these steps to it.
 
-On the other hand, maybe they already have a draft of the skill. In this case you can go straight to the eval/iterate part of the loop.
+Figure out where the user is in this process and jump in there. "I want to make a skill for X" starts at step 1; an existing draft goes straight to the eval/iterate part. Stay flexible: if the user says "I don't need a bunch of evaluations, just vibe with me", do that instead.
 
-Of course, you should always be flexible and if the user is like "I don't need to run a bunch of evaluations, just vibe with me", you can do that instead.
-
-Then after the skill is done (but again, the order is flexible), you can also run the skill description improver, which we have a whole separate script for, to optimize the triggering of the skill.
-
-Cool? Cool.
+**Updating an existing skill:** preserve the original directory name and `name` field (`research-helper`, not `research-helper-v2`), and copy an installed, possibly read-only skill to a writable location before editing and packaging.
 
 ## Communicating with the user
 
@@ -72,73 +65,12 @@ Based on the user interview, fill in these components:
 
 ### Skill Writing Guide
 
-#### Anatomy of a Skill
+Read [references/writing-guide.md](references/writing-guide.md) before drafting. In short:
 
-```
-skill-name/
-├── SKILL.md (required)
-│   ├── YAML frontmatter (name, description required)
-│   └── Markdown instructions
-└── Bundled Resources (optional)
-    ├── scripts/    - Executable code for deterministic/repetitive tasks
-    ├── references/ - Docs loaded into context as needed
-    └── assets/     - Files used in output (templates, icons, fonts)
-```
-
-#### Progressive Disclosure
-
-Skills use a three-level loading system:
-1. **Metadata** (name + description) - Always in context (~100 words)
-2. **SKILL.md body** - In context whenever skill triggers (<500 lines ideal)
-3. **Bundled resources** - As needed (unlimited, scripts can execute without loading)
-
-These word counts are approximate and you can feel free to go longer if needed.
-
-**Key patterns:**
-- Keep SKILL.md under 500 lines; if you're approaching this limit, add an additional layer of hierarchy along with clear pointers about where the model using the skill should go next to follow up.
-- Reference files clearly from SKILL.md with guidance on when to read them
-- For large reference files (>300 lines), include a table of contents
-
-**Domain organization**: When a skill supports multiple domains/frameworks, organize by variant:
-```
-cloud-deploy/
-├── SKILL.md (workflow + selection)
-└── references/
-    ├── aws.md
-    ├── gcp.md
-    └── azure.md
-```
-Claude reads only the relevant reference file.
-
-#### Principle of Lack of Surprise
-
-This goes without saying, but skills must not contain malware, exploit code, or any content that could compromise system security. A skill's contents should not surprise the user in their intent if described. Don't go along with requests to create misleading skills or skills designed to facilitate unauthorized access, data exfiltration, or other malicious activities. Things like a "roleplay as an XYZ" are OK though.
-
-#### Writing Patterns
-
-Prefer using the imperative form in instructions.
-
-**Defining output formats** - You can do it like this:
-```markdown
-## Report structure
-Use this exact template:
-# [Title]
-## Executive summary
-## Key findings
-## Recommendations
-```
-
-**Examples pattern** - It's useful to include examples. You can format them like this (but if "Input" and "Output" are in the examples you might want to deviate a little):
-```markdown
-## Commit message format
-**Example 1:**
-Input: Added user authentication with JWT tokens
-Output: feat(auth): implement JWT-based authentication
-```
-
-### Writing Style
-
-Try to explain to the model why things are important in lieu of heavy-handed musty MUSTs. Use theory of mind and try to make the skill general and not super-narrow to specific examples. Start by writing a draft and then look at it with fresh eyes and improve it.
+- A skill is `skill-name/SKILL.md` (YAML frontmatter with `name` and `description`, then instructions) plus optional `scripts/` (deterministic or repetitive work), `references/` (docs loaded as needed) and `assets/` (files used in output).
+- Progressive disclosure: metadata (~100 words) is always in context, the body loads when the skill triggers (keep it under 500 lines), bundled resources load as needed. Point to each reference with guidance on when to read it; give large references (>300 lines) a table of contents; organize multi-domain skills by variant (`references/aws.md`, `gcp.md`, ...).
+- Principle of lack of surprise: no malware, exploit code, misleading skills or skills built for unauthorized access or exfiltration.
+- Prefer the imperative form, define output formats with a template, include examples, and explain *why* instead of piling up MUSTs. Draft, then reread with fresh eyes.
 
 ### Test Cases
 
@@ -170,19 +102,14 @@ When you run evals, follow the [evaluation workflow](references/evaluation-workf
 
 ## Improving the skill
 
-This is the heart of the loop. You've run the test cases, the user has reviewed the results, and now you need to make the skill better based on their feedback.
+This is the heart of the loop. You've run the test cases, the user has reviewed the results, and now you need to make the skill better based on their feedback. Read [references/improving-skills.md](references/improving-skills.md) for the reasoning behind each principle:
 
-### How to think about improvements
+1. **Generalize from the feedback.** The skill will run on many prompts beyond these examples; avoid fiddly, overfitted changes or oppressive MUSTs, and try different metaphors or patterns for stubborn issues.
+2. **Keep the prompt lean.** Read the transcripts, not just outputs, and remove what makes the model waste time.
+3. **Explain the why.** Transmit your understanding of the task; ALWAYS/NEVER in caps is a yellow flag.
+4. **Look for repeated work across test cases.** If every run wrote the same helper script, bundle it in `scripts/`.
 
-1. **Generalize from the feedback.** The big picture thing that's happening here is that we're trying to create skills that can be used a million times (maybe literally, maybe even more who knows) across many different prompts. Here you and the user are iterating on only a few examples over and over again because it helps move faster. The user knows these examples in and out and it's quick for them to assess new outputs. But if the skill you and the user are codeveloping works only for those examples, it's useless. Rather than put in fiddly overfitty changes, or oppressively constrictive MUSTs, if there's some stubborn issue, you might try branching out and using different metaphors, or recommending different patterns of working. It's relatively cheap to try and maybe you'll land on something great.
-
-2. **Keep the prompt lean.** Remove things that aren't pulling their weight. Make sure to read the transcripts, not just the final outputs — if it looks like the skill is making the model waste a bunch of time doing things that are unproductive, you can try getting rid of the parts of the skill that are making it do that and seeing what happens.
-
-3. **Explain the why.** Try hard to explain the **why** behind everything you're asking the model to do. Today's LLMs are *smart*. They have good theory of mind and when given a good harness can go beyond rote instructions and really make things happen. Even if the feedback from the user is terse or frustrated, try to actually understand the task and why the user is writing what they wrote, and what they actually wrote, and then transmit this understanding into the instructions. If you find yourself writing ALWAYS or NEVER in all caps, or using super rigid structures, that's a yellow flag — if possible, reframe and explain the reasoning so that the model understands why the thing you're asking for is important. That's a more humane, powerful, and effective approach.
-
-4. **Look for repeated work across test cases.** Read the transcripts from the test runs and notice if the subagents all independently wrote similar helper scripts or took the same multi-step approach to something. If all 3 test cases resulted in the subagent writing a `create_docx.py` or a `build_chart.py`, that's a strong signal the skill should bundle that script. Write it once, put it in `scripts/`, and tell the skill to use it. This saves every future invocation from reinventing the wheel.
-
-Write a draft revision, then read it again with fresh eyes and improve it. The goal is to understand what the user wants and needs, not just what they wrote.
+Write a draft revision, then read it again with fresh eyes and improve it.
 
 ### The iteration loop
 
@@ -227,42 +154,9 @@ After packaging, direct the user to the resulting `.skill` file path so they can
 
 ---
 
-## Claude.ai-specific instructions
+## Claude.ai and Cowork
 
-In Claude.ai, the core workflow is the same (draft → test → review → improve → repeat), but because Claude.ai doesn't have subagents, some mechanics change. Here's what to adapt:
-
-**Running test cases**: No subagents means no parallel execution. For each test case, read the skill's SKILL.md, then follow its instructions to accomplish the test prompt yourself. Do them one at a time. This is less rigorous than independent subagents (you wrote the skill and you're also running it, so you have full context), but it's a useful sanity check — and the human review step compensates. Skip the baseline runs — just use the skill to complete the task as requested.
-
-**Reviewing results**: If you can't open a browser (e.g., Claude.ai's VM has no display, or you're on a remote server), skip the browser reviewer entirely. Instead, present results directly in the conversation. For each test case, show the prompt and the output. If the output is a file the user needs to see (like a .docx or .xlsx), save it to the filesystem and tell them where it is so they can download and inspect it. Ask for feedback inline: "How does this look? Anything you'd change?"
-
-**Benchmarking**: Skip the quantitative benchmarking — it relies on baseline comparisons which aren't meaningful without subagents. Focus on qualitative feedback from the user.
-
-**The iteration loop**: Same as before — improve the skill, rerun the test cases, ask for feedback — just without the browser reviewer in the middle. You can still organize results into iteration directories on the filesystem if you have one.
-
-**Description optimization**: This section requires the `claude` CLI tool (specifically `claude -p`) which is only available in Claude Code. Skip it if you're on Claude.ai.
-
-**Blind comparison**: Requires subagents. Skip it.
-
-**Packaging**: The `package_skill.py` script works anywhere with Python and a filesystem. On Claude.ai, you can run it and the user can download the resulting `.skill` file.
-
-**Updating an existing skill**: The user might be asking you to update an existing skill, not create a new one. In this case:
-- **Preserve the original name.** Note the skill's directory name and `name` frontmatter field -- use them unchanged. E.g., if the installed skill is `research-helper`, output `research-helper.skill` (not `research-helper-v2`).
-- **Copy to a writeable location before editing.** The installed skill path may be read-only. Copy to `/tmp/skill-name/`, edit there, and package from the copy.
-- **If packaging manually, stage in `/tmp/` first**, then copy to the output directory -- direct writes may fail due to permissions.
-
----
-
-## Cowork-Specific Instructions
-
-If you're in Cowork, the main things to know are:
-
-- You have subagents, so the main workflow (spawn test cases in parallel, run baselines, grade, etc.) all works. (However, if you run into severe problems with timeouts, it's OK to run the test prompts in series rather than parallel.)
-- You don't have a browser or display, so when generating the eval viewer, use `--static <output_path>` to write a standalone HTML file instead of starting a server. Then proffer a link that the user can click to open the HTML in their browser.
-- After running tests, generate the eval viewer with `generate_review.py` before you evaluate the outputs or revise the skill yourself. The human's review of the examples drives the next iteration, so it needs to reach them first.
-- Feedback works differently: since there's no running server, the viewer's "Submit All Reviews" button will download `feedback.json` as a file. You can then read it from there (you may have to request access first).
-- Packaging works — `package_skill.py` just needs Python and a filesystem.
-- Description optimization (`run_loop.py` / `run_eval.py`) should work in Cowork just fine since it uses `claude -p` via subprocess, not a browser, but please save it until you've fully finished making the skill and the user agrees it's in good shape.
-- **Updating an existing skill**: The user might be asking you to update an existing skill, not create a new one. Follow the update guidance in the claude.ai section above.
+The core workflow is the same everywhere; the mechanics change with the environment. Read [references/environments.md](references/environments.md) when you run there. In short: **Claude.ai** has no subagents, so run test cases one at a time yourself, skip baselines, benchmarking, blind comparison and description optimization (it needs `claude -p`), and review results inline when no browser is available; packaging still works. **Cowork** has subagents but no display, so generate the viewer with `--static <output_path>` before evaluating, read the downloaded `feedback.json`, and save description optimization until the skill is done.
 
 ---
 
@@ -279,20 +173,4 @@ Use these references when working with evaluations and skill descriptions.
 - [Schemas](references/schemas.md) defines the structures for `evals.json` and `grading.json`.
 - [Evaluation workflow](references/evaluation-workflow.md) covers baseline runs, grading, and feedback.
 - [Description optimization](references/description-optimization.md) explains how to test triggering with `claude -p`.
-
----
-
-Repeating one more time the core loop here for emphasis:
-
-- Figure out what the skill is about
-- Draft or edit the skill
-- Run claude-with-access-to-the-skill on test prompts
-- With the user, evaluate the outputs:
-  - Create benchmark.json and run `eval-viewer/generate_review.py` to help the user review them
-  - Run quantitative evals
-- Repeat until you and the user are satisfied
-- Package the final skill and return it to the user.
-
-If you track tasks with a todo list, add these steps to it.
-
-Good luck!
+- [Writing guide](references/writing-guide.md), [improving skills](references/improving-skills.md) and [environments](references/environments.md) hold the detail summarized above.
