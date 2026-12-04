@@ -2246,6 +2246,7 @@ class ProjectHooksTest(TempDirTest):
         payload = shell_payload("claude", 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"',
                                 self.tmp)
         env = dict(os.environ, HOME=str(home), CLAUDE_PROJECT_DIR=str(ROOT))
+        env.pop("CLAUDE_CONFIG_DIR", None)  # This fixture uses each temporary HOME's default settings.
         result = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), text=True,
                                 capture_output=True, env=env)
         self.assertEqual(decision_of("claude", result), "allow", "profile copy runs instead")

@@ -1607,17 +1607,20 @@ exec /bin/cp "$@"
     def test_project_and_profile_hooks_give_one_claude_decision(self):
         self.assertEqual(self.setup_cli("--claude", "--codex", "--no-plugins").returncode, 0)
         self.link_git()
-        payload = {"claude": shell_payload("claude", AI_COMMIT, ROOT),
-                   "codex": shell_payload("codex", AI_COMMIT, ROOT)}
-        project = {"claude": json.loads((ROOT / ".claude/settings.json").read_text()),
-                   "codex": json.loads((ROOT / ".codex/hooks.json").read_text())}
+        project_dir = self.work / "project"
+        subprocess.run(["git", "init", "-q", str(project_dir)], env=self.isolated_env(), check=True)
+        shutil.copytree(ROOT / "hooks", project_dir / "hooks")
         decisions = {}
-        for client in ("claude", "codex"):
+        for client, config in (("claude", ".claude/settings.json"), ("codex", ".codex/hooks.json")):
+            target = project_dir / config
+            target.parent.mkdir()
+            shutil.copyfile(ROOT / config, target)
             profile_guard, = registered_commands(client, self.hook_doc(client), "PreToolUse",
                                                  "guard_git_policy")
-            project_guard, = registered_commands(client, project[client], "PreToolUse",
+            project_guard, = registered_commands(client, json.loads(target.read_text()), "PreToolUse",
                                                  "guard_git_policy")
-            results = [self.run_registered(c, payload[client], self.profile, ROOT)
+            payload = shell_payload(client, AI_COMMIT, project_dir)
+            results = [self.run_registered(c, payload, self.profile, project_dir)
                        for c in (profile_guard, project_guard)]
             decisions[client] = [denied(client, r) for r in results]
         # Claude Code: the project copy defers to the active profile copy.
