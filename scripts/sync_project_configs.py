@@ -285,78 +285,150 @@ def agent_owned(path):
     return isinstance(prompt, str) and prompt.startswith(f"<!-- {marker} -->\n")
 
 
-TOML_STRING = re.compile(r""""((?:[^"\\]|\\.)*)"|'([^']*)'""")
+try:
+    import tomllib
+except ImportError:  # Python < 3.11: toml_root_name falls back to a line scan.
+    tomllib = None
+
+QUOTED = re.compile(r""""((?:[^"\\]|\\.)*)"|'([^']*)'""")
+TRIPLE_QUOTES = ('"' * 3, "'" * 3)
+YAML_NAME_KEY = re.compile(r"""(?:name|"name"|'name')[ \t]*:(?=\s|$)""")
+YAML_BLOCK = re.compile(r"[|>][1-9+-]{0,2}\s*(?:#.*)?$")
 
 
-def flow_string(match):
-    """Decode a quoted-string match (double quotes keep their escapes)."""
+class UnreadableName(Exception):
+    """A foreign agent file spells `name` in a form this reader cannot settle."""
+
+
+def quoted_string(match):
+    """Decode a QUOTED match; double quotes keep JSON-compatible escapes."""
     if match.group(1) is None:
         return match.group(2)
     try:
         return json.loads('"' + match.group(1) + '"')
     except ValueError:
-        return match.group(1)
+        raise UnreadableName("unsupported escape in quoted name") from None
 
 
-def yaml_root_value(text, key):
-    """Root-level flow scalar `key` of a YAML frontmatter block, or None.
+def stripped(name):
+    """Trimmed name, as Codex trims role names; None when empty or not a string."""
+    return (name.strip() or None) if isinstance(name, str) else None
 
-    Indented keys are nested and block-scalar content is indented, so only a
-    line starting with `key:` counts. Plain values drop a trailing comment.
+
+def toml_root_name(text):
+    """Top-level `name` of a TOML agent file, trimmed; None if absent.
+
+    With tomllib, a file it cannot parse has no name: Codex skips such files.
     """
-    lines = text.split("\n")
-    if lines[0].rstrip("\r") != "---":
-        return None
-    for line in lines[1:]:
-        line = line.rstrip("\r")
-        if line in ("---", "..."):
+    if tomllib is not None:
+        try:
+            return stripped(tomllib.loads(text).get("name"))
+        except tomllib.TOMLDecodeError:
             return None
-        rest = line[len(key) + 1:]
-        if line.startswith(key + ":") and rest[:1] in ("", " ", "\t"):
-            rest = rest.strip()
-            if rest[:1] == "'":
-                match = re.match(r"'((?:[^']|'')*)'", rest)
-                return match.group(1).replace("''", "'") if match else None
-            if rest[:1] == '"':
-                match = TOML_STRING.match(rest)
-                return flow_string(match) if match else None
-            return re.split(r"\s#", rest, maxsplit=1)[0].strip() or None
-    return None
+    return toml_scan_name(text)
 
 
-def toml_root_value(text, key):
-    """Root-table string `key` of a TOML document, or None.
-
-    Stops at the first [table] header, skips multi-line strings and the lines
-    of multi-line arrays or inline tables, and accepts bare or quoted keys.
-    """
+def toml_scan_name(text):
+    """Line scan for Python < 3.11: root keys before the first [table] header."""
     closing, depth = None, 0
     for line in text.split("\n"):
+        line = line.strip()
         if closing:
             closing = None if closing in line else closing
             continue
-        code = TOML_STRING.sub('""', line).split("#", 1)[0].strip()
-        if depth:
-            depth += code.count("[") + code.count("{") - code.count("]") - code.count("}")
-            continue
-        if code.startswith("["):
-            return None
-        name, equals, value = line.partition("=")
+        key, _, value = line.partition("=")
         value = value.strip()
-        if not equals:
-            continue
-        triple = value[:3]
-        if triple in ('"""', "\'\'\'"):
-            closing = triple if value.count(triple) == 1 else None
-            continue
-        if value[:1] in "[{":
-            rhs = code.partition("=")[2]
-            depth = rhs.count("[") + rhs.count("{") - rhs.count("]") - rhs.count("}")
-            continue
-        match = TOML_STRING.match(value)
-        if name.strip() in (key, f'"{key}"', f"'{key}'") and match:
-            return flow_string(match)
+        code = QUOTED.sub('""', line).split("#", 1)[0]
+        if depth:
+            depth += sum(map(code.count, "[{")) - sum(map(code.count, "]}"))
+        elif line and not line.startswith("#"):
+            if line.startswith("["):
+                return None
+            is_name = key.strip() in ("name", '"name"', "'name'")
+            if value[:3] in TRIPLE_QUOTES:
+                delim, rest = value[:3], value[3:]
+                if delim in rest and is_name:
+                    return stripped(rest[:rest.index(delim)])
+                if delim not in rest:
+                    if is_name:
+                        raise UnreadableName("multi-line TOML string")
+                    closing = delim
+            elif value[:1] in "[{":
+                depth = sum(map(code.count, "[{")) - sum(map(code.count, "]}"))
+            elif is_name and QUOTED.match(value):
+                return stripped(quoted_string(QUOTED.match(value)))
     return None
+
+
+def frontmatter_lines(text):
+    """Lines between the opening '---' and the closing '---'/'...', or None."""
+    lines = [line.rstrip("\r") for line in text.split("\n")]
+    if lines[0] != "---":
+        return None
+    for end, line in enumerate(lines[1:], 1):
+        if line in ("---", "..."):
+            return lines[1:end]
+    return None
+
+
+def indent_of(line):
+    return len(line) - len(line.lstrip(" "))
+
+
+def yaml_root_name(text):
+    """Root-level `name` of a YAML frontmatter block, trimmed; None if absent.
+
+    The root mapping sits at the indentation of the first content line, so a
+    fully indented mapping works; deeper lines are nested keys or block text.
+    """
+    lines = frontmatter_lines(text)
+    content = [i for i, line in enumerate(lines or [])
+               if line.strip() and not line.lstrip().startswith("#")]
+    if not content:
+        return None
+    root = indent_of(lines[content[0]])
+    if lines[content[0]].lstrip()[:1] in "{[":
+        if "name" in "\n".join(lines):
+            raise UnreadableName("flow-style YAML mapping")
+        return None
+    names = []
+    for i in content:
+        match = YAML_NAME_KEY.match(lines[i][root:]) if indent_of(lines[i]) == root else None
+        if match:
+            following = []
+            for line in lines[i + 1:]:
+                if line.strip() and indent_of(line) <= root:
+                    break
+                following.append(line)
+            names.append(yaml_name_value(lines[i][root + match.end():].strip(), following))
+    if len(names) > 1:
+        raise UnreadableName("duplicate name keys")
+    return names[0] if names else None
+
+
+def yaml_name_value(value, following):
+    """Decode a root `name:` value given its more-indented follow-up lines.
+
+    Plain, quoted and |/> block scalars are read. Tags, anchors, aliases,
+    flow collections and multi-line flow scalars raise UnreadableName.
+    """
+    block = YAML_BLOCK.match(value)
+    if block:
+        return stripped(" ".join(line.strip() for line in following if line.strip()))
+    continued = any(line.strip() and not line.lstrip().startswith("#") for line in following)
+    if value[:1] in "!&*[{%@`" or continued:
+        raise UnreadableName("YAML tag, anchor, alias, flow collection or multi-line value")
+    if value[:1] == "'":
+        match = re.match(r"'((?:[^']|'')*)'\s*(?:#.*)?$", value)
+        if not match:
+            raise UnreadableName("unterminated YAML string")
+        return stripped(match.group(1).replace("''", "'"))
+    if value[:1] == '"':
+        match = re.match(r'"((?:[^"\\]|\\.)*)"\s*(?:#.*)?$', value)
+        if not match:
+            raise UnreadableName("unterminated YAML string")
+        return stripped(quoted_string(QUOTED.match(value)))
+    return stripped(re.split(r"\s#", value, maxsplit=1)[0])
 
 
 def discovered_agent_files(root, target_dir):
@@ -381,21 +453,26 @@ def discovered_agent_files(root, target_dir):
 
 
 def declared_agent_name(target_dir, path):
-    """Root-level agent name the client reads from a foreign file (never raises)."""
+    """Root-level agent name the client reads from a foreign file.
+
+    Returns None when the file declares no readable name and raises
+    UnreadableName when it spells one in a form this reader cannot settle.
+    """
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
     if path.suffix == ".toml":
-        return toml_root_value(text, "name")
+        return toml_root_name(text)
     if path.suffix == ".json":
         try:
             data = json.loads(text)
         except ValueError:
             return None
-        name = data.get("name") if isinstance(data, dict) else None
-        return name if isinstance(name, str) and name else path.stem
-    name = yaml_root_value(text, "name")
+        if not isinstance(data, dict):
+            return None
+        return stripped(data.get("name")) or path.stem
+    name = yaml_root_name(text)
     if name or target_dir == ".claude/agents":
         return name
     return path.parent.name if path.name == "agent.md" else path.stem
@@ -499,7 +576,12 @@ def agent_name_collisions(root, expected):
             rel = path.relative_to(root).as_posix()
             if rel in expected:
                 continue
-            declared = declared_agent_name(target_dir, path)
+            try:
+                declared = declared_agent_name(target_dir, path)
+            except UnreadableName as exc:
+                errors.append(f"{rel}: cannot read the agent name ({exc}); write `name` as a"
+                              " single-line plain or quoted string, or move the file")
+                continue
             if declared in names:
                 errors.append(f"{rel}: declares agent '{declared}', which agents/{declared}.md"
                               " generates; rename or move it")

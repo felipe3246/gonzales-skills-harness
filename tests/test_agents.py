@@ -378,6 +378,109 @@ class PreservationTests(Fixture):
                     self.assertEqual(self.snapshot(), before)
                 (self.root / rel).unlink()
 
+    # Legitimate root-name spellings each client accepts. NAME is substituted:
+    # "alpha" must collide with agents/alpha.md, "other" must not.
+    NAME_FORMS = {
+        ".codex/agents/00-trim.toml": 'name = " NAME "\ndescription = "x"\n',
+        ".codex/agents/00-triple.toml": 'name = """NAME"""\ndescription = "x"\n',
+        ".codex/agents/00-literal-triple.toml": "name = \'\'\'NAME\'\'\'\n",
+        ".codex/agents/00-comment.toml": '# example = """\nname = "NAME"\ndescription = "x"\n',
+        ".codex/agents/00-inline-comment.toml": 'x = 1 # """\nname = "NAME"\n',
+        ".codex/agents/00-list.toml": 'labels = [\n  "[", # another [ in a comment\n]\nname = "NAME"\n',
+        ".claude/agents/quoted-key.md": '---\n"name": NAME\ndescription: x\n---\nx\n',
+        ".claude/agents/aligned-key.md": "---\nname  : NAME\ndescription: x\n---\nx\n",
+        ".claude/agents/single-key.md": "---\n'name': NAME\n---\nx\n",
+        ".claude/agents/indented.md": "---\n  description: x\n  name: NAME\n---\nx\n",
+        ".claude/agents/folded.md": "---\nname: >-\n  NAME\ndescription: x\n---\nx\n",
+        ".claude/agents/literal.md": "---\ndescription: x\nname: |\n    NAME\n---\nx\n",
+        ".claude/agents/spaced.md": '---\nname: " NAME "\n---\nx\n',
+        ".claude/agents/comment.md": "---\n# name: alpha\nname: NAME\n---\nx\n",
+        ".kiro/agents/spaced.json": '{"name": " NAME "}\n',
+    }
+    # Spellings the reader cannot settle safely: refused with a diagnostic.
+    UNREADABLE = {
+        ".claude/agents/tagged.md": "---\nname: !!str alpha\n---\nx\n",
+        ".claude/agents/alias.md": "---\nbase: &n alpha\nname: *n\n---\nx\n",
+        ".claude/agents/multiline.md": "---\nname: al\n  pha\n---\nx\n",
+        ".claude/agents/open-quote.md": '---\nname: "al\n  pha"\n---\nx\n',
+        ".claude/agents/flow.md": "---\n{name: alpha}\n---\nx\n",
+        ".claude/agents/twice.md": "---\nname: one\nname: two\n---\nx\n",
+        ".claude/agents/unterminated.md": '---\nname: "alpha\n---\nx\n',
+        ".claude/agents/escaped.md": '---\nname: "\\x61lpha"\n---\nx\n',
+    }
+
+    def test_each_legitimate_name_form_is_read(self):
+        self.generate()
+        self.write("agents/alpha.md", SOURCE.replace("Do the alpha thing.", "Drifted."))
+        for rel, template in self.NAME_FORMS.items():
+            with self.subTest(rel=rel, name="alpha"):
+                self.write(rel, template.replace("NAME", "alpha"))
+                before = self.snapshot()
+                for args in (("--check",), ()):
+                    result = run(self.root, *args)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(f"{rel}: declares agent 'alpha'", result.stderr)
+                    self.assertEqual(self.snapshot(), before)
+            with self.subTest(rel=rel, name="other"):
+                self.write(rel, template.replace("NAME", "other"))
+                result = run(self.root, "--check")
+                self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+                self.assertNotIn(rel, result.stdout + result.stderr)
+            (self.root / rel).unlink()
+
+    def test_unreadable_name_forms_are_refused_with_a_diagnostic(self):
+        self.generate()
+        self.write("agents/alpha.md", SOURCE.replace("Do the alpha thing.", "Drifted."))
+        for rel, text in self.UNREADABLE.items():
+            with self.subTest(rel=rel):
+                self.write(rel, text)
+                before = self.snapshot()
+                for args in (("--check",), ()):
+                    result = run(self.root, *args)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(f"{rel}: cannot read the agent name", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(self.snapshot(), before)
+                (self.root / rel).unlink()
+
+    def test_multi_line_toml_name_is_never_silently_absent(self):
+        """tomllib reads it as a collision; the 3.9 line scan refuses it as unreadable."""
+        self.generate()
+        rel = ".codex/agents/00-multi.toml"
+        self.write(rel, 'name = """\nalpha"""\n')
+        before = self.snapshot()
+        for args in (("--check",), ()):
+            result = run(self.root, *args)
+            self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+            self.assertIn(rel, result.stderr)
+            self.assertEqual(self.snapshot(), before)
+
+    def test_toml_that_codex_cannot_parse_has_no_name(self):
+        if tomllib is None:
+            self.skipTest("the Python < 3.11 line scan does not validate TOML")
+        self.write(".codex/agents/00-broken.toml", 'name = "alpha"\nname = "beta"\n')
+        self.generate()
+        self.assertEqual(run(self.root, "--check").returncode, 0)
+
+    def test_name_forms_match_native_parsers(self):
+        """Oracle: the YAML forms parse to the same stripped name natively."""
+        for rel, template in self.NAME_FORMS.items():
+            if not rel.endswith(".md"):
+                continue
+            front = template.replace("NAME", "alpha").split("\n---\n", 1)[0][4:]
+            parsed = native_yaml(front)
+            if parsed is None:
+                self.skipTest("no native YAML parser (PyYAML or ruby) installed")
+            with self.subTest(rel=rel):
+                self.assertEqual(parsed["name"].strip(), "alpha")
+        if tomllib is None:
+            return
+        for rel, template in self.NAME_FORMS.items():
+            if rel.endswith(".toml"):
+                with self.subTest(rel=rel):
+                    self.assertEqual(tomllib.loads(template.replace("NAME", "alpha"))["name"].strip(),
+                                     "alpha")
+
     def test_names_inside_strings_tables_or_unscanned_paths_do_not_collide(self):
         cases = {
             ".codex/agents/other.toml": 'description = "x"\ndeveloper_instructions = """\n'

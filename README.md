@@ -117,8 +117,9 @@ Each agent has one source, `agents/<name>.md`: a neutral frontmatter
 (`name`, `description`, `capabilities`) and a body that becomes the system
 prompt. `python3 scripts/sync_project_configs.py` writes the four native
 project files, and `--check` reports drift. Other agent files in those folders
-are preserved. The script fails if a file there declares one of these names, or
-if a source uses a built-in agent name.
+are preserved. Before writing, the script checks the project files and name
+forms listed below for collisions. It also rejects reserved names in canonical
+sources.
 
 - **Files scanned for names.** Only the files each client loads count:
   - Claude Code: `**/*.md` in `.claude/agents/`, identified by `name` alone.
@@ -130,7 +131,24 @@ if a source uses a built-in agent name.
 
   Antigravity and Kiro fall back to the file or folder name. Kiro subfolders
   are not scanned because none are documented. Only root-level `name` keys
-  count; a `name` nested in a table, mapping or string does not.
+  count; a `name` nested in a table, mapping or string does not. Names are
+  compared after trimming whitespace, as Codex trims them.
+- **Name forms the reader understands.**
+  - TOML: Python 3.11+ uses `tomllib`. A file it cannot parse counts as having
+    no name, because Codex skips it. On Python 3.9 and 3.10 a line scan reads a
+    bare or quoted `name` before the first table, including single-line triple
+    quotes.
+  - In YAML frontmatter the reader handles a root mapping at any indentation,
+    a literal `name` key with optional quotes, plain or quoted single-line
+    values, and `|`/`>` block scalars.
+  - Both modes report the file and exit with status 2 before writing when
+    the fallback reader encounters a multiline TOML name, or the YAML
+    reader encounters a tagged, anchored, aliased or multiline flow value,
+    a flow mapping containing `name`, or duplicate `name` keys. An unsupported
+    escape in a quoted name also produces this diagnostic. A plain single-line
+    `name` works across the readers.
+  - The line scan does not validate TOML, so on Python 3.9 and 3.10 it can
+    report a collision for a file Codex would skip.
 - **Reserved built-in names.** Claude Code: `Explore`, `Plan`,
   `general-purpose`, `claude`, `statusline-setup`, `claude-code-guide`,
   `web-fetch`. Codex: `default`, `worker`, `explorer`. Antigravity: `self`,
