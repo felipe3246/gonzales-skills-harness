@@ -321,7 +321,7 @@ class GlobalGuidelinesTests(unittest.TestCase):
         self.assertIn("**Coding default (ub-mode).**", flat)
         self.assertIn("carry this contract and principle 5", flat)
         self.assertIn("`coding-worker` or `verifier` prompt already carries both", flat)
-        self.assertIn("Other agents get principle 5 only.", flat)
+        self.assertIn("Non-coding agents get principle 5 only.", flat)
 
 
 class SkillCheckerTests(unittest.TestCase):
