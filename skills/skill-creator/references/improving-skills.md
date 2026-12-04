@@ -11,4 +11,3 @@ Detail for "Improving the skill" in [`../SKILL.md`](../SKILL.md).
 4. **Look for repeated work across test cases.** Read the transcripts from the test runs and notice if the subagents all independently wrote similar helper scripts or took the same multi-step approach to something. If all 3 test cases resulted in the subagent writing a `create_docx.py` or a `build_chart.py`, that's a strong signal the skill should bundle that script. Write it once, put it in `scripts/`, and tell the skill to use it. This saves every future invocation from reinventing the wheel.
 
 Write a draft revision, then read it again with fresh eyes and improve it. The goal is to understand what the user wants and needs, not just what they wrote.
-
