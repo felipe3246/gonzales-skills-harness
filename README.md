@@ -58,12 +58,13 @@ cd gonzales-skills-harness
 ./setup.sh --all --no-hooks      # skip the hooks
 ```
 
-**Requirements.** Bash 3.2 or later (macOS `/bin/bash` works). Subagents
-and hooks need **Python 3.9 or later** as `python3` on `PATH`; setup checks
-it once and, without it, reports the two layers as failed for each selected
-client while skills and guidelines still install. `--no-agents --no-hooks`
-needs no Python. The installed hooks also call `python3` when the client
-runs them.
+**Requirements.** Bash 3.2 or later (macOS `/bin/bash` works) and
+**Python 3.9 or later** as `python3` on `PATH`. A real run uses Python for
+the profile lock (below) and, unless `--no-agents --no-hooks`, for the
+subagent and hook installers. Without it, a real run stops before writing
+anything. `--dry-run` needs Python only for the subagent and hook layers and
+otherwise reports them as failed for each selected client. The installed
+hooks also call `python3` when the client runs them.
 
 In an interactive terminal, `--all` offers plugins once. Press Enter to
 install the local layers only. Without a terminal, `--all` defaults to the
@@ -87,8 +88,14 @@ and validate every target before writing and refuse (nothing written for
 that client) a malformed JSON file, a hard link, a non-regular file, or a
 symlinked file or folder above it, including `HOME` itself. They publish
 each file atomically, keep its mode, and leave unchanged files and their
-`mtime` alone. A target that changes while they run stops the run and rolls
-back that run's changes. When a canonical agent is retired, the selected
+`mtime` alone. They also refuse, in `--dry-run` too, a change in a folder
+that is not writable and searchable, so the dry run and the real run fail
+on the same files. A target that changes while they run, or a SIGINT,
+SIGTERM or SIGHUP while they publish, stops the run, removes that run's
+temporary file and rolls back that run's changes. Only a file that carries
+the generated marker is checked strictly as a candidate for removal, so a
+third-party agent with its own name, hard-linked or not, never blocks the
+layer. When a canonical agent is retired, the selected
 agent installer removes its generated profile copy after verifying its
 ownership marker. `--no-agents` and `--no-hooks` leave the respective
 installed layer in place. To uninstall profile hooks, run
@@ -101,12 +108,17 @@ will not read these copies. Claude Code's native `attribution` setting is
 left as it is; `python3 hooks/install_hooks.py --client claude
 --empty-claude-attribution` sets it to empty strings where it is missing.
 
-One run at a time: a real run holds the lock folder
-`${TMPDIR:-/tmp}/gonzales-harness-setup-<uid>.lock` and a second run exits
-without changes. The lock is removed on exit, Ctrl-C or `SIGTERM`. After a
-`kill -9`, remove it by hand. Runs with different `TMPDIR` values do not
-see each other's lock. If the folder cannot be created, setup warns and
-continues without it.
+One real run per profile. Before its first write, setup opens `HOME` on file
+descriptor 9 and takes an exclusive `flock()` on that folder. The lock
+belongs to the physical profile folder, so it holds across `TMPDIR` values
+and paths that reach the same folder through a symlink. It writes nothing
+and changes no `mtime`. The kernel releases it when setup exits, including
+after `kill -9`, so a re-run never needs manual cleanup. A second real run
+on the same profile exits before writing anything, and so does a run that
+cannot take the lock (no Python 3.9+, unreadable `HOME`). `--dry-run` takes
+no lock. Vendor CLIs and the Python installers start without descriptor 9,
+so a background process they leave behind cannot keep the lock. Network
+file systems may not honor `flock()`.
 
 In Codex, review and trust the new hooks in `/hooks`; every change to a
 hook definition needs a new review.
@@ -135,11 +147,26 @@ available while you resolve the failure and retry.
 `--dry-run` checks the selected destinations, reports which files would
 change, and prints the requested plugin commands. It makes zero vendor CLI
 calls and leaves the profile untouched. It still runs `python3 -I -B`
-(no bytecode written) to plan subagents and hooks, and reports the same
-refusals as a real run. Each client's hook plan is computed against the
-current disk, so the shared hook scripts and `installed.json` appear as
-"would create" under every client; the real run publishes them with the
-first one.
+(no bytecode written) to plan subagents and hooks, with the same checks and
+refusals as a real run.
+
+Hooks are planned in one `hooks/install_hooks.py --per-client` call for all
+selected clients, in both modes. The shared scripts in
+`~/.local/share/gonzales-harness/hooks/` are listed and published once,
+before any registration. Each client's hook file is planned and published
+on its own, so a refused client is reported in the summary under its own
+file, and the others go ahead. `installed.json` lists only the clients whose
+registration succeeded; no other client depends on them. A refusal of the
+shared scripts concerns every client and is reported once, under `Hooks`.
+The dry run prints the same per-file lines as the real run, with "would".
+
+A shared script that differs from `hooks/` is replaced only when
+`installed.json` in that folder records an earlier install. Otherwise the
+hook layer is refused before any of its files is written, so another
+tool's `lib/hook_io.py` is never overwritten. A byte-identical copy is
+adopted, for example after a first run stopped before writing
+`installed.json`. Uninstall without `installed.json` removes only
+byte-identical copies.
 
 ## How it works
 
@@ -589,9 +616,19 @@ real profile. Run it with `/usr/bin/python3` on macOS to cover Python 3.9.
   byte-identical, and the next run completes once it is fixed.
 - A hard-linked hook file and a symlinked `~/.gemini/config` are refused
   with a diagnostic, and nothing is written through the link.
-- A run interrupted between two clients' hooks leaves no lock or temporary
-  file, and the next run converges to the state a single run produces. A
-  second concurrent run is refused by the lock, or runs after the first.
+- A run stopped with SIGINT or `kill -9` while installing the Codex
+  subagents leaves no temporary file, and the next run converges to the
+  state a single run produces. A SIGTERM, SIGINT or SIGHUP inside the
+  Python publishing step removes that run's temporary file and rolls back.
+- While a run, or another process, holds the profile lock, a second real run
+  with another `TMPDIR`, through a symlinked path to the same profile,
+  exits before writing. Two real runs with different `TMPDIR` values are
+  serialized and leave no nested skill copy.
+- A foreign `lib/hook_io.py` without `installed.json` blocks only the hook
+  layer and keeps its bytes. With a corrupt hook file in one client and an
+  unwritable folder in another, `--dry-run` and the real run print the same
+  per-file lines, list the shared scripts and `installed.json` once and
+  report the same failed clients.
 - A guidelines file edited while setup runs is not overwritten.
 - From an exported copy of the repository that is deleted after setup, the
   registered commands of each client run from the profile in an empty Git

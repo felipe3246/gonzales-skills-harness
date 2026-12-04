@@ -91,7 +91,7 @@ run() {
   if $DRY_RUN; then
     printf '  [dry-run] %s\n' "$*"
   else
-    "$@"
+    "$@" 9<&-
   fi
 }
 
@@ -160,31 +160,6 @@ fi
 
 setup_failures=''
 
-# One run at a time per user. The lock lives in the temporary folder, so it
-# never changes the profile; a run stopped with SIGKILL leaves it behind.
-SETUP_LOCK=''
-release_setup_lock() {
-  if [ -n "$SETUP_LOCK" ]; then
-    rmdir "$SETUP_LOCK" 2>/dev/null || :
-  fi
-}
-if ! $DRY_RUN; then
-  lock_parent="${TMPDIR:-/tmp}"
-  lock_path="${lock_parent%/}/gonzales-harness-setup-$UID.lock"
-  if mkdir -m 700 "$lock_path" 2>/dev/null; then
-    SETUP_LOCK="$lock_path"
-    trap release_setup_lock EXIT
-    trap 'exit 130' INT
-    trap 'exit 143' TERM
-  elif [ -e "$lock_path" ] || [ -L "$lock_path" ]; then
-    printf 'Outra execução do setup.sh está em andamento para este usuário, nada foi alterado.\n' >&2
-    printf 'Se nenhuma estiver ativa (por exemplo, após kill -9), remova o diretório %s e rode de novo.\n' "$lock_path" >&2
-    exit 1
-  else
-    printf 'Aviso: não foi possível criar a trava %s; seguindo sem proteção contra execuções simultâneas.\n\n' "$lock_path" >&2
-  fi
-fi
-
 record_failure() {
   setup_failures+="$1 / $2 — $3"$'\n'
 }
@@ -238,6 +213,49 @@ exit_on_signal() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 }
+
+# Python 3.9+ runs the subagent and hook installers and takes the profile
+# lock of a real run.
+python_problem=''
+if ! $DRY_RUN || $DO_AGENTS || $DO_HOOKS; then
+  if ! command -v python3 >/dev/null 2>&1; then
+    python_problem="python3 não encontrado no PATH; o setup precisa de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ para a trava do perfil, os subagentes e os hooks"
+  elif ! python3 -I -B -c "import sys; sys.exit(sys.version_info[:2] < ($PYTHON_MIN_MAJOR, $PYTHON_MIN_MINOR))" >/dev/null 2>&1; then
+    python_problem="$(python3 -I -B -c 'import sys; print("python3 " + sys.version.split()[0])' 2>/dev/null || echo python3) é anterior a $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR; o setup precisa de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ para a trava do perfil, os subagentes e os hooks"
+  fi
+fi
+
+# One real run per profile. File descriptor 9 holds the profile folder open
+# and a Python helper takes flock() on it, so the lock belongs to the
+# physical folder (any path or TMPDIR reaches the same one), writes nothing
+# and is released by the kernel when this shell exits, even after kill -9.
+# Vendor CLIs and the installers start without descriptor 9 (see run), so a
+# background process they leave cannot keep the lock.
+LOCK_PY='import errno, fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError as exc:
+    sys.exit(75 if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else 1)'
+if ! $DRY_RUN; then
+  lock_status=0
+  if [ -n "$python_problem" ]; then
+    printf 'Trava do perfil indisponível, nada foi alterado: %s.\n' "$python_problem" >&2
+    exit 1
+  fi
+  if [ ! -d "$HOME" ] || [ ! -r "$HOME" ]; then
+    printf 'Trava do perfil indisponível, nada foi alterado: HOME não é um diretório legível (%s).\n' "$HOME" >&2
+    exit 1
+  fi
+  exec 9<"$HOME"
+  python3 -I -B -c "$LOCK_PY" || lock_status=$?
+  if [ "$lock_status" -eq 75 ]; then
+    printf 'Outra execução do setup.sh está usando este perfil (%s), nada foi alterado. Rode de novo quando ela terminar.\n' "$HOME" >&2
+    exit 1
+  elif [ "$lock_status" -ne 0 ]; then
+    printf 'Trava do perfil indisponível, nada foi alterado: flock falhou em %s (status %s).\n' "$HOME" "$lock_status" >&2
+    exit 1
+  fi
+fi
 
 # --- skills: one real copy per tool's user-scope skill directory ---
 
@@ -616,39 +634,26 @@ $DO_ANTIGRAVITY && install_guidelines "Antigravity" "$HOME/.gemini/AGENTS.md"
 
 # --- subagents and hooks: Python installers that merge managed entries ---
 
-python_problem=''
-if $DO_AGENTS || $DO_HOOKS; then
-  if ! command -v python3 >/dev/null 2>&1; then
-    python_problem="python3 não encontrado no PATH; subagentes e hooks precisam de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ (ou use --no-agents --no-hooks)"
-  elif ! python3 -I -B -c "import sys; sys.exit(sys.version_info[:2] < ($PYTHON_MIN_MAJOR, $PYTHON_MIN_MINOR))" >/dev/null 2>&1; then
-    python_problem="$(python3 -I -B -c 'import sys; print("python3 " + sys.version.split()[0])' 2>/dev/null || echo python3) é anterior a $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR; subagentes e hooks precisam de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ (ou use --no-agents --no-hooks)"
-  fi
-fi
-
 # -I: no PYTHON* variables, user site or current folder on sys.path.
 # -B: no __pycache__ in this checkout, so --dry-run writes nothing.
 run_python_installer() {
-  local script="$1" client="$2" args
-  args=(--client "$client" --home "$HOME")
+  local script="$1"
+  shift
   if $DRY_RUN; then
-    args+=(--dry-run)
+    set -- "$@" --dry-run
   fi
-  python3 -I -B "$REPO_ROOT/$script" "${args[@]}" | sed 's/^/  /'
-}
-
-install_layer_for() {
-  local layer="$1" label="$2" client="$3" dest="$4" script="$5"
-  echo "== $layer: $label ($dest) =="
-  if [ -n "$python_problem" ]; then
-    record_failure "$label" "$dest" "$python_problem"
-  else
-    attempt_install "$label" "$dest" run_python_installer "$script" "$client"
-  fi
-  echo
+  python3 -I -B "$REPO_ROOT/$script" --home "$HOME" "$@" 9<&- | sed 's/^/  /'
 }
 
 install_agents_for() {
-  install_layer_for "Subagentes" "$1" "$2" "$HOME/$3" scripts/install_agents.py
+  local label="$1" client="$2" dest="$HOME/$3"
+  echo "== Subagentes: $label ($dest) =="
+  if [ -n "$python_problem" ]; then
+    record_failure "$label" "$dest" "$python_problem"
+  else
+    attempt_install "$label" "$dest" run_python_installer scripts/install_agents.py --client "$client"
+  fi
+  echo
 }
 
 if $DO_AGENTS; then
@@ -658,18 +663,74 @@ if $DO_AGENTS; then
   $DO_ANTIGRAVITY && install_agents_for "Antigravity" antigravity .gemini/config/agents
 fi
 
-# Hook scripts go to ~/.local/share/gonzales-harness/hooks before each
-# client's registration points at them (install_hooks.py publishes in that
-# order). One call per client keeps a refused file from blocking the others.
-install_hooks_for() {
-  install_layer_for "Hooks" "$1" "$2" "$HOME/$3" hooks/install_hooks.py
+# Hooks: one install_hooks.py --per-client call for every selected client.
+# The shared scripts in ~/.local/share/gonzales-harness/hooks and their
+# installed.json are planned and published once, before any registration;
+# each client's hook file is planned and published on its own, so a refused
+# client is reported as "refused [client]: ..." and the others go ahead.
+hook_label() {
+  case "$1" in
+    claude) printf 'Claude Code' ;;
+    codex) printf 'Codex' ;;
+    kiro) printf 'Kiro' ;;
+    antigravity) printf 'Antigravity' ;;
+  esac
+}
+
+hook_file() {
+  case "$1" in
+    claude) printf '%s' "$HOME/.claude/settings.json" ;;
+    codex) printf '%s' "$HOME/.codex/hooks.json" ;;
+    kiro) printf '%s' "$HOME/.kiro/hooks/gonzales-harness-profile.json" ;;
+    antigravity) printf '%s' "$HOME/.gemini/config/hooks.json" ;;
+  esac
+}
+
+install_hooks_selected() {
+  local clients='' args=(--per-client) client line other='' diagnostic status
+  local shared="$HOME/.local/share/gonzales-harness/hooks"
+  $DO_CLAUDE && clients="$clients claude"
+  $DO_CODEX && clients="$clients codex"
+  $DO_KIRO && clients="$clients kiro"
+  $DO_ANTIGRAVITY && clients="$clients antigravity"
+  echo "== Hooks:$clients ($shared) =="
+  for client in $clients; do
+    if [ -n "$python_problem" ]; then
+      record_failure "$(hook_label "$client")" "$(hook_file "$client")" "$python_problem"
+    fi
+    args+=(--client "$client")
+  done
+  if [ -n "$python_problem" ]; then
+    echo
+    return
+  fi
+
+  set +e
+  {
+    diagnostic="$({ set -e; run_python_installer hooks/install_hooks.py "${args[@]}"; } 2>&1 >&3)"
+    status=$?
+  } 3>&1
+  set -e
+  while IFS= read -r line; do
+    case "$line" in
+      'refused ['*']: '*)
+        client="${line#refused [}"
+        client="${client%%]*}"
+        record_failure "$(hook_label "$client")" "$(hook_file "$client")" "status $status — ${line#*]: }"
+        ;;
+      ?*) other="$other$line"$'\n' ;;
+    esac
+  done <<< "$diagnostic"
+  if [ "$status" -ne 0 ] && { [ -n "$other" ] || [ -z "$diagnostic" ]; }; then
+    record_failure "Hooks" "$shared" "status $status${other:+ — ${other%$'\n'}}"
+  elif [ "$status" -eq 0 ] && [ -n "$other" ]; then
+    printf '%s' "$other" >&2
+  fi
+  echo
 }
 
 if $DO_HOOKS; then
-  $DO_CLAUDE && install_hooks_for "Claude Code" claude .claude/settings.json
-  $DO_CODEX  && install_hooks_for "Codex"       codex  .codex/hooks.json
-  $DO_KIRO   && install_hooks_for "Kiro"        kiro   .kiro/hooks/gonzales-harness-profile.json
-  $DO_ANTIGRAVITY && install_hooks_for "Antigravity" antigravity .gemini/config/hooks.json
+  install_hooks_selected
 fi
 
 # --- optional catalog packages ---
@@ -730,7 +791,7 @@ install_antigravity_plugins() {
   local id unavailable=''
   echo "== Plugins: Antigravity =="
   if ! $DRY_RUN && ! { command -v agy >/dev/null &&
-    agy plugin --help 2>&1 | grep -E '^[[:space:]]*install[[:space:]]' >/dev/null; }; then
+    agy plugin --help 2>&1 9<&- | grep -E '^[[:space:]]*install[[:space:]]' >/dev/null; }; then
     unavailable="agy plugin install indisponível. Consulte o catálogo do Antigravity."
   fi
   for id in context7 superpowers; do
@@ -747,7 +808,7 @@ install_kiro_plugins() {
   local id unavailable=''
   echo "== Powers: Kiro =="
   if ! $DRY_RUN && ! { command -v kiro-cli >/dev/null &&
-    kiro-cli powers install --help >/dev/null 2>&1; }; then
+    kiro-cli powers install --help >/dev/null 2>&1 9<&-; }; then
     unavailable="kiro-cli powers install indisponível. Abra Powers na IDE."
   fi
   for id in context7 terraform; do

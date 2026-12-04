@@ -68,6 +68,11 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   **before** registering them. It then lists the registered clients in
   `installed.json`, which only decides when the published scripts can be
   removed.
+  A published script that differs from `hooks/` is replaced only when
+  `installed.json` already exists in that folder; otherwise the run refuses
+  before writing anything, so another tool's files are never overwritten.
+  Byte-identical copies are adopted. Uninstall without `installed.json`
+  removes only byte-identical copies.
   To move a profile installation, uninstall its clients using the original
   `--scripts-dir` before installing them in the new directory. Shared client
   settings files can remain as empty JSON objects after uninstall.
@@ -97,7 +102,9 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   - malformed JSON or duplicate keys;
   - a symlink in any existing folder above a target, including everything
     above `--home` and `--scripts-dir`, or a symlinked target;
-  - a hard link or a non-regular file.
+  - a hard link or a non-regular file;
+  - a change in a folder that is not writable and searchable, or below an
+    ancestor that cannot be traversed (checked in `--dry-run` as well).
 - **Publishing:** each changed file is written to a temporary file in the
   same folder and synced. Its stat and bytes are then compared with what
   was read, and only after that does `os.replace` run. Unchanged targets
@@ -115,6 +122,16 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   - Every conflict is listed in the error, and the exit code is 2.
   - This narrows the window but cannot exclude every race with a process
     that edits the same files at the same moment.
+- **Signals:** SIGINT, SIGTERM or SIGHUP while publishing removes the run's
+  temporary file, rolls back like a failure (signals are ignored while
+  restoring) and exits with 128 + the signal number.
+- **`--per-client`** (used by `setup.sh`): the shared scripts are planned and
+  published once, first. Each client's file is planned and published on its
+  own: a refused client is printed as `refused [<client>]: …` and skipped, a
+  publish failure restores only that client, and `installed.json` lists only
+  the clients that succeeded. If none succeeds, the scripts are rolled back
+  too. Exit code 2 when any client failed. Without the flag, the run stays
+  all or nothing.
 - **`--dry-run`:** prints one line per managed file and never the file
   contents.
 - **`--empty-claude-attribution`:** sets `attribution.commit` and

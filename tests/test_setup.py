@@ -8,6 +8,7 @@ import stat
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 
 
@@ -1157,38 +1158,44 @@ exec /bin/cp "$@"
                         self.assertIn(f"~/{LAYERS[client][2]}: would create", result.stdout)
         self.assertEqual(sorted(str(p) for p in ROOT.rglob("__pycache__")), repo_before)
 
-    def test_no_agents_and_no_hooks_need_no_python(self):
+    def test_without_python_a_real_run_stops_before_writing(self):
         (self.bin / "python3").unlink()
-        result = self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks")
+        result = self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks", "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Camadas: skills, guidelines\n", result.stdout)
-        for path in (".claude/agents", ".claude/settings.json", ".local"):
-            self.assertFalse((self.profile / path).exists(), path)
-        self.assertEqual(len(list((self.profile / ".kiro/skills").glob("*/SKILL.md"))), 15)
+        self.assertIn("teach: instalar", result.stdout)
+        for flags in (("--no-agents", "--no-hooks"), ()):
+            with self.subTest(flags=flags):
+                result = self.setup_cli("--all", "--no-plugins", *flags)
+                self.assertEqual(result.returncode, 1)
+                self.assertIn("Trava do perfil indisponível, nada foi alterado: python3 não encontrado",
+                              result.stderr)
+                self.assertEqual(list(self.profile.iterdir()), [])
 
-        result = self.setup_cli("--codex", "--no-plugins", "--no-hooks")
+        result = self.setup_cli("--codex", "--no-plugins", "--no-hooks", "--dry-run")
         self.assertEqual(result.returncode, 1)
         summary = result.stderr.partition("Falhas na configuração")[2]
         self.assertIn(f"Codex / {self.profile / '.codex/agents'} — python3 não encontrado", summary)
         self.assertNotIn("hooks.json", summary)
 
-    def test_old_python_is_diagnosed_and_local_content_still_installs(self):
+    def test_old_python_is_diagnosed_per_layer_and_blocks_real_runs(self):
         (self.bin / "python3").unlink()
         fake = self.bin / "python3"
         fake.write_text("#!/bin/bash\n"
                         'case "$*" in *version_info*) exit 1 ;; *version.split*) echo "python3 3.8.18" ;; '
                         '*) echo "unexpected call: $*" >&2; exit 9 ;; esac\n')
         fake.chmod(0o755)
-        for flags in ((), ("--dry-run",)):
-            with self.subTest(flags=flags):
-                result = self.setup_cli("--kiro", "--no-plugins", *flags)
-                self.assertEqual(result.returncode, 1)
-                summary = result.stderr.partition("Falhas na configuração")[2]
-                for dest in (".kiro/agents", LAYERS["kiro"][2]):
-                    self.assertIn(f"Kiro / {self.profile / dest} — python3 3.8.18 é anterior a 3.9",
-                                  summary)
-                self.assertNotIn("unexpected call", result.stderr)
-        self.assertTrue((self.profile / ".kiro/steering/project-guidelines.md").is_file())
+        result = self.setup_cli("--kiro", "--no-plugins", "--dry-run")
+        self.assertEqual(result.returncode, 1)
+        summary = result.stderr.partition("Falhas na configuração")[2]
+        for dest in (".kiro/agents", LAYERS["kiro"][2]):
+            self.assertIn(f"Kiro / {self.profile / dest} — python3 3.8.18 é anterior a 3.9", summary)
+        self.assertNotIn("unexpected call", result.stderr)
+        result = self.setup_cli("--kiro", "--no-plugins")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Trava do perfil indisponível, nada foi alterado: python3 3.8.18", result.stderr)
+        self.assertNotIn("unexpected call", result.stderr)
+        self.assertEqual(list(self.profile.iterdir()), [])
 
     def test_third_party_hooks_survive_and_a_corrupt_file_blocks_only_its_client(self):
         settings = self.profile / ".claude/settings.json"
@@ -1247,56 +1254,176 @@ exec /bin/cp "$@"
         self.assertEqual(sorted(p.name for p in shared.iterdir()), ["skills"])
         self.assertTrue((self.profile / LAYERS["kiro"][1].format("researcher")).is_file())
 
-    def test_interrupted_run_leaves_no_lock_and_the_next_run_completes(self):
+    def test_interrupted_or_killed_run_releases_the_lock_and_the_next_run_completes(self):
         real = os.readlink(self.bin / "python3")
-        (self.bin / "python3").unlink()
-        marker = self.work / "interrupted"
-        wrapper = self.bin / "python3"
-        wrapper.write_text("#!/bin/bash\n"
-                           f'case "$*" in *install_hooks.py*"--client codex"*) '
-                           f'if [ ! -e "{marker}" ]; then : > "{marker}"; kill -INT 0; exit 130; fi ;; esac\n'
-                           f'exec "{real}" "$@"\n')
-        wrapper.chmod(0o755)
-        result = subprocess.run([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
-                                env=self.isolated_env(), capture_output=True, text=True,
-                                start_new_session=True, timeout=120)
-        self.assertIn(result.returncode, (-signal.SIGINT, 128 + signal.SIGINT))
-        self.assertTrue(marker.exists())
-        self.assertEqual(list(self.work.glob("gonzales-harness-setup-*")), [])
-        self.assertTrue((self.profile / LAYERS["claude"][2]).is_file())
-        self.assertFalse((self.profile / LAYERS["codex"][2]).exists())
-        self.assertEqual([p for p in self.profile.rglob("*") if p.name.endswith(".tmp")], [])
+        for sig in ("INT", "KILL"):
+            with self.subTest(signal=sig):
+                shutil.rmtree(self.profile)
+                self.profile.mkdir()
+                (self.bin / "python3").unlink()
+                marker = self.work / f"interrupted-{sig}"
+                # Stop the whole run while it installs the Codex subagents.
+                (self.bin / "python3").write_text(
+                    "#!/bin/bash\n"
+                    f'case "$*" in *install_agents.py*"--client codex"*) '
+                    f'if [ ! -e "{marker}" ]; then : > "{marker}"; kill -{sig} 0; exit 1; fi ;; esac\n'
+                    f'exec "{real}" "$@"\n')
+                (self.bin / "python3").chmod(0o755)
+                result = subprocess.run([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
+                                        env=self.isolated_env(), capture_output=True, text=True,
+                                        start_new_session=True, timeout=120)
+                expected = (-signal.SIGINT, 128 + signal.SIGINT) if sig == "INT" else (-signal.SIGKILL,)
+                self.assertIn(result.returncode, expected)
+                self.assertTrue(marker.exists())
+                self.assertTrue((self.profile / LAYERS["claude"][1].format("verifier")).is_file())
+                self.assertFalse((self.profile / ".codex/agents").exists())
+                self.assertFalse((self.profile / LAYERS["claude"][2]).exists())
+                self.assertEqual([p for p in self.profile.rglob("*") if p.name.endswith(".tmp")], [])
 
-        result = self.setup_cli("--all", "--no-plugins")
-        self.assertEqual(result.returncode, 0, result.stderr)
+                (self.bin / "python3").unlink()
+                (self.bin / "python3").symlink_to(real)
+                result = self.setup_cli("--all", "--no-plugins")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                snapshot = self.snapshot_profile()
+                self.assertEqual(self.setup_cli("--all", "--no-plugins").returncode, 0)
+                self.assertEqual(self.snapshot_profile(), snapshot)
+
+    def hold_profile_lock(self, path):
+        """A separate process holding the same flock() that setup.sh takes."""
+        holder = subprocess.Popen(
+            [sys.executable, "-c",
+             "import fcntl, os, sys, time\n"
+             "fd = os.open(sys.argv[1], os.O_RDONLY)\n"
+             "fcntl.flock(fd, fcntl.LOCK_EX)\n"
+             "print('held', flush=True)\n"
+             "sys.stdin.read()\n", str(path)],
+            stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+        self.assertEqual(holder.stdout.readline().strip(), "held")
+        return holder
+
+    def test_a_held_profile_lock_stops_a_real_run_before_any_write(self):
+        alias = self.work / "alias-of-profile"
+        alias.symlink_to(self.profile)
+        holder = self.hold_profile_lock(self.profile)
+        try:
+            other_tmp = self.work / "other-tmp"
+            other_tmp.mkdir()
+            env = dict(self.isolated_env(alias), TMPDIR=str(other_tmp))
+            result = subprocess.run([str(ROOT / "setup.sh"), "--codex", "--no-plugins"], cwd=ROOT,
+                                    env=env, capture_output=True, text=True, timeout=60)
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("Outra execução do setup.sh está usando este perfil", result.stderr)
+            self.assertEqual(list(self.profile.iterdir()), [])
+            self.assertEqual(list(other_tmp.iterdir()), [])
+            dry = self.setup_cli("--codex", "--no-plugins", "--dry-run")
+            self.assertEqual(dry.returncode, 0, dry.stderr)
+            self.assertEqual(list(self.profile.iterdir()), [])
+        finally:
+            holder.communicate("")
+        self.assertEqual(self.setup_cli("--codex", "--no-plugins").returncode, 0)
+
+    def test_two_real_runs_with_different_tmpdirs_are_serialized(self):
+        gate = self.work / "gate"
+        real_cp = os.readlink(self.bin / "cp")
+        slow_bin = self.work / "slow-bin"
+        shutil.copytree(self.bin, slow_bin, symlinks=True)
+        (slow_bin / "cp").unlink()
+        # The first run pauses inside its first skill copy until the test opens the gate.
+        (slow_bin / "cp").write_text(
+            "#!/bin/bash\n"
+            f'if [ ! -e "{gate}.started" ]; then : > "{gate}.started"; '
+            f'for _ in $(seq 300); do [ -e "{gate}.open" ] && break; sleep 0.1; done; fi\n'
+            f'exec "{real_cp}" "$@"\n')
+        (slow_bin / "cp").chmod(0o755)
+        (slow_bin / "seq").symlink_to(shutil.which("seq"))
+        (slow_bin / "sleep").symlink_to(shutil.which("sleep"))
+        envs = []
+        for name, path in (("tmp-a", slow_bin), ("tmp-b", self.bin)):
+            (self.work / name).mkdir()
+            envs.append(dict(self.isolated_env(), TMPDIR=str(self.work / name), PATH=str(path)))
+        first = subprocess.Popen([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
+                                 env=envs[0], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        try:
+            for _ in range(300):
+                if Path(f"{gate}.started").exists():
+                    break
+                time.sleep(0.1)
+            self.assertTrue(Path(f"{gate}.started").exists(), "first run never reached its copy")
+            second = subprocess.run([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
+                                    env=envs[1], capture_output=True, text=True, timeout=120)
+            self.assertEqual(second.returncode, 1, second.stdout)
+            self.assertIn("Outra execução do setup.sh está usando este perfil", second.stderr)
+        finally:
+            Path(f"{gate}.open").touch()
+            out, err = first.communicate(timeout=180)
+        self.assertEqual(first.returncode, 0, err)
+        for _, skills, _ in DESTINATIONS.values():
+            for skill in (self.profile / skills).iterdir():
+                self.assertFalse((skill / skill.name).exists(), f"nested copy in {skill}")
         snapshot = self.snapshot_profile()
         self.assertEqual(self.setup_cli("--all", "--no-plugins").returncode, 0)
         self.assertEqual(self.snapshot_profile(), snapshot)
 
-    def test_concurrent_runs_are_serialized_by_the_lock(self):
-        lock = self.work / f"gonzales-harness-setup-{os.getuid()}.lock"
-        lock.mkdir()
-        result = self.setup_cli("--codex", "--no-plugins")
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("Outra execução do setup.sh está em andamento", result.stderr)
-        self.assertIn(str(lock), result.stderr)
-        self.assertEqual(list(self.profile.iterdir()), [])
-        self.assertEqual(self.setup_cli("--codex", "--no-plugins", "--dry-run").returncode, 0)
-        lock.rmdir()
+    def layer_lines(self, output):
+        """Per-file decisions printed by the subagent and hook installers."""
+        return [line.strip() for line in output.splitlines() if line.startswith("  ~/")]
 
-        runs = [subprocess.Popen([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
-                                 env=self.isolated_env(), stdout=subprocess.PIPE,
-                                 stderr=subprocess.PIPE, text=True) for _ in range(2)]
-        outcomes = [(run.wait(timeout=120), run.stderr.read()) for run in runs]
-        for run in runs:
-            run.stdout.close()
-            run.stderr.close()
-        for status, stderr in outcomes:
-            self.assertTrue(status == 0 or "Outra execução" in stderr, stderr)
-        self.assertIn(0, [status for status, _ in outcomes])
-        snapshot = self.snapshot_profile()
-        self.assertEqual(self.setup_cli("--all", "--no-plugins").returncode, 0)
-        self.assertEqual(self.snapshot_profile(), snapshot)
+    def failures(self, stderr):
+        summary = stderr.partition("Falhas na configuração")[2]
+        return sorted(line.split(" — ")[0] for line in summary.splitlines() if " / " in line)
+
+    def test_dry_run_matches_the_real_run_with_shared_hook_files_and_a_failed_client(self):
+        corrupt = self.profile / ".codex/hooks.json"
+        corrupt.parent.mkdir()
+        corrupt.write_text("{not json")
+        locked = self.profile / ".gemini"
+        locked.mkdir()
+        (locked / "config").mkdir()
+        (locked / "config").chmod(0o555)
+        self.addCleanup((locked / "config").chmod, 0o755)
+        unwritable = not os.access(locked / "config", os.W_OK)
+        dry = self.setup_cli("--all", "--no-plugins", "--dry-run")
+        real = self.setup_cli("--all", "--no-plugins")
+        self.assertEqual((dry.returncode, real.returncode), (1, 1))
+        dry_lines = self.layer_lines(dry.stdout)
+        self.assertEqual([line.replace("would ", "") for line in dry_lines],
+                         self.layer_lines(real.stdout))
+        for shared in ("hooks/lib/hook_io.py", "hooks/scripts/guard_git_policy.py", "installed.json"):
+            self.assertEqual(sum(shared in line for line in dry_lines), 1, shared)
+        expected = [f"Codex / {corrupt}"]
+        if unwritable:
+            expected += [f"Antigravity / {self.profile / '.gemini/config/agents'}",
+                         f"Antigravity / {self.profile / '.gemini/config/hooks.json'}",
+                         f"Antigravity / {self.profile / '.gemini/config/skills'}"]
+        for result in (dry, real):
+            failed = self.failures(result.stderr)
+            for item in expected:
+                self.assertIn(item, failed)
+            self.assertFalse([f for f in failed if f.startswith(("Claude", "Kiro"))], failed)
+        if unwritable:
+            self.assertIn("is not writable and searchable", real.stderr)
+            self.assertIn("is not writable and searchable", dry.stderr)
+        manifest = json.loads((self.profile / HOOK_SCRIPTS / "installed.json").read_text())
+        self.assertEqual(sorted(manifest["clients"]),
+                         ["claude", "kiro"] if unwritable else ["antigravity", "claude", "kiro"])
+        self.assertEqual(corrupt.read_text(), "{not json")
+
+    def test_a_foreign_shared_hook_library_blocks_only_the_hooks_layer(self):
+        foreign = self.profile / HOOK_SCRIPTS / "lib/hook_io.py"
+        foreign.parent.mkdir(parents=True)
+        foreign.write_bytes(b"# another tool's hook_io\n")
+        for flags in (("--dry-run",), ()):
+            with self.subTest(flags=flags):
+                result = self.setup_cli("--claude", "--kiro", "--no-plugins", *flags)
+                self.assertEqual(result.returncode, 1)
+                self.assertEqual(self.failures(result.stderr),
+                                 [f"Hooks / {self.profile / HOOK_SCRIPTS}"])
+                self.assertIn("differs from hooks/lib/hook_io.py and no installed.json", result.stderr)
+        self.assertEqual(foreign.read_bytes(), b"# another tool's hook_io\n")
+        self.assertEqual(sorted(p.name for p in (self.profile / HOOK_SCRIPTS).rglob("*")),
+                         ["hook_io.py", "lib"])
+        self.assertFalse((self.profile / LAYERS["claude"][2]).exists())
+        self.assertTrue((self.profile / LAYERS["kiro"][1].format("verifier")).is_file())
 
     def test_guidelines_edited_during_the_run_are_not_overwritten(self):
         dest = self.profile / DESTINATIONS["codex"][2]
