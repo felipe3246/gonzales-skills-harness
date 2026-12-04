@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Setup script for gonzales-skills-hardness.
 #
-# Installs the skills in skills/ and the guidelines in guidelines/AGENTS.md
-# into the user-scope config of Claude Code, Codex, Kiro and Antigravity.
-# Each client has its own optional catalog packages.
+# Installs, into the user-scope config of Claude Code, Codex, Kiro and
+# Antigravity, in this order: the skills in skills/, the guidelines in
+# guidelines/AGENTS.md, the subagents in agents/ (scripts/install_agents.py)
+# and the hooks in hooks/ (hooks/install_hooks.py). Each client has its own
+# optional catalog packages.
 #
 # Usage:
 #   ./setup.sh                          interactive menu
@@ -13,12 +15,18 @@
 #   ./setup.sh --all --with-plugins     also install plugins, no prompt
 #   ./setup.sh --all --no-plugins       skip the plugins prompt entirely
 #   ./setup.sh --all --dry-run          print what would happen, change nothing
+#   ./setup.sh --all --no-agents        skip the subagents
+#   ./setup.sh --all --no-hooks         skip the hooks
+#
+# Subagents and hooks need Python 3.9+ as python3 on PATH.
 #
 # Re-running is safe. Every copy this script makes carries a marker file
 # (.installed-from) so it can tell its own installs apart from anything else:
 # its own copies are refreshed when the source changed and left alone when it
 # didn't; symlinks left behind by older versions of this script are replaced
 # by copies; anything else at the destination is moved to a .bak- path.
+# Subagents and hooks are merged by their own installers, which keep
+# third-party entries and refuse ambiguous destinations instead.
 
 set -euo pipefail
 
@@ -47,6 +55,10 @@ DO_KIRO=false
 DO_ANTIGRAVITY=false
 PLUGINS_MODE="ask"   # ask | yes | no
 DRY_RUN=false
+DO_AGENTS=true
+DO_HOOKS=true
+PYTHON_MIN_MAJOR=3
+PYTHON_MIN_MINOR=9
 ANY_FLAG=false
 
 usage() { sed -n '/^# Usage:/,/^#$/p' "$0" | sed 's/^# //; s/^#//'; }
@@ -68,6 +80,8 @@ for arg in "$@"; do
     --with-plugins) PLUGINS_MODE="yes" ;;
     --no-plugins) PLUGINS_MODE="no" ;;
     --dry-run) DRY_RUN=true ;;
+    --no-agents) DO_AGENTS=false ;;
+    --no-hooks) DO_HOOKS=false ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Argumento desconhecido: $arg" >&2; usage; exit 1 ;;
   esac
@@ -115,8 +129,24 @@ $DO_CODEX && printf ' Codex'
 $DO_KIRO && printf ' Kiro'
 $DO_ANTIGRAVITY && printf ' Antigravity'
 printf '\n'
+printf 'Camadas: skills, guidelines'
+$DO_AGENTS && printf ', subagentes'
+$DO_HOOKS && printf ', hooks'
+printf '\n'
 $DRY_RUN && echo "(modo dry-run: nada será alterado de fato)"
 echo
+
+# Setup writes to ~/.claude and ~/.codex. A client started with another
+# config folder would not read these copies.
+warn_config_dir() {
+  local name="$1" value="$2" expected="$3"
+  if [ -n "$value" ] && [ "${value%/}" != "$expected" ]; then
+    printf 'Aviso: %s=%s, mas o setup grava em %s; com essa variável, o cliente lê outro diretório.\n\n' \
+      "$name" "$value" "$expected" >&2
+  fi
+}
+$DO_CLAUDE && warn_config_dir CLAUDE_CONFIG_DIR "${CLAUDE_CONFIG_DIR:-}" "$HOME/.claude"
+$DO_CODEX && warn_config_dir CODEX_HOME "${CODEX_HOME:-}" "$HOME/.codex"
 
 if [ "$PLUGINS_MODE" = ask ]; then
   PLUGINS_MODE=no
@@ -129,6 +159,31 @@ if [ "$PLUGINS_MODE" = ask ]; then
 fi
 
 setup_failures=''
+
+# One run at a time per user. The lock lives in the temporary folder, so it
+# never changes the profile; a run stopped with SIGKILL leaves it behind.
+SETUP_LOCK=''
+release_setup_lock() {
+  if [ -n "$SETUP_LOCK" ]; then
+    rmdir "$SETUP_LOCK" 2>/dev/null || :
+  fi
+}
+if ! $DRY_RUN; then
+  lock_parent="${TMPDIR:-/tmp}"
+  lock_path="${lock_parent%/}/gonzales-harness-setup-$UID.lock"
+  if mkdir -m 700 "$lock_path" 2>/dev/null; then
+    SETUP_LOCK="$lock_path"
+    trap release_setup_lock EXIT
+    trap 'exit 130' INT
+    trap 'exit 143' TERM
+  elif [ -e "$lock_path" ] || [ -L "$lock_path" ]; then
+    printf 'Outra execução do setup.sh está em andamento para este usuário, nada foi alterado.\n' >&2
+    printf 'Se nenhuma estiver ativa (por exemplo, após kill -9), remova o diretório %s e rode de novo.\n' "$lock_path" >&2
+    exit 1
+  else
+    printf 'Aviso: não foi possível criar a trava %s; seguindo sem proteção contra execuções simultâneas.\n\n' "$lock_path" >&2
+  fi
+fi
 
 record_failure() {
   setup_failures+="$1 / $2 — $3"$'\n'
@@ -427,8 +482,30 @@ guidelines_metadata() {
   stat -c '%h %a %u:%g' "$1" 2>/dev/null || stat -f '%l %Mp%Lp %u:%g' "$1"
 }
 
+guidelines_identity() {
+  stat -c '%d:%i' "$1" 2>/dev/null || stat -f '%d:%i' "$1"
+}
+
+# Refuse to publish over a file that changed since setup read it ($2 is the
+# private snapshot the new content was built from, empty for a new file).
+check_guidelines_unchanged() {
+  local target="$1" snapshot="$2" identity="$3"
+  if [ -z "$snapshot" ]; then
+    if [ -e "$target" ] || [ -L "$target" ]; then
+      printf 'o arquivo foi criado por outro processo durante a execução, nada foi gravado: %s\n' "$target" >&2
+      return 1
+    fi
+    return 0
+  fi
+  if [ ! -f "$target" ] || [ "$(guidelines_identity "$target")" != "$identity" ] ||
+     ! cmp -s "$snapshot" "$target"; then
+    printf 'o arquivo mudou durante a execução, nada foi gravado: %s\n' "$target" >&2
+    return 1
+  fi
+}
+
 publish_guidelines() (
-  local target="$1" content="$2" metadata="$3"
+  local target="$1" content="$2" metadata="$3" snapshot="$4" identity="$5"
   local parent="${target%/*}/" mode prepared_metadata
   mkdir -p "$parent"
   guidelines_staging="$(umask 077 && mktemp -d "${parent}.guidelines.XXXXXXXX")"
@@ -453,6 +530,7 @@ publish_guidelines() (
       return 1
     fi
   fi
+  check_guidelines_unchanged "$target" "$snapshot" "$identity"
   mv -f "$guidelines_candidate" "$parent"
 )
 
@@ -505,10 +583,21 @@ update_guidelines() (
     printf '  [dry-run] guidelines -> %s (%s)\n' "$dest" "$action"
   else
     guidelines_tmp="$(umask 077 && mktemp "${TMPDIR:-/tmp}/project-guidelines.XXXXXXXX")"
-    trap 'rm -f "$guidelines_tmp"' EXIT
+    guidelines_snapshot=''
+    trap 'rm -f "$guidelines_tmp" ${guidelines_snapshot:+"$guidelines_snapshot"}' EXIT
     exit_on_signal
-    guidelines_content "$dest" "$bounds" > "$guidelines_tmp"
-    publish_guidelines "$target" "$guidelines_tmp" "$metadata"
+    local source="$dest" identity=''
+    if [ "$bounds" != criar ]; then
+      # Build the update from one private copy, so a concurrent edit is
+      # detected before publishing instead of being merged halfway.
+      guidelines_snapshot="$(umask 077 && mktemp "${TMPDIR:-/tmp}/project-guidelines.XXXXXXXX")"
+      identity="$(guidelines_identity "$target")"
+      cat "$target" > "$guidelines_snapshot"
+      bounds="$(guidelines_bounds "$guidelines_snapshot")"
+      source="$guidelines_snapshot"
+    fi
+    guidelines_content "$source" "$bounds" > "$guidelines_tmp"
+    publish_guidelines "$target" "$guidelines_tmp" "$metadata" "$guidelines_snapshot" "$identity"
     echo "  + guidelines: $verb (de $GUIDELINES_SRC)"
   fi
 )
@@ -524,6 +613,64 @@ $DO_CLAUDE && install_guidelines "Claude Code" "$HOME/.claude/rules/project-guid
 $DO_CODEX  && install_guidelines "Codex"       "$HOME/.codex/AGENTS.md"
 $DO_KIRO   && install_guidelines "Kiro"        "$HOME/.kiro/steering/project-guidelines.md"
 $DO_ANTIGRAVITY && install_guidelines "Antigravity" "$HOME/.gemini/AGENTS.md"
+
+# --- subagents and hooks: Python installers that merge managed entries ---
+
+python_problem=''
+if $DO_AGENTS || $DO_HOOKS; then
+  if ! command -v python3 >/dev/null 2>&1; then
+    python_problem="python3 não encontrado no PATH; subagentes e hooks precisam de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ (ou use --no-agents --no-hooks)"
+  elif ! python3 -I -B -c "import sys; sys.exit(sys.version_info[:2] < ($PYTHON_MIN_MAJOR, $PYTHON_MIN_MINOR))" >/dev/null 2>&1; then
+    python_problem="$(python3 -I -B -c 'import sys; print("python3 " + sys.version.split()[0])' 2>/dev/null || echo python3) é anterior a $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR; subagentes e hooks precisam de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ (ou use --no-agents --no-hooks)"
+  fi
+fi
+
+# -I: no PYTHON* variables, user site or current folder on sys.path.
+# -B: no __pycache__ in this checkout, so --dry-run writes nothing.
+run_python_installer() {
+  local script="$1" client="$2" args
+  args=(--client "$client" --home "$HOME")
+  if $DRY_RUN; then
+    args+=(--dry-run)
+  fi
+  python3 -I -B "$REPO_ROOT/$script" "${args[@]}" | sed 's/^/  /'
+}
+
+install_layer_for() {
+  local layer="$1" label="$2" client="$3" dest="$4" script="$5"
+  echo "== $layer: $label ($dest) =="
+  if [ -n "$python_problem" ]; then
+    record_failure "$label" "$dest" "$python_problem"
+  else
+    attempt_install "$label" "$dest" run_python_installer "$script" "$client"
+  fi
+  echo
+}
+
+install_agents_for() {
+  install_layer_for "Subagentes" "$1" "$2" "$HOME/$3" scripts/install_agents.py
+}
+
+if $DO_AGENTS; then
+  $DO_CLAUDE && install_agents_for "Claude Code" claude .claude/agents
+  $DO_CODEX  && install_agents_for "Codex"       codex  .codex/agents
+  $DO_KIRO   && install_agents_for "Kiro"        kiro   .kiro/agents
+  $DO_ANTIGRAVITY && install_agents_for "Antigravity" antigravity .gemini/config/agents
+fi
+
+# Hook scripts go to ~/.local/share/gonzales-harness/hooks before each
+# client's registration points at them (install_hooks.py publishes in that
+# order). One call per client keeps a refused file from blocking the others.
+install_hooks_for() {
+  install_layer_for "Hooks" "$1" "$2" "$HOME/$3" hooks/install_hooks.py
+}
+
+if $DO_HOOKS; then
+  $DO_CLAUDE && install_hooks_for "Claude Code" claude .claude/settings.json
+  $DO_CODEX  && install_hooks_for "Codex"       codex  .codex/hooks.json
+  $DO_KIRO   && install_hooks_for "Kiro"        kiro   .kiro/hooks/gonzales-harness-profile.json
+  $DO_ANTIGRAVITY && install_hooks_for "Antigravity" antigravity .gemini/config/hooks.json
+fi
 
 # --- optional catalog packages ---
 antigravity_install_failed=false
@@ -632,6 +779,9 @@ if [ -n "$setup_failures" ]; then
 fi
 
 echo "Pronto."
-echo "Lembrete: skills e guidelines globais são cópias. Depois de editar skills/ ou guidelines/, rode ./setup.sh de novo para atualizá-las."
+echo "Lembrete: skills, guidelines, subagentes e hooks globais são cópias. Depois de editar skills/, guidelines/, agents/ ou hooks/, rode ./setup.sh de novo para atualizá-los."
+if $DO_HOOKS && $DO_CODEX && ! $DRY_RUN; then
+  echo "Codex: revise e confie nos hooks em /hooks; cada mudança de definição pede nova revisão."
+fi
 echo "Sugestão não instalada automaticamente: o plugin 'humanizer' (blader/humanizer)."
 echo "Comandos em README.md, seção 'Sugeridos, não instalados'."

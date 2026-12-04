@@ -34,6 +34,68 @@ NATIVE_PROBES = {
     "kiro-cli": ["kiro-cli", "powers", "install", "--help"],
 }
 VENDORS = ("claude", "codex", "agy", "kiro-cli")
+AGENT_NAMES = ("coding-worker", "interface-designer", "researcher", "verifier")
+# client -> (committed project projection, profile agent file, profile hook file)
+LAYERS = {
+    "claude": (".claude/agents/{}.md", ".claude/agents/{}.md", ".claude/settings.json"),
+    "codex": (".codex/agents/{}.toml", ".codex/agents/{}.toml", ".codex/hooks.json"),
+    "kiro": (".kiro/agents/{}.json", ".kiro/agents/{}.json",
+             ".kiro/hooks/gonzales-harness-profile.json"),
+    "antigravity": (".agents/agents/{}.md", ".gemini/config/agents/{}.md",
+                    ".gemini/config/hooks.json"),
+}
+HOOK_SCRIPTS = Path(".local/share/gonzales-harness/hooks")
+AI_COMMIT = "git commit -m 'x' -m 'Co-Authored-By: Claude <noreply@anthropic.com>'"
+DRAWIO_BROKEN = '<mxfile><diagram><mxGraphModel><root><mxCell id="0"/></root></mxGraphModel></diagram></mxfile>\n'
+
+
+def registered_commands(client, doc, event, name):
+    """Commands the profile hook file registers for one managed hook."""
+    if client == "kiro":
+        return [h["action"]["command"] for h in doc["hooks"]
+                if h["trigger"] == event and h["name"] == f"gonzales-harness-{name.replace('_', '-')}"]
+    if client == "antigravity":
+        block = doc.get(f"gonzales-harness-{name.replace('_', '-')}", {})
+        return [h["command"] for group in block.get(event, []) for h in group.get("hooks", [group])]
+    return [h["command"] for group in doc.get("hooks", {}).get(event, [])
+            for h in group["hooks"] if f"/scripts/{name}.py" in h["command"]]
+
+
+def shell_payload(client, command, cwd):
+    if client == "antigravity":
+        return {"hookEventName": "PreToolUse", "conversationId": "c1", "cwd": str(cwd),
+                "toolCall": {"id": "t1", "name": "run_command",
+                             "args": {"CommandLine": command, "Cwd": str(cwd)}}}
+    tool = {"claude": "Bash", "codex": "Bash", "kiro": "execute_bash"}[client]
+    return {"hook_event_name": "PreToolUse", "session_id": "s1", "cwd": str(cwd),
+            "tool_name": tool, "tool_input": {"command": command}}
+
+
+def write_payload(client, path, cwd):
+    if client == "antigravity":
+        return {"hookEventName": "PostToolUse", "conversationId": "c1", "cwd": str(cwd),
+                "toolCall": {"name": "write_file", "args": {"Path": str(path), "Content": "x"}}}
+    if client == "codex":
+        return {"hook_event_name": "PostToolUse", "session_id": "s1", "cwd": str(cwd),
+                "tool_name": "apply_patch",
+                "tool_input": {"command": f"*** Begin Patch\n*** Update File: {path}\n@@\n-a\n+b\n"
+                                          "*** End Patch\n"}}
+    tool, key = {"claude": ("Write", "file_path"), "kiro": ("fs_write", "path")}[client]
+    return {"hook_event_name": "PostToolUse", "session_id": "s1", "cwd": str(cwd),
+            "tool_name": tool, "tool_input": {key: str(path), "content": "x"}}
+
+
+def denied(client, result):
+    """True when a PreToolUse result denies in the client's own contract.
+
+    An allow is exit 0 with no output (Claude) or exit 0 (Codex, Kiro)."""
+    if not result.stdout.strip() and result.returncode == 0:
+        return False
+    if client == "claude":
+        return json.loads(result.stdout)["hookSpecificOutput"]["permissionDecision"] == "deny"
+    if client == "antigravity":
+        return json.loads(result.stdout)["decision"] == "deny"
+    return result.returncode == 2 and bool(result.stderr.strip())
 
 
 def native_installs(cli):
@@ -63,28 +125,45 @@ class SetupTests(unittest.TestCase):
     def setUp(self):
         work = tempfile.TemporaryDirectory()
         self.addCleanup(work.cleanup)
-        self.work = Path(work.name)
+        # Physical path: the hook installer refuses a symlinked folder above HOME
+        # (macOS /var is a link to /private/var).
+        self.work = Path(work.name).resolve()
         self.profile = self.work / "profile"
         self.bin = self.work / "bin"
         self.profile.mkdir()
         self.bin.mkdir()
         commands = (
             "awk basename bash cat chmod cmp cp date diff dirname find grep head "
-            "mkdir mktemp mv readlink rm sed stat tail tr wc"
+            "mkdir mktemp mv readlink rm rmdir sed stat tail tr wc"
         )
         for name in commands.split():
             (self.bin / name).symlink_to(shutil.which(name, path=os.defpath))
+        # The subagent and hook installers need Python 3.9+ (setup.sh checks it).
+        (self.bin / "python3").symlink_to(sys.executable)
         self.env = {
             "HOME": str(self.profile),
             "PATH": str(self.bin),
             "TMPDIR": str(self.work),
             "LC_ALL": "C",
             "CALL_LOG": str(self.work / "calls.jsonl"),
+            "CLAUDE_CONFIG_DIR": str(self.profile / ".claude"),
+            "CODEX_HOME": str(self.profile / ".codex"),
+            "XDG_CONFIG_HOME": str(self.profile / ".config"),
+            "XDG_DATA_HOME": str(self.profile / ".local/share"),
+            "XDG_CACHE_HOME": str(self.profile / ".cache"),
+            "XDG_STATE_HOME": str(self.profile / ".local/state"),
         }
+
+    def isolated_env(self, home=None):
+        """self.env with HOME and the client config folders inside the same profile."""
+        home = Path(home or self.env["HOME"])
+        env = dict(self.env, HOME=str(home))
+        env.update(CLAUDE_CONFIG_DIR=str(home / ".claude"), CODEX_HOME=str(home / ".codex"))
+        return env
 
     def setup_cli(self, *args, input_text=""):
         return subprocess.run(
-            [str(ROOT / "setup.sh"), *args], cwd=ROOT, env=self.env,
+            [str(ROOT / "setup.sh"), *args], cwd=ROOT, env=self.isolated_env(),
             input=input_text, capture_output=True, text=True, timeout=30,
         )
 
@@ -198,7 +277,8 @@ if call == ["agy", "plugin", "--help"]:
         script = shutil.copy2(ROOT / "setup.sh", repo / "setup.sh")
         source = b"first rule\nlast rule without newline"
         (repo / "guidelines/AGENTS.md").write_bytes(source)
-        args = [script, "--all", "--no-plugins"]
+        # This checkout has no agents/ or hooks/, only the two layers under test.
+        args = [script, "--all", "--no-plugins", "--no-agents", "--no-hooks"]
         result = subprocess.run(args, env=self.env, capture_output=True, text=True, timeout=30)
         self.assertEqual(result.returncode, 0, result.stderr)
         for _, _, rules in DESTINATIONS.values():
@@ -248,7 +328,7 @@ if call == ["agy", "plugin", "--help"]:
         mktemp.unlink()
         mktemp.write_text('#!/bin/bash\n[ "$#" -gt 0 ] || exit 1\nexec /usr/bin/mktemp "$@"\n')
         mktemp.chmod(0o755)
-        result = self.setup_cli("--codex", "--no-plugins")
+        result = self.setup_cli("--codex", "--no-plugins", "--no-agents", "--no-hooks")
         self.assertEqual(result.returncode, 0, result.stderr)
         dest = self.profile / ".codex/AGENTS.md"
         self.assertTrue(dest.is_file())
@@ -287,7 +367,7 @@ esac
                 command.write_text("#!/bin/bash\n" + stub + f'exec "{real_command}" "$@"\n')
                 command.chmod(0o755)
                 try:
-                    result = self.setup_cli("--codex", "--kiro", "--no-plugins")
+                    result = self.setup_cli("--codex", "--kiro", "--no-plugins", "--no-agents", "--no-hooks")
                 finally:
                     command.unlink()
                     command.symlink_to(real_command)
@@ -320,7 +400,8 @@ esac
         dest.parent.chmod(0o555)
         self.addCleanup(dest.parent.chmod, 0o755)
 
-        args = ("--antigravity", "--no-plugins")
+        # Subagents and hooks refuse symlinked folders (see the test below).
+        args = ("--antigravity", "--no-plugins", "--no-agents", "--no-hooks")
         snapshot = self.snapshot_profile()
         result = self.setup_cli(*args, "--dry-run")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1003,6 +1084,308 @@ exec /bin/cp "$@"
         result = self.setup_cli("--all", "--with-plugins")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertCountEqual(self.plugin_calls(), all_catalog_calls())
+
+
+    # ------------------------------------------------------------ all layers
+
+    def hook_doc(self, client, home=None):
+        return json.loads((Path(home or self.profile) / LAYERS[client][2]).read_text())
+
+    def run_registered(self, command, payload, home, cwd):
+        """Run a registered hook command the way a client does: sh -c, JSON on stdin."""
+        env = {"HOME": str(home), "PATH": str(self.bin), "TMPDIR": str(self.work), "LC_ALL": "C",
+               "CLAUDE_CONFIG_DIR": str(Path(home) / ".claude"), "CLAUDE_PROJECT_DIR": str(cwd)}
+        return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), cwd=cwd,
+                              env=env, capture_output=True, text=True, timeout=60)
+
+    def link_git(self):
+        (self.bin / "git").symlink_to(shutil.which("git"))
+
+    def test_all_layers_install_in_every_client_then_rerun_changes_nothing(self):
+        result = self.setup_cli("--all", "--no-plugins")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for client, (project, agent, hook_file) in LAYERS.items():
+            with self.subTest(client=client):
+                for name in AGENT_NAMES:
+                    self.assertEqual((self.profile / agent.format(name)).read_bytes(),
+                                     (ROOT / project.format(name)).read_bytes())
+                doc = self.hook_doc(client)
+                pre = registered_commands(client, doc, "PreToolUse", "guard_git_policy")
+                post = registered_commands(client, doc, "PostToolUse", "validate_diagram_output")
+                self.assertEqual((len(pre), len(post)), (1, 1))
+                self.assertIn(str(self.profile / HOOK_SCRIPTS / "scripts"), pre[0])
+        manifest = json.loads((self.profile / HOOK_SCRIPTS / "installed.json").read_text())
+        self.assertEqual(sorted(manifest["clients"]), sorted(LAYERS))
+        for script in (ROOT / "hooks/scripts").glob("*.py"):
+            self.assertEqual((self.profile / HOOK_SCRIPTS / "scripts" / script.name).read_bytes(),
+                             script.read_bytes())
+        self.assertIn("Codex: revise e confie nos hooks em /hooks", result.stdout)
+
+        snapshot = self.snapshot_profile()
+        again = self.setup_cli("--all", "--no-plugins")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(self.snapshot_profile(), snapshot)
+        self.assertEqual(again.stdout.count(": unchanged (subagent)"), 16)
+        for line in again.stdout.splitlines():
+            if line.startswith("  ~/"):
+                self.assertIn(": unchanged (", line)
+
+    def test_dry_run_reports_every_layer_without_writes_or_vendor_calls(self):
+        for cli in VENDORS:
+            self.fake_vendor(cli)
+        repo_before = sorted(str(p) for p in ROOT.rglob("__pycache__"))
+        for installed in (False, True):
+            with self.subTest(installed=installed):
+                if installed:
+                    self.assertEqual(self.setup_cli("--all", "--no-plugins").returncode, 0)
+                    (self.profile / LAYERS["codex"][1].format("verifier")).write_text("# drift\n")
+                snapshot = self.snapshot_profile()
+                result = self.setup_cli("--all", "--dry-run", "--with-plugins")
+                # The foreign file is refused in the dry run exactly as in a real run.
+                self.assertEqual(result.returncode, 1 if installed else 0, result.stderr)
+                self.assertEqual(self.snapshot_profile(), snapshot)
+                self.assertEqual(self.plugin_calls(), [])
+                if installed:
+                    self.assertIn("~/.claude/agents/researcher.md: unchanged (subagent)", result.stdout)
+                    self.assertIn("refused: ~/.codex/agents/verifier.toml exists and was not installed",
+                                  result.stderr)
+                    self.assertIn("~/.claude/settings.json: unchanged (4 managed hook(s))",
+                                  result.stdout)
+                else:
+                    self.assertEqual(result.stdout.count(": would create (subagent)"), 16)
+                    for client in LAYERS:
+                        self.assertIn(f"~/{LAYERS[client][2]}: would create", result.stdout)
+        self.assertEqual(sorted(str(p) for p in ROOT.rglob("__pycache__")), repo_before)
+
+    def test_no_agents_and_no_hooks_need_no_python(self):
+        (self.bin / "python3").unlink()
+        result = self.setup_cli("--all", "--no-plugins", "--no-agents", "--no-hooks")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Camadas: skills, guidelines\n", result.stdout)
+        for path in (".claude/agents", ".claude/settings.json", ".local"):
+            self.assertFalse((self.profile / path).exists(), path)
+        self.assertEqual(len(list((self.profile / ".kiro/skills").glob("*/SKILL.md"))), 15)
+
+        result = self.setup_cli("--codex", "--no-plugins", "--no-hooks")
+        self.assertEqual(result.returncode, 1)
+        summary = result.stderr.partition("Falhas na configuração")[2]
+        self.assertIn(f"Codex / {self.profile / '.codex/agents'} — python3 não encontrado", summary)
+        self.assertNotIn("hooks.json", summary)
+
+    def test_old_python_is_diagnosed_and_local_content_still_installs(self):
+        (self.bin / "python3").unlink()
+        fake = self.bin / "python3"
+        fake.write_text("#!/bin/bash\n"
+                        'case "$*" in *version_info*) exit 1 ;; *version.split*) echo "python3 3.8.18" ;; '
+                        '*) echo "unexpected call: $*" >&2; exit 9 ;; esac\n')
+        fake.chmod(0o755)
+        for flags in ((), ("--dry-run",)):
+            with self.subTest(flags=flags):
+                result = self.setup_cli("--kiro", "--no-plugins", *flags)
+                self.assertEqual(result.returncode, 1)
+                summary = result.stderr.partition("Falhas na configuração")[2]
+                for dest in (".kiro/agents", LAYERS["kiro"][2]):
+                    self.assertIn(f"Kiro / {self.profile / dest} — python3 3.8.18 é anterior a 3.9",
+                                  summary)
+                self.assertNotIn("unexpected call", result.stderr)
+        self.assertTrue((self.profile / ".kiro/steering/project-guidelines.md").is_file())
+
+    def test_third_party_hooks_survive_and_a_corrupt_file_blocks_only_its_client(self):
+        settings = self.profile / ".claude/settings.json"
+        settings.parent.mkdir()
+        theirs = {"model": "x", "hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+            {"type": "command", "command": "/opt/other/guard.sh"}]}]}}
+        settings.write_text(json.dumps(theirs, indent=4))
+        settings.chmod(0o600)
+        corrupt = self.profile / ".codex/hooks.json"
+        corrupt.parent.mkdir()
+        corrupt.write_bytes(b'{"hooks": {"PreToolUse": [')
+        agy = self.profile / ".gemini/config/hooks.json"
+        agy.parent.mkdir(parents=True)
+        agy.write_text(json.dumps({"my-hook": {"PreToolUse": [{"type": "command", "command": "x"}]}}))
+
+        result = self.setup_cli("--all", "--no-plugins")
+        self.assertEqual(result.returncode, 1)
+        summary = result.stderr.partition("Falhas na configuração")[2]
+        self.assertIn(f"Codex / {corrupt} — status 2", summary)
+        self.assertIn("malformed JSON", summary)
+        self.assertEqual(summary.count(" / "), 1, summary)
+        self.assertEqual(corrupt.read_bytes(), b'{"hooks": {"PreToolUse": [')
+        doc = json.loads(settings.read_text())
+        self.assertEqual(doc["model"], "x")
+        self.assertEqual(doc["hooks"]["PreToolUse"][0], theirs["hooks"]["PreToolUse"][0])
+        self.assertEqual(len(registered_commands("claude", doc, "PreToolUse", "guard_git_policy")), 1)
+        self.assertEqual(stat.S_IMODE(settings.stat().st_mode), 0o600)
+        self.assertIn("my-hook", json.loads(agy.read_text()))
+        self.assertTrue((self.profile / LAYERS["codex"][1].format("verifier")).is_file())
+
+        corrupt.write_text('{"hooks": {}}\n')
+        result = self.setup_cli("--all", "--no-plugins")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(len(registered_commands("codex", self.hook_doc("codex"), "PreToolUse",
+                                                 "guard_git_policy")), 1)
+
+    def test_hard_linked_or_symlinked_hook_and_agent_targets_are_refused(self):
+        hooks_file = self.profile / LAYERS["kiro"][2]
+        hooks_file.parent.mkdir(parents=True)
+        hooks_file.write_text('{"version": "v1", "hooks": []}\n')
+        twin = self.profile / "twin.json"
+        os.link(hooks_file, twin)
+        shared = self.profile / "dotfiles/config"
+        shared.mkdir(parents=True)
+        (self.profile / ".gemini").mkdir()
+        (self.profile / ".gemini/config").symlink_to(shared)
+        result = self.setup_cli("--kiro", "--antigravity", "--no-plugins")
+        self.assertEqual(result.returncode, 1)
+        summary = result.stderr.partition("Falhas na configuração")[2]
+        self.assertIn(f"Kiro / {hooks_file} — status 2", summary)
+        self.assertIn("2 hard links", summary)
+        self.assertIn(f"Antigravity / {self.profile / '.gemini/config/agents'} — status 2", summary)
+        self.assertIn(f"Antigravity / {self.profile / LAYERS['antigravity'][2]} — status 2", summary)
+        self.assertIn("is a symlink", summary)
+        self.assertEqual(hooks_file.read_text(), '{"version": "v1", "hooks": []}\n')
+        self.assertEqual(sorted(p.name for p in shared.iterdir()), ["skills"])
+        self.assertTrue((self.profile / LAYERS["kiro"][1].format("researcher")).is_file())
+
+    def test_interrupted_run_leaves_no_lock_and_the_next_run_completes(self):
+        real = os.readlink(self.bin / "python3")
+        (self.bin / "python3").unlink()
+        marker = self.work / "interrupted"
+        wrapper = self.bin / "python3"
+        wrapper.write_text("#!/bin/bash\n"
+                           f'case "$*" in *install_hooks.py*"--client codex"*) '
+                           f'if [ ! -e "{marker}" ]; then : > "{marker}"; kill -INT 0; exit 130; fi ;; esac\n'
+                           f'exec "{real}" "$@"\n')
+        wrapper.chmod(0o755)
+        result = subprocess.run([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
+                                env=self.isolated_env(), capture_output=True, text=True,
+                                start_new_session=True, timeout=120)
+        self.assertIn(result.returncode, (-signal.SIGINT, 128 + signal.SIGINT))
+        self.assertTrue(marker.exists())
+        self.assertEqual(list(self.work.glob("gonzales-harness-setup-*")), [])
+        self.assertTrue((self.profile / LAYERS["claude"][2]).is_file())
+        self.assertFalse((self.profile / LAYERS["codex"][2]).exists())
+        self.assertEqual([p for p in self.profile.rglob("*") if p.name.endswith(".tmp")], [])
+
+        result = self.setup_cli("--all", "--no-plugins")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        snapshot = self.snapshot_profile()
+        self.assertEqual(self.setup_cli("--all", "--no-plugins").returncode, 0)
+        self.assertEqual(self.snapshot_profile(), snapshot)
+
+    def test_concurrent_runs_are_serialized_by_the_lock(self):
+        lock = self.work / f"gonzales-harness-setup-{os.getuid()}.lock"
+        lock.mkdir()
+        result = self.setup_cli("--codex", "--no-plugins")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("Outra execução do setup.sh está em andamento", result.stderr)
+        self.assertIn(str(lock), result.stderr)
+        self.assertEqual(list(self.profile.iterdir()), [])
+        self.assertEqual(self.setup_cli("--codex", "--no-plugins", "--dry-run").returncode, 0)
+        lock.rmdir()
+
+        runs = [subprocess.Popen([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
+                                 env=self.isolated_env(), stdout=subprocess.PIPE,
+                                 stderr=subprocess.PIPE, text=True) for _ in range(2)]
+        outcomes = [(run.wait(timeout=120), run.stderr.read()) for run in runs]
+        for run in runs:
+            run.stdout.close()
+            run.stderr.close()
+        for status, stderr in outcomes:
+            self.assertTrue(status == 0 or "Outra execução" in stderr, stderr)
+        self.assertIn(0, [status for status, _ in outcomes])
+        snapshot = self.snapshot_profile()
+        self.assertEqual(self.setup_cli("--all", "--no-plugins").returncode, 0)
+        self.assertEqual(self.snapshot_profile(), snapshot)
+
+    def test_guidelines_edited_during_the_run_are_not_overwritten(self):
+        dest = self.profile / DESTINATIONS["codex"][2]
+        dest.parent.mkdir()
+        dest.write_bytes(b"notes\n")
+        real = os.readlink(self.bin / "cmp")
+        (self.bin / "cmp").unlink()
+        (self.bin / "cmp").write_text(
+            "#!/bin/bash\n"
+            f'if [ "$1" = -s ] && [ "$3" = "{dest}" ]; then printf "edit\\n" >> "$3"; fi\n'
+            f'exec "{real}" "$@"\n')
+        (self.bin / "cmp").chmod(0o755)
+        result = self.setup_cli("--codex", "--no-plugins", "--no-agents", "--no-hooks")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"o arquivo mudou durante a execução, nada foi gravado: {dest}", result.stderr)
+        self.assertEqual(dest.read_bytes(), b"notes\nedit\n")
+        self.assertEqual(sorted(p.name for p in dest.parent.iterdir()), ["AGENTS.md"])
+        self.assertEqual(list(self.work.glob("project-guidelines.*")), [])
+
+    def test_config_dir_variables_pointing_elsewhere_are_reported(self):
+        env = dict(self.isolated_env(), CLAUDE_CONFIG_DIR=str(self.work / "other-claude"))
+        result = subprocess.run([str(ROOT / "setup.sh"), "--claude", "--codex", "--dry-run"],
+                                cwd=ROOT, env=env, capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn(f"Aviso: CLAUDE_CONFIG_DIR={self.work / 'other-claude'}", result.stderr)
+        self.assertNotIn("CODEX_HOME", result.stderr)
+
+    def test_installed_profile_works_without_the_checkout_in_an_empty_project(self):
+        export = self.work / "export"
+        for rel in ("setup.sh", "skills", "guidelines", "agents", "hooks", "scripts"):
+            source = ROOT / rel
+            if source.is_dir():
+                shutil.copytree(source, export / rel, symlinks=True,
+                                ignore=shutil.ignore_patterns("__pycache__"))
+            else:
+                export.mkdir(exist_ok=True)
+                shutil.copy2(source, export / rel)
+        result = subprocess.run([str(export / "setup.sh"), "--all", "--no-plugins"], cwd=export,
+                                env=self.isolated_env(), capture_output=True, text=True, timeout=120)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        shutil.rmtree(export)
+
+        self.link_git()
+        project = self.work / "empty project"
+        project.mkdir()
+        subprocess.run(["git", "init", "-q", str(project)], check=True)
+        drawio = project / "broken.drawio"
+        drawio.write_text(DRAWIO_BROKEN)
+        for client in LAYERS:
+            with self.subTest(client=client):
+                doc = self.hook_doc(client)
+                for command in [c for name in ("guard_git_policy", "validate_diagram_output")
+                                for event in ("PreToolUse", "PostToolUse")
+                                for c in registered_commands(client, doc, event, name)]:
+                    self.assertNotIn(str(export), command)
+                guard, = registered_commands(client, doc, "PreToolUse", "guard_git_policy")
+                outcome = self.run_registered(guard, shell_payload(client, AI_COMMIT, project),
+                                              self.profile, project)
+                self.assertTrue(denied(client, outcome), outcome)
+                allowed = self.run_registered(guard, shell_payload(client, "git status", project),
+                                              self.profile, project)
+                self.assertFalse(denied(client, allowed), allowed)
+                validator, = registered_commands(client, doc, "PostToolUse", "validate_diagram_output")
+                outcome = self.run_registered(validator, write_payload(client, drawio, project),
+                                              self.profile, project)
+                report = outcome.stdout + outcome.stderr
+                self.assertIn("missing mandatory root cells", report)
+                self.assertNotIn("not found", report)
+
+    def test_project_and_profile_hooks_give_one_claude_decision(self):
+        self.assertEqual(self.setup_cli("--claude", "--codex", "--no-plugins").returncode, 0)
+        self.link_git()
+        payload = {"claude": shell_payload("claude", AI_COMMIT, ROOT),
+                   "codex": shell_payload("codex", AI_COMMIT, ROOT)}
+        project = {"claude": json.loads((ROOT / ".claude/settings.json").read_text()),
+                   "codex": json.loads((ROOT / ".codex/hooks.json").read_text())}
+        decisions = {}
+        for client in ("claude", "codex"):
+            profile_guard, = registered_commands(client, self.hook_doc(client), "PreToolUse",
+                                                 "guard_git_policy")
+            project_guard, = registered_commands(client, project[client], "PreToolUse",
+                                                 "guard_git_policy")
+            results = [self.run_registered(c, payload[client], self.profile, ROOT)
+                       for c in (profile_guard, project_guard)]
+            decisions[client] = [denied(client, r) for r in results]
+        # Claude Code: the project copy defers to the active profile copy.
+        self.assertEqual(decisions["claude"], [True, False])
+        # Codex: no hook can prove the profile copy is trusted, so both decide.
+        self.assertEqual(decisions["codex"], [True, True])
 
 
 if __name__ == "__main__":
