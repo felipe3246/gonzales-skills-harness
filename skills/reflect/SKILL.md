@@ -1,193 +1,146 @@
 ---
 name: reflect
-description: Review recent work, find repeated workflow patterns, and suggest reusable skills, agents, commands, config changes, or playbooks. Use when the user asks to learn from past sessions, improve recurring workflows, or identify what should be turned into reusable agent instructions.
+description: Review recent work for repeated friction and propose the smallest steering change, choosing among root or folder instructions, a path-scoped rule, a skill, a subagent, a hook or permission, an output style, an appended system prompt, or no change. Manual only; proposes and waits for approval.
+argument-hint: "[workflow or area to focus on]"
+disable-model-invocation: true
 ---
 
 # Reflect
 
-Reflect is an orchestrator-only workflow for learning from repeated work. It
-looks back over recent sessions, project notes, and existing agent assets, then
-recommends the smallest useful improvement: a skill, custom agent, command,
-configuration change, prompt rule, documentation playbook, or no change.
+Look back over recent work, find friction that keeps coming back, and propose
+the **smallest steering change** that removes it — or no change. Reflect only
+proposes. **Nothing is written until the user approves each change.**
 
-The goal is to identify real repeated friction and suggest practical improvements with evidence.
+Method based on Anthropic's [Steering Claude Code: when to use CLAUDE.md,
+skills, hooks, and subagents](https://claude.com/blog/steering-claude-code-skills-hooks-rules-subagents-and-more)
+(June 18, 2026), adapted here to `AGENTS.md` and the four clients this
+repository supports.
 
-## When to Use
+## Contract
 
-Use Reflect when the user asks to:
+- Run only when the user invokes `/reflect` or `/reflect <focus>`. With a
+  focus, review that workflow; without one, review recent work broadly.
+- Evidence first: prefer recent, repeated, user-visible friction over one-off
+  incidents. Two or more occurrences with stable inputs, a clear output and a
+  clear stopping condition make a strong candidate.
+- Inventory what already exists before proposing anything new; extend an
+  existing asset instead of creating a near-duplicate.
+- Pick the least powerful form that solves the problem. "No change" is a
+  successful result when the evidence is weak.
+- Propose, then stop. Apply only the changes the user approves, as narrow
+  edits that preserve their existing settings. Never change prompts, rules,
+  skills, agents, hooks, permissions or configuration silently.
 
-- run `/reflect` or `/reflect <focus>`;
-- learn from recent sessions or repeated workflows;
-- find work they keep doing manually;
-- improve their oh-my-opencode-slim setup based on actual usage using oh-my-opencode-slim skill;
-- review whether a recurring process should become a reusable playbook;
-- turn repeated workflow friction into a safer future default.
+## 1. Gather evidence
 
-Do not use Reflect for ordinary implementation work, one-off debugging, broad
-architecture review, or speculative agent creation without workflow evidence.
+In this order, within privacy limits (no unrelated personal files,
+credentials, private messages or external accounts unless the user asks):
 
-## Core Contract
+1. The current conversation and the user's explicit instructions.
+2. Project guidance: root and folder `AGENTS.md` (or `CLAUDE.md`), project
+   rules, notes, checkpoints and task logs.
+3. Existing skills, subagents, hooks, permissions and client settings, in the
+   project and in the user scope.
+4. Session logs or transcripts the client keeps, when they are safe to read.
+5. External documentation only to confirm a third-party behavior a proposal
+   depends on.
 
-Reflect must be conservative and evidence-driven.
+## 2. Find and score candidates
 
-Required behavior:
+Look for: the same command sequence across sessions; the same review, setup,
+release or debugging request; the same rule re-explained; the same research
+repeated; failures caused by a missing instruction, tool or guardrail.
 
-- inspect existing assets before suggesting new ones;
-- prefer recent, repeated, user-visible friction over isolated incidents;
-- recommend the smallest useful form;
-- treat "create nothing" as a successful result when evidence is weak;
-- ask before changing prompts, skills, commands, agents, MCP access, or config;
-- avoid duplicating existing assets;
-- explain restart requirements for OpenCode config, prompt, agent, skill, MCP, or
-  plugin changes.
+Score each candidate on **frequency**, **cost** (time, context, attention),
+**risk** (what inconsistent execution breaks), **stability** (predictable
+inputs and output) and **coverage** (an existing asset already handles it).
+Recommend a change only when confidence is high.
 
-## Evidence Sources
+## 3. Choose the form (seven choices, plus no change)
 
-Use available evidence in this order:
+Ask the questions in order; the first "yes" wins.
 
-1. Current conversation and explicit user instructions.
-2. Project-local guidance and memories, such as `AGENTS.md`, `.opencode/`,
-   `.slim/`, notes, checkpoints, task progress files, and codemaps.
-3. Existing skills, commands, agents, prompt overrides, MCP permissions, and
-   oh-my-opencode-slim configuration.
-4. Recent OpenCode logs or session artifacts if they are available and safe to
-   inspect.
-5. External docs only when a proposed workflow depends on a third-party tool or
-   library whose behavior needs confirmation.
+| # | Ask | Form | Holds |
+|---|---|---|---|
+| 1 | Must it happen every time, or must it never happen? | **Hook** (automation, block) or **permission** rule | Formatters, validators, forbidden commands. Deterministic: runs without the model deciding. Organization-wide enforcement belongs in managed settings. |
+| 2 | Is it a fact or convention needed in every session? | **Root `AGENTS.md`** (or `CLAUDE.md`); a folder-level file for conventions of one subdirectory | Build and test commands, layout, team norms. Keep it lean; every line is paid in every session. |
+| 3 | Does it apply only to some files that cut across folders? | **Rule with a path scope** (`paths:` / `globs:` / `fileMatch`) | A standard for `setup.sh`, docs or one language. Loads only when a matching file is touched. |
+| 4 | Is it a multi-step procedure the user wants to watch and steer? | **Skill** | Release checklists, review processes, runbooks. Description loads up front; the body loads on use. |
+| 5 | Is it a side task whose intermediate output nobody will reread? | **Subagent** | Research across many files, verification in a clean context, parallel work. Only the final report returns. |
+| 6 | Is it a lasting change of role or posture for whole sessions? | **Output style** | A teaching or non-engineering role. Prefer a built-in style first; a custom style that replaces the default prompt must keep the coding instructions (`keep-coding-instructions: true`) or it drops habits such as running tests. Use sparingly. |
+| 7 | Is it an additive instruction for one invocation only? | **Appended system prompt** (`--append-system-prompt`) | Unattended or CI runs, one-off formatting or domain notes. Not persisted; adherence drops as appended instructions pile up or conflict. |
+| 8 | Weak, one-off, ambiguous, sensitive or already covered? | **No change** | Say what evidence would make it actionable. |
 
-Respect privacy and safety boundaries. Do not inspect unrelated personal files,
-credentials, private messages, or external accounts unless the user explicitly
-asks and the workflow requires it.
+Also decide the **scope**: a personal preference goes in the user scope; a
+team policy goes in the project.
 
-## Workflow
+**Per-client honesty.** Root instructions, path-scoped rules, skills,
+subagents and hooks exist in all four clients with different files and
+limits; this repository's `README.md` and `rules/` record what each one
+verifiably supports (for example, Codex has no glob-scoped rules). Output
+styles and `--append-system-prompt` are Claude Code features. For another
+client, propose its documented equivalent only after checking its current
+documentation; if none is confirmed, say so and fall back to choice 2 or 4.
 
-Reflect can be triggered directly:
+## 4. Check the five anti-patterns
 
-```text
-/reflect
-/reflect release workflow and checks
-```
+Each is a sign the form is wrong. The examples come from this repository.
 
-With no arguments, review recent work broadly. With arguments, focus the review
-on that workflow area while still checking whether existing assets already cover
-it.
+1. **Automation written as prose.** "Always run X after Y" in instructions
+   relies on the model remembering. Example: `skills/drawio` tells the model
+   to run `scripts/validate-drawio.sh`; the deterministic version is the
+   `PostToolUse` hook `hooks/scripts/validate_diagram_output.py` (installed
+   with `hooks/install_hooks.py`).
+2. **A prohibition that lives only in a prompt.** "Never do X" can fail under
+   pressure, in long sessions or under prompt injection. Example: no AI
+   `Co-Authored-By:` trailer and no push to `main` are written in
+   `AGENTS.md`; `hooks/scripts/guard_git_policy.py` is what blocks the
+   trailer and stops the push once its hook is installed.
+3. **A long procedure in the root file.** A runbook in `AGENTS.md` is paid
+   for in every session. Example: this repository's root `AGENTS.md` stays a
+   short index; procedures live in skills such as `verification-planning`
+   and `ub-mode`.
+4. **A file-specific rule without a path scope.** Example: the Bash 3.2
+   installer rules live in `rules/setup-installer.md` with `globs` for
+   `setup.sh` and `tests/test_setup.py`, not in the always-loaded root file
+   (Codex, without glob rules, gets a short pointer instead).
+5. **A personal preference committed as team policy.** Example: `CLAUDE.md`
+   is ignored by Git here because it holds personal instructions, and the
+   shared guidelines are installed in each user's own scope.
 
-### 1. Inventory Existing Assets
+## 5. Propose, then wait
 
-Before proposing anything, identify what already exists:
-
-- bundled and user-installed skills;
-- custom agents and their `orchestratorPrompt` guidance;
-- custom commands;
-- prompt overrides and append files;
-- active oh-my-opencode-slim preset, model routing, skills, and MCP permissions;
-- project playbooks, docs, codemaps, and local workflow notes.
-
-If an existing asset already covers the candidate, recommend extending or using
-that asset instead of creating a near-duplicate.
-
-### 2. Find Repeated Workflow Patterns
-
-Look for repeated signals such as:
-
-- the same command sequence appears across sessions;
-- the user repeatedly asks for the same review, setup, release, or debugging
-  process;
-- the same manual research or context-gathering steps keep recurring;
-- the same specialist routing decision is repeatedly needed;
-- the same project-specific rule is repeatedly re-explained;
-- repeated failures happen because an agent lacks a stable instruction, tool, or
-  permission boundary.
-
-Strong candidates usually have at least two occurrences, stable inputs, a clear
-output, and a clear stopping condition.
-
-### 3. Score Candidates
-
-For each candidate, decide:
-
-- **Frequency:** How often has it happened?
-- **Cost:** Does it waste meaningful time, context, money, or attention?
-- **Risk:** Does inconsistent execution cause bugs, regressions, bad decisions,
-  or unsafe changes?
-- **Stability:** Are the inputs and desired output predictable?
-- **Coverage:** Is there already an asset that handles it well?
-
-Only recommend creating or changing assets when confidence is high.
-
-### 4. Choose the Smallest Useful Form
-
-Pick the least powerful form that solves the repeated problem:
-
-- **Prompt/config rule:** a small behavior change to an existing agent.
-- **Skill:** reusable workflow guidance for a task shape.
-- **Command:** a repeatable manual trigger with stable inputs.
-- **Custom agent:** a distinct specialist lane with clear delegation rules.
-- **MCP/tool permission change:** a safe access adjustment for an existing agent.
-- **Project playbook/doc:** human-readable process guidance when automation is too
-  heavy.
-- **Skip:** weak, one-off, ambiguous, sensitive, or already-covered work.
-
-Avoid creating custom agents when a prompt rule or skill is enough. Avoid skills
-when a short project playbook is enough. Avoid config changes when the benefit is
-unclear.
-
-### 5. Propose Before Changing
-
-Unless the user explicitly requested a specific edit, present a concise proposal
-before writing files or changing config:
-
-```text
-Found 2 strong repeated workflows and 1 weak candidate.
-
-Recommended:
-- Add a small orchestrator prompt rule for <workflow> because <evidence>.
-- Extend existing <skill> instead of creating a new one because <overlap>.
-
-Skip:
-- <candidate> because it only appeared once.
-
-Proceed with the proposed edits?
-```
-
-When applying changes, preserve existing user settings and prefer narrow,
-append-only edits.
-
-## Output Format
-
-Return a compact report:
+Unless the user already named a specific edit, present the proposal and stop:
 
 ```text
 Findings
-- <workflow>: evidence, frequency/confidence, recommended form.
+- <workflow>: evidence (where, how often), confidence, chosen form and why
+  the smaller forms do not fit.
 
 Recommended changes
-- <asset/config/doc>: one-line purpose and why this is the smallest useful form.
+- <file or setting, scope>: one-line purpose; anti-pattern it avoids.
 
 Skipped
-- <candidate>: why not worth packaging now.
+- <candidate>: why it is not worth a change now.
 
 Needs more evidence
 - <candidate>: what would make it actionable.
+
+Apply which of the recommended changes?
 ```
 
-If nothing qualifies, say:
+If nothing qualifies, say: "No strong repeated workflow found. I would not
+add or change any steering yet."
 
-```text
-No strong repeated workflow found. I would not add or change any reusable assets
-yet.
-```
+After the user approves, apply only the approved items, verify them with the
+project's own checks, and say which clients need a new session to pick up the
+change.
 
 ## Guardrails
 
-- Do not manufacture assets to justify the workflow.
-- Do not create overlapping skills or agents.
-- Do not silently change global config, prompts, or permissions.
-- Do not add broad instructions that make agents more eager, expensive, or
+- Do not manufacture assets to justify the review, and do not create
+  overlapping skills, rules or agents.
+- Do not add broad instructions that make agents more eager, expensive or
   invasive without a clear benefit.
-- Do not overfit to a single session unless the user explicitly asks for that
-  exact reusable workflow.
-- Do not use private or sensitive material as examples in generated assets.
-- When config, prompt, agent, skill, MCP, or plugin files change, tell the user:
-  "This should apply on the next OpenCode run; restart OpenCode if you need it
-  immediately."
+- Do not overfit to one session unless the user asks for that exact workflow.
+- Do not copy private or sensitive material into generated assets.

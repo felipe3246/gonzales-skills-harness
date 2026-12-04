@@ -390,9 +390,10 @@ esac
         skills = self.profile / ".gemini/config/skills"
         expected = {
             source.name for source in (ROOT / "skills").iterdir()
-            if source.name != "reflect" and (source / "SKILL.md").is_file()
+            if (source / "SKILL.md").is_file()
         }
-        self.assertEqual(len(expected), 14)
+        self.assertEqual(len(expected), 15)
+        self.assertIn("reflect", expected)
         self.assertEqual({path.name for path in skills.iterdir()}, expected)
         for name in expected:
             copy = skills / name
@@ -407,6 +408,14 @@ esac
             "skill-creator/references/evaluation-workflow.md",
             "skill-creator/references/description-optimization.md",
             "skill-creator/scripts/package_skill.py",
+            "diagram-design/references/visual-type-guide.md",
+            "diagram-design/references/anti-patterns.md",
+            "drawio/references/aws-styles.md",
+            "skill-creator/references/writing-guide.md",
+            "skill-creator/references/improving-skills.md",
+            "skill-creator/references/environments.md",
+            "ub-mode/references/quality-gates.md",
+            "reflect/agents/openai.yaml",
         ):
             with self.subTest(path=path):
                 self.assertTrue((skills / path).is_file())
@@ -744,7 +753,7 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         snapshot = self.snapshot_profile()
         for _, skills, rules in DESTINATIONS.values():
-            self.assertEqual(len(list((self.profile / skills).glob("*/.installed-from"))), 14)
+            self.assertEqual(len(list((self.profile / skills).glob("*/.installed-from"))), 15)
             self.assertEqual((self.profile / rules).read_bytes().count(START), 1)
             self.assertEqual((self.profile / rules).read_bytes().count(END), 1)
         result = self.setup_cli(*args)
@@ -835,7 +844,7 @@ exec /bin/cp "$@"
                         for _, skills, _ in DESTINATIONS.values()
                         for skill in (self.profile / skills).iterdir()
                     ]
-                    self.assertEqual(len(expected), 56)
+                    self.assertEqual(len(expected), 60)
                     expected += ["= guidelines (já instalado, sem mudanças)"] * 4
                     unchanged = [line.strip() for line in result.stdout.splitlines()
                                  if "sem mudanças" in line]
@@ -968,7 +977,7 @@ exec /bin/cp "$@"
                 self.assertIn(following, calls[calls.index(failed) + 1:])
                 for flag in ("antigravity", "kiro"):
                     _, skills, rules = DESTINATIONS[flag]
-                    self.assertEqual(len(list((self.profile / skills).iterdir())), 14)
+                    self.assertEqual(len(list((self.profile / skills).iterdir())), 15)
                     self.assertEqual((self.profile / rules).read_bytes().count(START), 1)
 
         Path(self.env["CALL_LOG"]).unlink(missing_ok=True)

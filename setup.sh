@@ -25,11 +25,6 @@ set -euo pipefail
 REPO_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 SKILLS_DIR="$REPO_ROOT/skills"
 
-# Written for OpenCode specifically (mentions oh-my-opencode-slim), so it
-# would misinform the other clients if exposed there. See
-# README.md.
-EXCLUDE_SKILLS=("reflect")
-
 # Written inside every installed copy. Its presence is how the script knows a
 # directory is its own (safe to refresh); its content is the source path.
 MARKER=".installed-from"
@@ -308,7 +303,6 @@ install_skills_for() {
   for skill_path in "$SKILLS_DIR"/*/; do
     [ -f "$skill_path/SKILL.md" ] || continue
     name="$(basename "$skill_path")"
-    [[ " ${EXCLUDE_SKILLS[*]} " == *" $name "* ]] && continue
     attempt_install "$label" "$dest_root/$name" copy_skill "$dest_root" "$name"
   done
   echo

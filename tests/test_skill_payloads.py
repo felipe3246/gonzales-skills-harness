@@ -3,7 +3,6 @@ import math
 import os
 from pathlib import Path
 import re
-import shlex
 import shutil
 import sys
 import tempfile
@@ -182,11 +181,6 @@ def skill_problems(skill_dir):
     return problems + link_problems(skill_dir, text) + invocation_problems(skill_dir, fields)
 
 
-def setup_excluded_skills(setup_text):
-    match = re.search(r"^EXCLUDE_SKILLS=\(([^)]*)\)", setup_text, re.M)
-    return set(shlex.split(match.group(1))) if match else set()
-
-
 class SkillPayloadTests(unittest.TestCase):
     def test_every_skill_payload_is_valid(self):
         skills = sorted(path.parent for path in SKILLS.glob("*/SKILL.md"))
@@ -236,8 +230,8 @@ class SkillPayloadTests(unittest.TestCase):
             self.assertNotIn(f"github.com/unclebob/{tool}", body)
 
     def test_project_skill_symlinks_mirror_skills(self):
-        excluded = setup_excluded_skills((ROOT / "setup.sh").read_text(encoding="utf-8"))
-        wanted = {p.parent.name for p in SKILLS.glob("*/SKILL.md")} - excluded
+        wanted = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
+        self.assertEqual(len(wanted), 15)
         for rel in PROJECT_SKILL_DIRS:
             with self.subTest(dir=rel):
                 entries = {p.name for p in (ROOT / rel).iterdir()}
@@ -246,6 +240,54 @@ class SkillPayloadTests(unittest.TestCase):
                     link = ROOT / rel / name
                     self.assertTrue(link.is_symlink(), link)
                     self.assertEqual(os.readlink(link), f"../../skills/{name}")
+
+
+class ReflectSkillTests(unittest.TestCase):
+    """reflect is a manual, client-neutral skill installed like the others."""
+
+    def setUp(self):
+        self.path = SKILLS / "reflect" / "SKILL.md"
+        self.fields, body = parse_frontmatter(self.path.read_bytes())
+        self.body = body.decode("utf-8")
+
+    def test_is_manual_only_in_both_policies(self):
+        self.assertEqual(self.fields["disable-model-invocation"], "true")
+        openai = (SKILLS / "reflect" / "agents" / "openai.yaml").read_text(encoding="utf-8")
+        self.assertFalse(implicit_invocation_allowed(openai))
+
+    def test_setup_installs_every_skill_without_an_exclusion_list(self):
+        setup = (ROOT / "setup.sh").read_text(encoding="utf-8")
+        self.assertNotIn("EXCLUDE_SKILLS", setup)
+        self.assertNotIn("reflect", setup)
+
+    def test_is_client_neutral(self):
+        for word in ("OpenCode", "opencode", "oh-my-opencode", ".slim"):
+            self.assertNotIn(word, self.body)
+
+    def test_offers_seven_forms_plus_no_change(self):
+        rows = re.findall(r"^\| (\d) \| .+? \| \*\*(.+?)\*\*", self.body, flags=re.M)
+        self.assertEqual([number for number, _ in rows], [str(n) for n in range(1, 9)])
+        forms = " ".join(form for _, form in rows)
+        for form in ("Hook", "Root `AGENTS.md`", "Rule with a path scope", "Skill",
+                     "Subagent", "Output style", "Appended system prompt", "No change"):
+            self.assertIn(form, forms)
+        self.assertIn("keep-coding-instructions: true", self.body)
+        self.assertIn("--append-system-prompt", self.body)
+
+    def test_lists_five_anti_patterns_with_local_examples(self):
+        section = self.body[self.body.index("## 4."):self.body.index("## 5.")]
+        self.assertEqual(len(re.findall(r"^\d\. \*\*", section, flags=re.M)), 5)
+        for example in ("validate-drawio.sh", "Co-Authored-By:", "`main`",
+                        "rules/setup-installer.md", "`CLAUDE.md`"):
+            self.assertIn(example, section)
+        for path in ("hooks/scripts/validate_diagram_output.py",
+                     "hooks/scripts/guard_git_policy.py", "rules/setup-installer.md"):
+            self.assertTrue((ROOT / path).is_file(), path)
+
+    def test_keeps_the_user_in_control(self):
+        flat = " ".join(self.body.split())
+        self.assertIn("Nothing is written until the user approves each change.", flat)
+        self.assertIn("Apply which of the recommended changes?", flat)
 
 
 class GlobalGuidelinesTests(unittest.TestCase):
@@ -391,11 +433,6 @@ class SkillCheckerTests(unittest.TestCase):
         self.assertEqual(estimate_body_tokens("é".encode() * 8), 2)
         self.assertFalse(over_token_warning(b"x" * (TOKEN_WARNING * 4)))
         self.assertTrue(over_token_warning(b"x" * (TOKEN_WARNING * 4 + 1)))
-
-    def test_setup_exclusions_are_parsed(self):
-        self.assertEqual(setup_excluded_skills('A=1\nEXCLUDE_SKILLS=("a" "b c")\n'), {"a", "b c"})
-        self.assertEqual(setup_excluded_skills("EXCLUDE_SKILLS=()\n"), set())
-        self.assertEqual(setup_excluded_skills("nothing here\n"), set())
 
     def test_rejects_malformed_frontmatter(self):
         for label, text in {"no opener": "name: demo\n---\n", "no closer": "---\nname: demo\n",

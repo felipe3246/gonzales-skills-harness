@@ -57,7 +57,7 @@ In an interactive terminal, `--all` offers plugins once. Press Enter to
 install skills and guidelines only. Without a terminal, `--all` defaults to
 skills and guidelines. Use `--with-plugins` to include the catalog packages.
 
-The 14 skills are installed as **user-scope copies** in `~/.claude/skills`,
+The 15 skills are installed as **user-scope copies** in `~/.claude/skills`,
 `~/.agents/skills` (Codex), `~/.kiro/skills`, and `~/.gemini/config/skills`
 (Antigravity). They include references and scripts and keep working if you
 move or delete the clone. Re-run `./setup.sh` to publish edits from
@@ -108,8 +108,8 @@ active. In the CLI, a skill of the same name under
 over `~/.gemini/config/skills/`. In Kiro, check *Agent Skills*.
 [Antigravity discovery and precedence](https://antigravity.google/docs/customization-discovery/) · [Kiro skills](https://kiro.dev/docs/skills/)
 
-`skills/reflect/` targets OpenCode and `oh-my-opencode-slim`. The project
-links and `setup.sh` cover the other 14 skills.
+The project links and `setup.sh` cover all 15 skills in `skills/`; there is
+no exclusion list.
 
 ## Subagents
 
@@ -209,7 +209,8 @@ Skills load on demand. `guidelines/AGENTS.md` is the opposite kind of
 content: short behavioral rules that should be in context in **every**
 session, whichever tool is running. It is Andrej Karpathy's four principles
 (think before coding, simplicity first, surgical changes, goal-driven
-execution), each with a condensed example from the upstream `EXAMPLES.md`,
+execution), each with a one-line Wrong/Right example condensed from the
+upstream `EXAMPLES.md`,
 plus the short `ub-mode` coding contract and its sub-agent inheritance rule
 (see "From `unclebob/ub-mode`" below; the guidelines paragraph is the single
 source of that contract). Also included: a rule that a project's own
@@ -244,10 +245,11 @@ with a rename. Symbolic links keep pointing to the updated file. If several
 hard links share a file that needs an update, setup reports the path and
 leaves the shared file intact.
 
-The file is deliberately small (~150 lines, still well under Codex's 32 KiB
-combined instruction-file cap): it costs tokens in every session. The full
-upstream `EXAMPLES.md` is ~500 lines and is not installed; the one-paragraph
-examples in the guidelines are condensed from it.
+The file is deliberately small (110 lines and about 5 KiB, well under
+Codex's 32 KiB combined instruction-file cap): it costs tokens in every
+session. `tests/test_skill_payloads.py` keeps it within 95–110 lines. The full
+upstream `EXAMPLES.md` is ~500 lines and is not installed; the Wrong/Right
+pairs in the guidelines are condensed from it.
 
 This repo itself gets the guidelines through that global install; there is
 no copy at the repo root, so nothing loads twice when working here.
@@ -262,6 +264,7 @@ no copy at the repo root, so nothing loads twice when working here.
 | `domain-modeling` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Workspace file access |
 | `handoff` | Manual | Manual | Slash or description | Slash invocation documented for skills | Workspace file access |
 | `teach` | Manual | Manual | Slash or description | Slash invocation documented for skills | Maintains learning files in the working directory |
+| `reflect` | Manual | Manual | Slash or description | Slash invocation documented for skills | Reads project guidance and recent sessions; writes only the changes the user approves |
 | `codebase-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | `DESIGN-IT-TWICE.md` needs at least three parallel subagents |
 | `research` | Delegation | Delegation available. Skill run unverified | Delegation | Delegation | Uses a research subagent and access to primary sources |
 | `diagram-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Bundled checks use Python. PNG export uses Playwright and Chromium |
@@ -275,7 +278,7 @@ Both `drawio` and `diagram-design` can trigger on architecture diagrams and
 flowcharts. Ask for an editable `.drawio` file or AWS icons to select
 `drawio`. Ask for HTML or SVG to select `diagram-design`.
 
-Claude Code uses `disable-model-invocation: true` for the four manual skills.
+Claude Code uses `disable-model-invocation: true` for the five manual skills.
 Codex uses `policy.allow_implicit_invocation: false` in each skill's
 `agents/openai.yaml`. Kiro documents both `/name` and matching by description.
 Its `inclusion: manual` setting belongs to steering files.
@@ -353,14 +356,17 @@ written by these skills needs `git mv CONTEXT.md GLOSSARY.md`.
   system can reveal that, when to add a verification affordance, when to
   research before committing to an approach) before implementing. Adapted
   here to hand off execution to `ub-mode` once the path is set.
-- `reflect/` — kept for the record but deliberately excluded from the symlink
-  farms and from `setup.sh` (see "How it works" above): its body targets
-  OpenCode specifically.
+- `reflect/` — rewritten as a manual, client-neutral review that proposes the
+  smallest steering change (seven forms plus no change, and five
+  anti-patterns with examples from this repository), following Anthropic's
+  [Steering Claude Code](https://claude.com/blog/steering-claude-code-skills-hooks-rules-subagents-and-more)
+  article. Installed like the other skills.
 
 This source has no explicit license file. Its own README says these are
 "Fabio Akita's personal skills... published for reference and inspiration"
 and explicitly asks people to avoid reusing them verbatim rather than adapting
-them. I'm keeping both as-is anyway, credited, in a private repo for my own
+them. I'm keeping both anyway (`verification-planning` adapted, `reflect`
+rewritten), credited, in a private repo for my own
 use — not redistributing them further. If you're reading this from a public
 fork, don't assume that permission extends to you; go read the source and
 make your own call.
@@ -441,7 +447,8 @@ using names such as `mcp/docs::pdf-forms`.
 The project links and user-scope copies were checked in disposable profiles
 on macOS. Each destination had the 14 skills and the global guidelines file.
 The Antigravity strict validator reported 14 skills with zero warnings or
-errors. The CLI checks below used fresh profiles.
+errors. Both checks predate `reflect` joining the installed set; repeating
+them with 15 skills is pending. The CLI checks below used fresh profiles.
 
 | Surface | Observed | Pending |
 |---|---|---|
