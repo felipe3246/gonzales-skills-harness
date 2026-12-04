@@ -18,8 +18,9 @@ repository supports.
 
 ## Contract
 
-- Run only when the user invokes `/reflect` or `/reflect <focus>`. With a
-  focus, review that workflow; without one, review recent work broadly.
+- Run only when the user explicitly selects this skill, for example with
+  `/reflect` in Claude Code or `$reflect` in Codex. The user can append a
+  workflow or area to focus on. Otherwise, review recent work broadly.
 - Evidence first: prefer recent, repeated, user-visible friction over one-off
   incidents. Two or more occurrences with stable inputs, a clear output and a
   clear stopping condition make a strong candidate.
@@ -74,13 +75,13 @@ Ask the questions in order; the first "yes" wins.
 Also decide the **scope**: a personal preference goes in the user scope; a
 team policy goes in the project.
 
-**Per-client honesty.** Root instructions, path-scoped rules, skills,
-subagents and hooks exist in all four clients with different files and
-limits; this repository's `README.md` and `rules/` record what each one
-verifiably supports (for example, Codex has no glob-scoped rules). Output
-styles and `--append-system-prompt` are Claude Code features. For another
-client, propose its documented equivalent only after checking its current
-documentation; if none is confirmed, say so and fall back to choice 2 or 4.
+**Check the target client.** Use the support matrix in this repository's
+`README.md` and the canonical definitions in `rules/` to choose a form the
+client can load. For example, Codex uses a pointer in `AGENTS.md` for a
+file-specific rule. Output styles and `--append-system-prompt` are Claude
+Code options. For another client, check its current documentation for an
+equivalent. Keep a one-off instruction in the task request when the client
+lacks an equivalent flag.
 
 ## 4. Check the five anti-patterns
 

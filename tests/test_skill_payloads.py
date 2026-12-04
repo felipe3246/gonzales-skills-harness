@@ -255,6 +255,11 @@ class ReflectSkillTests(unittest.TestCase):
         openai = (SKILLS / "reflect" / "agents" / "openai.yaml").read_text(encoding="utf-8")
         self.assertFalse(implicit_invocation_allowed(openai))
 
+    def test_contract_accepts_both_explicit_invocations(self):
+        contract = self.body.split("## Contract", 1)[1].split("\n## ", 1)[0]
+        for spelling in ("/reflect", "$reflect"):
+            self.assertIn(spelling, contract)
+
     def test_setup_installs_every_skill_without_an_exclusion_list(self):
         setup = (ROOT / "setup.sh").read_text(encoding="utf-8")
         self.assertNotIn("EXCLUDE_SKILLS", setup)
