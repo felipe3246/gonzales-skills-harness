@@ -16,8 +16,9 @@ PROJECT_SKILL_DIRS = (".claude/skills", ".agents/skills", ".kiro/skills")
 BODY_LIMIT = 24000
 # Claude Code keeps ~5,000 tokens per invoked skill after compaction; warn early.
 TOKEN_WARNING = 4500
-# Skills already over the warning; Phase 4 trims them. New offenders fail.
-KNOWN_OVER_TOKEN_WARNING = {"diagram-design", "drawio", "skill-creator"}
+# Phase 4 per-skill body budgets (bytes) for the skills it trimmed.
+SKILL_BODY_BUDGETS = {"diagram-design": 14000, "drawio": 12000, "skill-creator": 14000}
+DESCRIPTION_BUDGET = 320
 BLOCK_SCALARS = (">", ">-", ">+", "|", "|-", "|+")
 INLINE_LINK = re.compile(
     r"\]\(\s*(?:<([^>\n]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
@@ -204,7 +205,35 @@ class SkillPayloadTests(unittest.TestCase):
             print(f"\nskills over ~{TOKEN_WARNING} estimated tokens: "
                   + ", ".join(f"{name}={tokens}" for name, tokens in over.items()),
                   file=sys.stderr)
-        self.assertLessEqual(set(over), KNOWN_OVER_TOKEN_WARNING)
+        self.assertEqual(over, {})
+
+    def test_trimmed_skills_stay_inside_their_phase_4_budgets(self):
+        for name, budget in SKILL_BODY_BUDGETS.items():
+            with self.subTest(skill=name):
+                _, body = parse_frontmatter((SKILLS / name / "SKILL.md").read_bytes())
+                self.assertLessEqual(len(body), budget)
+
+    def test_diagram_descriptions_are_short_and_keep_the_format_boundary(self):
+        boundary = {"diagram-design": ("HTML", "SVG", "drawio"),
+                    "drawio": (".drawio", "AWS", "HTML/SVG")}
+        for name, words in boundary.items():
+            with self.subTest(skill=name):
+                fields, _ = parse_frontmatter((SKILLS / name / "SKILL.md").read_bytes())
+                self.assertLessEqual(len(fields["description"]), DESCRIPTION_BUDGET)
+                for word in words:
+                    self.assertIn(word, fields["description"])
+
+    def test_ub_mode_keeps_gate_thresholds_and_links_the_tool_detail(self):
+        body = (SKILLS / "ub-mode" / "SKILL.md").read_text(encoding="utf-8")
+        reference = (SKILLS / "ub-mode" / "references" / "quality-gates.md").read_text(
+            encoding="utf-8")
+        self.assertIn("(references/quality-gates.md)", body)
+        for threshold in ("**10**", "**≥ 0.8**"):
+            self.assertIn(threshold, body)
+            self.assertIn(threshold, reference)
+        for tool in ("crapper", "dryer", "mutator"):
+            self.assertIn(f"github.com/unclebob/{tool}", reference)
+            self.assertNotIn(f"github.com/unclebob/{tool}", body)
 
     def test_project_skill_symlinks_mirror_skills(self):
         excluded = setup_excluded_skills((ROOT / "setup.sh").read_text(encoding="utf-8"))
