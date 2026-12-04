@@ -161,7 +161,7 @@ Sources: [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
 
 | Client | Observed | Pending |
 |---|---|---|
-| Claude Code 2.1.334 | In a disposable profile, the request contained the selected custom style's text with `keep-coding-instructions: true`. A separate run included the complete unattended appendix. | Built-in styles, comparison with `keep-coding-instructions: false`, and behavior with a live model |
+| Claude Code 2.1.334 | With the full system prompt enabled, the `Doing tasks` section appeared with `Default`, `Learning` and a custom style setting `keep-coding-instructions: true`. An otherwise identical custom style omitting that field dropped the section. Both custom styles supplied their own text. A separate run included the complete unattended appendix. | Behavior with a live model |
 | Codex CLI 0.173.0 | In a disposable `CODEX_HOME`, separate runs included the instructions selected by `-p` and the complete appendix supplied through `-c`. | Behavior with a live model |
 | Kiro CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
 | Antigravity CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
