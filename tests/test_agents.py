@@ -1,0 +1,462 @@
+"""Canonical subagents (agents/*.md) and their native project projections.
+
+Every test drives scripts/sync_project_configs.py through its command line,
+the same entry point the repository and its checks use.
+"""
+from pathlib import Path
+import json
+import os
+import re
+import subprocess
+import sys
+import tempfile
+import unittest
+
+try:
+    import tomllib
+except ImportError:  # Python < 3.11: TOML syntax is checked where available.
+    tomllib = None
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "scripts" / "sync_project_configs.py"
+AGENT_NAMES = ("coding-worker", "interface-designer", "researcher", "verifier")
+CLIENT_FILES = {
+    "claude": ".claude/agents/{}.md",
+    "antigravity": ".agents/agents/{}.md",
+    "codex": ".codex/agents/{}.toml",
+    "kiro": ".kiro/agents/{}.json",
+}
+MARKER = ("Generated from agents/{}.md by scripts/sync_project_configs.py."
+          " Edit the source and re-run the script.")
+EXPECTED_TOOLS = {
+    "researcher": {
+        "claude": ["Read", "Grep", "Glob", "WebFetch", "WebSearch"],
+        "antigravity": ["read_file", "search_web"],
+        "kiro": ["read", "web"],
+    },
+    "coding-worker": {
+        "claude": ["Read", "Grep", "Glob", "Edit", "Write", "Bash"],
+        "antigravity": ["read_file", "edit_file", "write_file", "run_command", "manage_task"],
+        "kiro": ["read", "write", "shell"],
+    },
+    "verifier": {
+        "claude": ["Read", "Grep", "Glob", "Bash"],
+        "antigravity": ["read_file", "run_command", "manage_task"],
+        "kiro": ["read", "shell"],
+    },
+    "interface-designer": {
+        "claude": ["Read", "Grep", "Glob"],
+        "antigravity": ["read_file"],
+        "kiro": ["read"],
+    },
+}
+WRITE_TOOLS = {"Edit", "Write", "NotebookEdit", "edit_file", "write_file", "write"}
+DENY_WRITES = {"capability": "fs_write", "match": ["**"], "effect": "deny"}
+SOURCE = """---
+name: alpha
+description: "Alpha agent: reads things."
+capabilities:
+  - read
+  - shell
+---
+
+# Alpha
+
+Do the alpha thing.
+"""
+RULE = '---\ndescription: x\nglobs:\n  - "a/*"\n---\nbody\n'
+
+
+def run(root, *args):
+    return subprocess.run([sys.executable, str(SCRIPT), "--root", str(root), *args],
+                          capture_output=True, text=True)
+
+
+def frontmatter(text):
+    """Parse the flat frontmatter this generator emits (JSON-compatible scalars)."""
+    lines = text.split("\n")
+    assert lines[0] == "---", text[:80]
+    end = lines.index("---", 1)
+    fields = {}
+    for line in lines[1:end]:
+        if line.startswith("#"):
+            continue
+        key, _, value = line.partition(": ")
+        value = value.strip()
+        try:
+            fields[key] = json.loads(value)
+        except ValueError:
+            fields[key] = value
+    return fields, "\n".join(lines[end + 1:])
+
+
+def paragraph(text, opening):
+    blocks = [block for block in text.split("\n\n") if block.lstrip().startswith(opening)]
+    assert len(blocks) == 1, opening
+    return " ".join(blocks[0].split())
+
+
+def section(text, start, stop):
+    return " ".join(text[text.index(start):text.index(stop)].split())
+
+
+class Fixture(unittest.TestCase):
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.write("rules/r.md", RULE)
+        self.write("agents/alpha.md", SOURCE)
+
+    def write(self, rel, text):
+        path = self.root / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(text, encoding="utf-8")
+
+    def read(self, rel):
+        return (self.root / rel).read_text(encoding="utf-8")
+
+    def generate(self, code=0):
+        result = run(self.root)
+        self.assertEqual(result.returncode, code, result.stdout + result.stderr)
+        return result
+
+    def projections(self, name="alpha"):
+        return {client: pattern.format(name) for client, pattern in CLIENT_FILES.items()}
+
+
+class ProjectionFormatTests(Fixture):
+    def test_generates_exact_native_files(self):
+        self.generate()
+        body = "# Alpha\n\nDo the alpha thing.\n"
+        self.assertEqual(self.read(".claude/agents/alpha.md"),
+                         "---\n# " + MARKER.format("alpha") + "\nname: alpha\n"
+                         'description: "Alpha agent: reads things."\n'
+                         "tools: Read, Grep, Glob, Bash\nmodel: inherit\n---\n\n" + body)
+        self.assertEqual(self.read(".agents/agents/alpha.md"),
+                         "---\n# " + MARKER.format("alpha") + "\nname: alpha\n"
+                         'description: "Alpha agent: reads things."\n'
+                         'tools: ["read_file", "run_command", "manage_task"]\n'
+                         "subagent: true\nmainAgent: false\n---\n\n" + body)
+        self.assertEqual(self.read(".codex/agents/alpha.toml"),
+                         "# " + MARKER.format("alpha") + "\n" 'name = "alpha"\n'
+                         'description = "Alpha agent: reads things."\n'
+                         'developer_instructions = """\n' + body + '"""\n')
+        kiro = json.loads(self.read(".kiro/agents/alpha.json"))
+        self.assertEqual(kiro, {
+            "name": "alpha",
+            "description": "Alpha agent: reads things.",
+            "prompt": "<!-- " + MARKER.format("alpha") + " -->\n\n" + body,
+            "tools": ["read", "shell"],
+            "permissions": {"rules": [DENY_WRITES]},
+        })
+        self.assertTrue(self.read(".kiro/agents/alpha.json").endswith("}\n"))
+        self.assertEqual(run(self.root, "--check").returncode, 0)
+
+    def test_projections_parse_as_native_syntax(self):
+        self.write("agents/alpha.md", SOURCE.replace(
+            "Do the alpha thing.", 'Quote """ and \\ back\\slash, tab\tesc\x1b and "q".'))
+        self.generate()
+        files = self.projections()
+        if tomllib is None:
+            self.skipTest("tomllib needs Python 3.11+")
+        codex = tomllib.loads(self.read(files["codex"]))
+        self.assertEqual(codex["developer_instructions"],
+                         '# Alpha\n\nQuote """ and \\ back\\slash, tab\tesc\x1b and "q".\n')
+        kiro = json.loads(self.read(files["kiro"]))
+        self.assertTrue(kiro["prompt"].endswith('tab\tesc\x1b and "q".\n'))
+        for client in ("claude", "antigravity"):
+            fields, body = frontmatter(self.read(files[client]))
+            self.assertEqual(fields["name"], "alpha")
+            self.assertIn('Quote """', body)
+
+    def test_generation_is_idempotent_and_check_passes(self):
+        self.generate()
+        files = self.projections()
+        first = {rel: (self.root / rel).read_bytes() for rel in files.values()}
+        mtimes = {rel: os.stat(self.root / rel).st_mtime_ns for rel in files.values()}
+        result = self.generate()
+        self.assertEqual(result.stdout, "")
+        self.assertEqual(first, {rel: (self.root / rel).read_bytes() for rel in files.values()})
+        self.assertEqual(mtimes, {rel: os.stat(self.root / rel).st_mtime_ns
+                                  for rel in files.values()})
+
+
+class ModelAndEffortTests(Fixture):
+    def test_default_inherits_model_and_effort(self):
+        self.generate()
+        files = self.projections()
+        claude, _ = frontmatter(self.read(files["claude"]))
+        self.assertEqual(claude["model"], "inherit")
+        self.assertNotIn("effort", claude)
+        antigravity, _ = frontmatter(self.read(files["antigravity"]))
+        self.assertNotIn("model", antigravity)
+        codex = self.read(files["codex"])
+        self.assertNotRegex(codex, r"(?m)^model")
+        self.assertNotIn("model", json.loads(self.read(files["kiro"])))
+
+    def test_per_client_overrides_are_independent(self):
+        self.write("agents/alpha.md", SOURCE.replace(
+            "capabilities:", "claude-model: sonnet\nclaude-effort: high\n"
+            "codex-effort: medium\nkiro-model: claude-sonnet-x\n"
+            "antigravity-model: flash\ncapabilities:"))
+        self.generate()
+        files = self.projections()
+        claude, _ = frontmatter(self.read(files["claude"]))
+        self.assertEqual((claude["model"], claude["effort"]), ("sonnet", "high"))
+        codex = self.read(files["codex"])
+        self.assertIn('\nmodel_reasoning_effort = "medium"\n', codex)
+        self.assertNotRegex(codex, r"(?m)^model =")
+        self.assertEqual(json.loads(self.read(files["kiro"]))["model"], "claude-sonnet-x")
+        antigravity, _ = frontmatter(self.read(files["antigravity"]))
+        self.assertEqual(antigravity["model"], "flash")
+
+    def test_invalid_overrides_are_rejected(self):
+        cases = {
+            "bad claude effort": "claude-effort: extreme\n",
+            "bad codex effort": "codex-effort: none\n",
+            "effort unsupported by kiro": "kiro-effort: high\n",
+            "effort unsupported by antigravity": "antigravity-effort: high\n",
+            "bad antigravity tier": "antigravity-model: huge\n",
+            "empty model": 'codex-model: ""\n',
+        }
+        for label, line in cases.items():
+            with self.subTest(label=label):
+                self.write("agents/alpha.md", SOURCE.replace("capabilities:", line + "capabilities:"))
+                result = run(self.root)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("agents/alpha.md", result.stderr)
+                self.assertNotIn("Traceback", result.stderr)
+
+
+class SourceValidationTests(Fixture):
+    def test_invalid_sources_are_rejected(self):
+        cases = {
+            "name differs from file": SOURCE.replace("name: alpha", "name: beta"),
+            "bad name": SOURCE.replace("name: alpha", "name: Alpha"),
+            "no description": SOURCE.replace('description: "Alpha agent: reads things."\n', ""),
+            "no capabilities": SOURCE.replace("capabilities:\n  - read\n  - shell\n", ""),
+            "unknown capability": SOURCE.replace("  - shell", "  - admin"),
+            "duplicate capability": SOURCE.replace("  - shell", "  - read"),
+            "read missing": SOURCE.replace("  - read\n", ""),
+            "inline list": SOURCE.replace("capabilities:\n  - read\n  - shell", "capabilities: [read]"),
+            "unknown key": SOURCE.replace("capabilities:", "color: red\ncapabilities:"),
+            "empty body": SOURCE.split("# Alpha")[0],
+            "no frontmatter": "# Alpha\n",
+        }
+        for label, text in cases.items():
+            with self.subTest(label=label):
+                self.write("agents/alpha.md", text)
+                for args in ((), ("--check",)):
+                    result = run(self.root, *args)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("agents/alpha.md", result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                self.assertFalse((self.root / ".claude/agents/alpha.md").exists())
+
+    def test_builtin_agent_names_are_refused(self):
+        for name in ("worker", "explorer", "default", "research", "general-purpose", "plan"):
+            with self.subTest(name=name):
+                (self.root / "agents").joinpath("alpha.md").unlink(missing_ok=True)
+                for path in (self.root / "agents").glob("*.md"):
+                    path.unlink()
+                self.write(f"agents/{name}.md", SOURCE.replace("name: alpha", f"name: {name}"))
+                result = run(self.root)
+                self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                self.assertIn("built-in", result.stderr)
+
+    def test_missing_agents_directory_is_allowed(self):
+        (self.root / "agents/alpha.md").unlink()
+        (self.root / "agents").rmdir()
+        self.generate()
+        self.assertFalse((self.root / ".claude/agents").exists())
+
+
+class PreservationTests(Fixture):
+    def test_third_party_agents_and_sibling_configs_are_preserved(self):
+        third = {
+            ".claude/agents/reviewer.md": "---\nname: reviewer\ndescription: mine\n---\nmine\n",
+            ".claude/agents/team/helper.md": "---\nname: helper\ndescription: x\n---\nx\n",
+            ".codex/agents/mine.toml": 'name = "mine"\ndescription = "x"\n',
+            ".codex/hooks.json": '{"hooks": {}}\n',
+            ".kiro/agents/mine.json": '{"name": "mine"}\n',
+            ".agents/agents/mine/agent.md": "---\nname: mine\n---\nx\n",
+            ".agents/rules/manual.md": "manual\n",
+        }
+        for rel, text in third.items():
+            self.write(rel, text)
+        self.generate()
+        for rel, text in third.items():
+            with self.subTest(rel=rel):
+                self.assertEqual(self.read(rel), text)
+        self.assertEqual(run(self.root, "--check").returncode, 0)
+
+    def test_file_at_a_generated_path_is_refused(self):
+        for rel in self.projections().values():
+            with self.subTest(rel=rel):
+                self.write(rel, "hand written\n")
+                for args in ((), ("--check",)):
+                    result = run(self.root, *args)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(rel, result.stderr)
+                self.assertEqual(self.read(rel), "hand written\n")
+                (self.root / rel).unlink()
+
+    def test_same_name_elsewhere_is_a_collision(self):
+        cases = {
+            ".claude/agents/team/other.md": "---\nname: alpha\ndescription: x\n---\nx\n",
+            ".agents/agents/alpha/agent.md": "---\ndescription: x\n---\nx\n",
+            ".codex/agents/other.toml": 'name = "alpha"\ndescription = "x"\n',
+            ".kiro/agents/alpha.md": "---\ndescription: x\n---\nx\n",
+            ".kiro/agents/other.json": '{"name": "alpha"}\n',
+        }
+        for rel, text in cases.items():
+            with self.subTest(rel=rel):
+                self.write(rel, text)
+                for args in ((), ("--check",)):
+                    result = run(self.root, *args)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn(rel, result.stderr)
+                    self.assertIn("alpha", result.stderr)
+                self.assertFalse((self.root / ".claude/agents/alpha.md").exists())
+                (self.root / rel).unlink()
+
+    def test_marker_in_a_foreign_body_does_not_grant_ownership(self):
+        rel = ".claude/agents/notes.md"
+        text = "---\nname: notes\ndescription: x\n---\n\n# " + MARKER.format("notes") + "\n"
+        self.write(rel, text)
+        self.generate()
+        self.assertEqual(self.read(rel), text)
+
+    def test_symlinked_agent_directories_are_refused(self):
+        outside_tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(outside_tmp.cleanup)
+        outside = Path(outside_tmp.name)
+        for link in (".claude/agents", ".codex", ".kiro/agents", ".agents/agents"):
+            with self.subTest(link=link):
+                target = self.root / link
+                target.parent.mkdir(parents=True, exist_ok=True)
+                os.symlink(outside, target)
+                for args in ((), ("--check",)):
+                    result = run(self.root, *args)
+                    self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
+                    self.assertIn("symlink", result.stderr)
+                self.assertEqual(list(outside.iterdir()), [])
+                target.unlink()
+
+
+class CheckTests(Fixture):
+    def test_check_reports_drift_without_writing(self):
+        files = self.projections()
+        result = run(self.root, "--check")
+        self.assertEqual(result.returncode, 1)
+        for rel in files.values():
+            self.assertIn(f"missing: {rel}", result.stdout)
+            self.assertFalse((self.root / rel).exists())
+        self.generate()
+        self.write(files["codex"], self.read(files["codex"]) + "# drift\n")
+        result = run(self.root, "--check")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn(f"modified: {files['codex']}", result.stdout)
+
+    def test_stale_projections_are_reported_then_removed(self):
+        self.generate()
+        self.write(".claude/agents/manual.md", "---\nname: manual\ndescription: x\n---\nx\n")
+        (self.root / "agents/alpha.md").unlink()
+        result = run(self.root, "--check")
+        self.assertEqual(result.returncode, 1)
+        for rel in self.projections().values():
+            self.assertIn(f"orphan: {rel}", result.stdout)
+        self.generate()
+        for rel in self.projections().values():
+            self.assertFalse((self.root / rel).exists(), rel)
+        self.assertTrue((self.root / ".claude/agents/manual.md").exists())
+        self.assertEqual(run(self.root, "--check").returncode, 0)
+
+
+class RepositoryAgentTests(unittest.TestCase):
+    """The committed agents/ sources and their committed projections."""
+
+    def text(self, rel):
+        return (ROOT / rel).read_text(encoding="utf-8")
+
+    def flat(self, rel):
+        return " ".join(self.text(rel).split())
+
+    def test_four_canonical_agents_exist(self):
+        self.assertEqual(sorted(p.stem for p in (ROOT / "agents").glob("*.md")),
+                         list(AGENT_NAMES))
+
+    def test_committed_projections_are_in_sync(self):
+        result = subprocess.run([sys.executable, str(SCRIPT), "--check"],
+                                capture_output=True, text=True, cwd=ROOT)
+        self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
+    def test_tool_scope_per_client(self):
+        for name, expected in EXPECTED_TOOLS.items():
+            claude, _ = frontmatter(self.text(CLIENT_FILES["claude"].format(name)))
+            antigravity, _ = frontmatter(self.text(CLIENT_FILES["antigravity"].format(name)))
+            kiro = json.loads(self.text(CLIENT_FILES["kiro"].format(name)))
+            with self.subTest(name=name):
+                self.assertEqual(claude["tools"].split(", "), expected["claude"])
+                self.assertEqual(antigravity["tools"], expected["antigravity"])
+                self.assertEqual(kiro["tools"], expected["kiro"])
+                self.assertNotIn("Agent", claude["tools"])
+                if name != "coding-worker":
+                    granted = set(expected["claude"] + expected["antigravity"] + expected["kiro"])
+                    self.assertFalse(granted & WRITE_TOOLS, granted & WRITE_TOOLS)
+                    self.assertEqual(kiro["permissions"], {"rules": [DENY_WRITES]})
+                else:
+                    self.assertNotIn("permissions", kiro)
+
+    def test_all_agents_inherit_model_and_effort(self):
+        for name in AGENT_NAMES:
+            with self.subTest(name=name):
+                claude, _ = frontmatter(self.text(CLIENT_FILES["claude"].format(name)))
+                self.assertEqual(claude["model"], "inherit")
+                self.assertNotIn("effort", claude)
+                self.assertNotIn("model", frontmatter(
+                    self.text(CLIENT_FILES["antigravity"].format(name)))[0])
+                self.assertNotRegex(self.text(CLIENT_FILES["codex"].format(name)),
+                                    r"(?m)^model")
+                self.assertNotIn("model", json.loads(self.text(CLIENT_FILES["kiro"].format(name))))
+                if tomllib is not None:
+                    codex = tomllib.loads(self.text(CLIENT_FILES["codex"].format(name)))
+                    self.assertEqual(sorted(codex),
+                                     ["description", "developer_instructions", "name"])
+
+    def test_ub_mode_contract_and_cleanup_are_verbatim_where_required(self):
+        guidelines = self.text("guidelines/AGENTS.md")
+        contract = paragraph(guidelines, "**Coding default (ub-mode).**")
+        cleanup = section(guidelines, "**Leave the machine as you found it",
+                          "**These guidelines are working if:**").rsplit(" ---", 1)[0]
+        for name in AGENT_NAMES:
+            body = " ".join(self.text(f"agents/{name}.md").split())
+            with self.subTest(name=name):
+                if name in ("coding-worker", "verifier"):
+                    self.assertIn(contract, body)
+                    self.assertIn(cleanup, body)
+                else:
+                    self.assertNotIn("ub-mode", body)
+
+    def test_role_contracts(self):
+        researcher = self.flat("agents/researcher.md")
+        self.assertIn("Read-only", researcher)
+        self.assertIn("Return exactly one Markdown document", researcher)
+        self.assertIn("caller saves it", researcher)
+        verifier = self.flat("agents/verifier.md")
+        self.assertIn("**evidence path**", verifier)
+        self.assertIn("`verification-planning`", verifier)
+        self.assertIn("this rule is an instruction, not a block", verifier)
+        designer = self.text("agents/interface-designer.md")
+        self.assertIn("Propose interfaces, not code", designer)
+        glossary = self.text("skills/codebase-design/SKILL.md")
+        terms = re.findall(r"^- \*\*(\w+)\*\*:", designer, flags=re.M)
+        self.assertEqual(len(terms), 8)
+        for term in terms:
+            with self.subTest(term=term):
+                self.assertIn(f"**{term}**", glossary)
+
+
+if __name__ == "__main__":
+    unittest.main()

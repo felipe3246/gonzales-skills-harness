@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Project rules/*.md into each client's native project-rule format.
+"""Project rules/*.md and agents/*.md into each client's native project format.
 
 Source of truth: rules/<name>.md with this exact frontmatter shape:
 
@@ -19,10 +19,32 @@ Projections (generated, never edit by hand):
     .kiro/steering/<name>.md  Kiro         inclusion: fileMatch + fileMatchPattern
                                            (plain string for one glob, inline array for several)
 
-A projection is owned by this script only when the first non-empty line
-after its frontmatter is the exact generated marker for its own name.
+Subagents come from agents/<name>.md (optional folder). Frontmatter:
+
+    ---
+    name: <file stem, lowercase, digits and '-'>
+    description: When the caller should delegate to it.
+    capabilities:          # neutral tool scope: read (required), web, shell, write
+      - read
+    claude-model: sonnet   # optional per-client overrides; omitted = inherit
+    ---
+
+Optional overrides: claude-model, claude-effort, codex-model, codex-effort,
+kiro-model, antigravity-model. The body is the system prompt.
+
+Agent projections (generated, never edit by hand):
+    .claude/agents/<name>.md    Claude Code  tools, model: inherit, optional effort
+    .agents/agents/<name>.md    Antigravity  tools, subagent: true, mainAgent: false
+    .codex/agents/<name>.toml   Codex        name, description, developer_instructions
+    .kiro/agents/<name>.json    Kiro V3      tools, permissions (fs_write deny when read-only)
+
+A rule projection is owned by this script only when the first non-empty line
+after its frontmatter is the exact generated marker for its own name. An
+agent projection is owned when its marker is a comment on the first
+frontmatter line (.md), the first line (.toml), or starts "prompt" (.json).
 Owned files are rewritten atomically or removed when stale; anything else
-(manual files, symlinks, symlinked folders) makes the run fail untouched.
+(manual files, symlinks, symlinked folders) makes the run fail untouched, and
+so does a foreign agent file that declares a generated agent's name.
 
 Usage: sync_project_configs.py [--root DIR] [--check]
 Exit codes: 0 in sync / written, 1 drift found by --check, 2 refused or invalid input.
@@ -32,6 +54,7 @@ import argparse
 import json
 import os
 from pathlib import Path
+import re
 import sys
 import tempfile
 
@@ -40,6 +63,36 @@ TARGET_DIRS = (".claude/rules", ".agents/rules", ".kiro/steering")
 MARKER_TEMPLATE = ("<!-- Generated from rules/{name}.md by scripts/sync_project_configs.py."
                    " Edit the source and re-run the script. -->")
 PLAIN_FORBIDDEN_START = tuple("[]{}*&!|>%@`#,?-:")
+
+AGENT_MARKER = ("Generated from agents/{name}.md by scripts/sync_project_configs.py."
+                " Edit the source and re-run the script.")
+AGENT_DIRS = {".claude/agents": ".md", ".agents/agents": ".md",
+              ".codex/agents": ".toml", ".kiro/agents": ".json"}
+AGENT_NAME = re.compile(r"[a-z][a-z0-9]*(-[a-z0-9]+)*")
+# Native tool IDs per neutral capability, in output order. Antigravity names
+# follow the Claude-to-Antigravity mapping shipped in the agy 1.5.13 guide.
+CAPABILITY_TOOLS = {
+    "read": (("Read", "Grep", "Glob"), ("read_file",)),
+    "web": (("WebFetch", "WebSearch"), ("search_web",)),
+    "write": (("Edit", "Write"), ("edit_file", "write_file")),
+    "shell": (("Bash",), ("run_command", "manage_task")),
+}
+# Optional per-client overrides. None = any non-empty model ID.
+OVERRIDES = {
+    "claude-model": None,
+    "claude-effort": ("low", "medium", "high", "xhigh", "max"),
+    "codex-model": None,
+    "codex-effort": ("low", "medium", "high", "xhigh", "max", "ultra"),
+    "kiro-model": None,
+    "antigravity-model": ("flash", "pro"),
+}
+# Built-in agent names a project agent would shadow or be shadowed by.
+BUILTIN_AGENTS = {
+    "claude": ("general-purpose", "explore", "plan", "statusline-setup", "claude-code-guide"),
+    "codex": ("default", "worker", "explorer"),
+    "antigravity": ("self", "browser", "research", "deepagent", "review-agent"),
+}
+DENY_WRITES = {"capability": "fs_write", "match": ["**"], "effect": "deny"}
 
 
 class SyncError(Exception):
@@ -75,42 +128,78 @@ def parse_scalar(raw):
     return raw
 
 
-def read_fields(front_lines):
-    """Collect raw top-level values and decoded glob items from the frontmatter."""
-    fields, globs, current = {}, [], None
+def read_fields(front_lines, scalar_keys, list_keys):
+    """Collect raw scalar values and decoded block-list items from the frontmatter."""
+    fields, lists, current = {}, {}, None
     for line in front_lines:
-        if line.startswith("  - ") and current == "globs":
-            globs.append(parse_scalar(line[4:]))
+        if line.startswith("  - ") and current in list_keys:
+            lists[current].append(parse_scalar(line[4:]))
             continue
         key, sep, value = line.partition(":")
-        if not sep or key not in ("description", "globs"):
+        if not sep or key not in scalar_keys + list_keys:
             raise SyncError(f"unexpected frontmatter line: {line!r}")
         if key in fields:
             raise SyncError(f"duplicate key: {key}")
         current, fields[key] = key, value.strip()
-    return fields, globs
+        if key in list_keys:
+            if fields[key]:
+                raise SyncError(f"{key} must be a block list ('  - \"value\"')")
+            lists[key] = []
+    return fields, lists
 
 
-def parse_rule(text):
-    """Return (description, globs, body) or raise SyncError."""
+def split_frontmatter(text, kind):
+    """Return (frontmatter lines, stripped body) or raise SyncError."""
     lines = text.split("\n")
     if lines[0] != "---" or "---" not in lines[1:]:
         raise SyncError("missing '---' frontmatter block")
     end = lines.index("---", 1)
-    fields, globs = read_fields(lines[1:end])
-    if fields.get("globs"):
-        raise SyncError("globs must be a block list ('  - \"glob\"')")
+    body = "\n".join(lines[end + 1:]).strip("\n")
+    if not body:
+        raise SyncError(f"{kind} body is empty")
+    return lines[1:end], body + "\n"
+
+
+def parse_rule(text):
+    """Return (description, globs, body) or raise SyncError."""
+    front, body = split_frontmatter(text, "rule")
+    fields, lists = read_fields(front, ("description",), ("globs",))
     description = parse_scalar(fields.get("description", ""))
     if not description:
         raise SyncError("description is required")
+    globs = lists.get("globs", [])
     if not globs or not all(globs):
         raise SyncError("at least one non-empty glob is required")
     if any("," in glob for glob in globs):
         raise SyncError("globs may not contain ',' (Antigravity globs is comma-separated)")
-    body = "\n".join(lines[end + 1:]).strip("\n")
-    if not body:
-        raise SyncError("rule body is empty")
-    return description, globs, body + "\n"
+    return description, globs, body
+
+
+def parse_agent(stem, text):
+    """Return (name, description, capabilities, overrides, body) or raise SyncError."""
+    front, body = split_frontmatter(text, "agent")
+    fields, lists = read_fields(front, ("name", "description") + tuple(OVERRIDES),
+                                ("capabilities",))
+    values = {key: parse_scalar(value) for key, value in fields.items() if key != "capabilities"}
+    name = values.get("name", "")
+    if name != stem or not AGENT_NAME.fullmatch(name):
+        raise SyncError(f"name must equal the file name and match {AGENT_NAME.pattern}")
+    for client, names in BUILTIN_AGENTS.items():
+        if name in names:
+            raise SyncError(f"name {name!r} collides with a built-in {client} agent")
+    if not values.get("description"):
+        raise SyncError("description is required")
+    capabilities = lists.get("capabilities", [])
+    unknown = sorted(set(capabilities) - set(CAPABILITY_TOOLS))
+    if unknown or len(set(capabilities)) != len(capabilities) or "read" not in capabilities:
+        raise SyncError("capabilities must list 'read' plus any of web, write, shell, once each")
+    overrides = {key: values[key] for key in OVERRIDES if key in values}
+    for key, value in overrides.items():
+        allowed = OVERRIDES[key]
+        if not value or (allowed and value not in allowed):
+            raise SyncError(f"{key} must be {' | '.join(allowed) if allowed else 'a model ID'}")
+    ordered = [cap for cap in CAPABILITY_TOOLS if cap in capabilities]
+    return name, values["description"], ordered, overrides, body
 
 
 def render(name, description, globs, body):
@@ -124,6 +213,100 @@ def render(name, description, globs, body):
     return dict(zip(TARGET_DIRS, (claude, agents, kiro)))
 
 
+def toml_basic(value):
+    """TOML basic string; JSON escapes are valid TOML escapes, plus DEL."""
+    return quote(value).replace("\x7f", "\\u007f")
+
+
+def toml_multiline(value):
+    """TOML multi-line basic string whose opening newline TOML trims."""
+    escaped = value.replace("\\", "\\\\").replace('"""', '""\\"')
+    escaped = "".join(ch if ch in "\n\t" or (ord(ch) >= 0x20 and ch != "\x7f")
+                      else f"\\u{ord(ch):04X}" for ch in escaped)
+    return '"""\n' + escaped + '"""'
+
+
+def render_agent(name, description, capabilities, overrides, body):
+    """Return {projection path: text} for one agent; omitted overrides inherit."""
+    marker = AGENT_MARKER.format(name=name)
+    claude_tools = [tool for cap in capabilities for tool in CAPABILITY_TOOLS[cap][0]]
+    agy_tools = [tool for cap in capabilities for tool in CAPABILITY_TOOLS[cap][1]]
+    head = [f"# {marker}", f"name: {name}", f"description: {quote(description)}"]
+
+    claude_model = quote(overrides["claude-model"]) if "claude-model" in overrides else "inherit"
+    claude = head + [f"tools: {', '.join(claude_tools)}", f"model: {claude_model}"]
+    if "claude-effort" in overrides:
+        claude.append(f"effort: {overrides['claude-effort']}")
+
+    agy = head + [f"tools: {json.dumps(agy_tools)}"]
+    if "antigravity-model" in overrides:
+        agy.append(f"model: {quote(overrides['antigravity-model'])}")
+    agy += ["subagent: true", "mainAgent: false"]
+
+    codex = [f"# {marker}", f"name = {toml_basic(name)}",
+             f"description = {toml_basic(description)}"]
+    for source, key in (("codex-model", "model"), ("codex-effort", "model_reasoning_effort")):
+        if source in overrides:
+            codex.append(f"{key} = {toml_basic(overrides[source])}")
+    codex.append(f"developer_instructions = {toml_multiline(body)}")
+
+    kiro = {"name": name, "description": description,
+            "prompt": f"<!-- {marker} -->\n\n" + body, "tools": capabilities}
+    if "kiro-model" in overrides:
+        kiro["model"] = overrides["kiro-model"]
+    if "write" not in capabilities:
+        kiro["permissions"] = {"rules": [DENY_WRITES]}
+
+    def markdown(lines):
+        return "---\n" + "\n".join(lines) + "\n---\n\n" + body
+
+    texts = (markdown(claude), markdown(agy), "\n".join(codex) + "\n",
+             json.dumps(kiro, indent=2, ensure_ascii=False) + "\n")
+    return {f"{directory}/{name}{suffix}": text
+            for (directory, suffix), text in zip(AGENT_DIRS.items(), texts)}
+
+
+def agent_owned(path):
+    """True when the file carries its own agent marker in the format's marker slot."""
+    marker = AGENT_MARKER.format(name=path.stem)
+    text = path.read_text(encoding="utf-8", errors="replace")
+    if path.suffix == ".md":
+        return text.startswith(f"---\n# {marker}\n")
+    if path.suffix == ".toml":
+        return text.startswith(f"# {marker}\n")
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    prompt = data.get("prompt") if isinstance(data, dict) else None
+    return isinstance(prompt, str) and prompt.startswith(f"<!-- {marker} -->\n")
+
+
+def declared_agent_name(path):
+    """Agent name a client would read from a foreign file (lenient, never raises)."""
+    try:
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return None
+    fallback = path.parent.name if path.name == "agent.md" else path.stem
+    if path.suffix == ".json":
+        try:
+            data = json.loads(text)
+        except ValueError:
+            return fallback
+        name = data.get("name") if isinstance(data, dict) else None
+        return name if isinstance(name, str) and name else fallback
+    if path.suffix == ".toml":
+        match = re.search(r"""(?m)^name\s*=\s*["']([^"']*)["']""", text)
+        return match.group(1) if match else None
+    lines = text.split("\n")
+    if lines[0] == "---" and "---" in lines[1:]:
+        for line in lines[1:lines.index("---", 1)]:
+            if line.startswith("name:"):
+                return line[5:].strip().strip("\"'") or fallback
+    return fallback
+
+
 def is_owned(path):
     """True when the file carries its own generated marker right after the frontmatter."""
     lines = path.read_text(encoding="utf-8", errors="replace").split("\n")
@@ -133,13 +316,20 @@ def is_owned(path):
     return bool(after) and after[0] == MARKER_TEMPLATE.format(name=path.stem)
 
 
-def list_md_files(directory):
-    """List *.md entries in directory without swallowing OS/permission errors."""
+def list_md_files(directory, suffix=".md"):
+    """List *suffix entries in directory without swallowing OS/permission errors."""
     try:
         entries = list(directory.iterdir())
     except OSError as exc:
         raise SyncError(f"cannot list directory {directory}: {exc}") from None
-    return sorted(path for path in entries if path.name.endswith(".md"))
+    return sorted(path for path in entries if path.name.endswith(suffix))
+
+
+def projection_owned(path, root):
+    """Ownership test for a projection path, chosen by its target directory."""
+    if path.parent.relative_to(root).as_posix() in AGENT_DIRS:
+        return agent_owned(path)
+    return is_owned(path)
 
 
 def read_sources(root):
@@ -158,6 +348,19 @@ def read_sources(root):
             continue
         for target_dir, text in render(source.stem, *parsed).items():
             expected[f"{target_dir}/{source.name}"] = text
+    agents = root / "agents"
+    if agents.exists() or agents.is_symlink():
+        if not agents.is_dir():
+            errors.append(f"source directory is not a directory: {agents}")
+        else:
+            for source in list_md_files(agents):
+                rel = source.relative_to(root).as_posix()
+                try:
+                    parsed = parse_agent(source.stem, source.read_text(encoding="utf-8"))
+                except (SyncError, OSError, UnicodeDecodeError) as exc:
+                    errors.append(f"{rel}: {exc}")
+                    continue
+                expected.update(render_agent(*parsed))
     if errors:
         raise SyncError("\n".join(errors))
     return expected
@@ -166,7 +369,7 @@ def read_sources(root):
 def check_target_dirs(root):
     """Every existing component of each projection dir must be a real directory."""
     errors = []
-    for target_dir in TARGET_DIRS:
+    for target_dir in TARGET_DIRS + tuple(AGENT_DIRS):
         path = root
         for part in Path(target_dir).parts:
             path = path / part
@@ -182,14 +385,33 @@ def check_target_dirs(root):
 
 def owned_files(root):
     found = set()
-    for target_dir in TARGET_DIRS:
+    targets = [(directory, ".md") for directory in TARGET_DIRS] + list(AGENT_DIRS.items())
+    for target_dir, suffix in targets:
         directory = root / target_dir
         if not directory.exists():
             continue
-        for path in list_md_files(directory):
-            if path.is_file() and not path.is_symlink() and is_owned(path):
+        for path in list_md_files(directory, suffix):
+            if path.is_file() and not path.is_symlink() and projection_owned(path, root):
                 found.add(path.relative_to(root).as_posix())
     return found
+
+
+def agent_name_collisions(root, expected):
+    """Foreign agent files that declare the name of an agent this script generates."""
+    names = {Path(rel).stem for rel in expected if Path(rel).parent.as_posix() in AGENT_DIRS}
+    errors = []
+    for target_dir in AGENT_DIRS:
+        for dirpath, _, filenames in os.walk(root / target_dir):
+            for filename in sorted(filenames):
+                path = Path(dirpath) / filename
+                rel = path.relative_to(root).as_posix()
+                if rel in expected or path.suffix not in (".md", ".toml", ".json"):
+                    continue
+                declared = declared_agent_name(path)
+                if declared in names:
+                    errors.append(f"{rel}: declares agent '{declared}', which agents/{declared}.md"
+                                  " generates; rename or move it")
+    return errors
 
 
 def plan(root):
@@ -203,8 +425,11 @@ def plan(root):
             errors.append(f"{rel}: refusing symlink")
         elif path.exists() and not path.is_file():
             errors.append(f"{rel}: not a regular file")
-        elif path.exists() and not is_owned(path):
-            errors.append(f"{rel}: manual file collides with rules/{path.name}; move it away")
+        elif path.exists() and not projection_owned(path, root):
+            source = (f"agents/{path.stem}.md" if path.parent.relative_to(root).as_posix()
+                      in AGENT_DIRS else f"rules/{path.name}")
+            errors.append(f"{rel}: manual file collides with {source}; move it away")
+    errors += agent_name_collisions(root, expected)
     if errors:
         raise SyncError("\n".join(errors))
     return expected, sorted(owned_files(root) - set(expected))
@@ -256,7 +481,7 @@ def main(argv=None):
         expected, stale = plan(root)
         if args.check:
             problems = drift(root, expected, stale)
-            print("\n".join(problems) if problems else "project rule projections are in sync")
+            print("\n".join(problems) if problems else "project rule and agent projections are in sync")
             return 1 if problems else 0
         sync(root, expected, stale)
     except (SyncError, OSError) as exc:
