@@ -219,6 +219,35 @@ class SkillPayloadTests(unittest.TestCase):
                     self.assertEqual(os.readlink(link), f"../../skills/{name}")
 
 
+class GlobalGuidelinesTests(unittest.TestCase):
+    """guidelines/AGENTS.md is paid for in every session of every client."""
+
+    def setUp(self):
+        self.text = (ROOT / "guidelines" / "AGENTS.md").read_text(encoding="utf-8")
+
+    def test_stays_inside_the_line_budget(self):
+        lines = self.text.splitlines()
+        self.assertLessEqual(len(lines), 110)
+        self.assertGreaterEqual(len(lines), 95)
+        self.assertEqual([line for line in lines if len(line) > 80], [])
+
+    def test_keeps_five_principles_with_one_short_example_pair_each(self):
+        headings = re.findall(r"^## (\d)\. ", self.text, flags=re.M)
+        self.assertEqual(headings, ["1", "2", "3", "4", "5"])
+        blocks = re.findall(r"^Example: .+\n- Wrong: .+\n((?:  .+\n)*)- Right: .+\n((?:  .+\n)*)",
+                            self.text, flags=re.M)
+        self.assertEqual(len(blocks), 4)
+        self.assertEqual([wrap for pair in blocks for wrap in pair if wrap], [])
+        self.assertNotIn("```", self.text)
+
+    def test_delegation_contract_names_the_project_agents(self):
+        flat = " ".join(self.text.split())
+        self.assertIn("**Coding default (ub-mode).**", flat)
+        self.assertIn("carry this contract and principle 5", flat)
+        self.assertIn("`coding-worker` or `verifier` prompt already carries both", flat)
+        self.assertIn("Other agents get principle 5 only.", flat)
+
+
 class SkillCheckerTests(unittest.TestCase):
     """The checker must catch each defect class, not just pass on the repo."""
 
