@@ -14,6 +14,11 @@ Profile scope (default, --home DIR):
 Project scope (--project ROOT): registers this repository's project hooks in
 .claude/settings.json, .codex/hooks.json, .kiro/hooks/gonzales-harness-project.json
 and .agents/hooks.json, pointing at ROOT/hooks/scripts (nothing is published).
+With --use-profile-git-guard (opt-in, for a project whose every user has the
+profile install), the project files keep only the project-only hooks and lose
+this installer's own project git guard; the run refuses before writing unless
+$HOME's profile registers that client's git guard, enabled, as generated here,
+with readable scripts. A later --project run without the flag restores it.
 
 Managed entries match the generated handler, event and matcher (claude,
 codex), a known key and its handler (antigravity), or a recognized hook
@@ -394,10 +399,11 @@ def json_target(path, display, transform, summary):
     return Target(path, display, old, st, new, mode, summary)
 
 
-def config_target(client, scope, base, scripts_dir, install, attribution, display):
+def config_target(client, scope, base, scripts_dir, install, attribution, display, skip=()):
     rel = (PROFILE_FILES if scope == "profile" else PROJECT_FILES)[client]
     path = base / rel
-    wanted = entries(client, scope, scripts_dir, path) if install else []
+    wanted = [e for e in entries(client, scope, scripts_dir, path) if e[0] not in skip] \
+        if install else []
     notes = []
 
     generated = entries(client, scope, scripts_dir, path)
@@ -425,6 +431,62 @@ def config_target(client, scope, base, scripts_dir, install, attribution, displa
     if notes:
         target.summary += "; " + ", ".join(notes)
     return target
+
+
+def profile_guard_problem(client):
+    """Why $HOME's profile git guard cannot replace the project copy, or None.
+
+    Recognized only as the profile installer generates it at the default
+    scripts folder: same event, matcher and exact launcher, not disabled, in
+    the file the client reads (CLAUDE_CONFIG_DIR and CODEX_HOME must point at
+    it when set), with the script and lib/hook_io.py readable."""
+    home = Path(os.path.abspath(Path.home()))
+    scripts_dir = home / DEFAULT_SCRIPTS_DIR
+    path = home / PROFILE_FILES[client]
+    for variable, folder in (("CLAUDE_CONFIG_DIR", ".claude"), ("CODEX_HOME", ".codex")):
+        configured = os.environ.get(variable)
+        if PROFILE_FILES[client].startswith(folder + "/") and configured and \
+                Path(os.path.abspath(Path(configured).expanduser())) != home / folder:
+            return f"{variable} points away from {home / folder}, so {path} is not read"
+    try:
+        doc = load_json(read_target(path)[0], path)
+    except (Refusal, OSError) as exc:
+        return str(exc)
+    if doc is None:
+        return f"{path} does not exist"
+    (_name, event, matcher, command, _timeout), = [
+        e for e in entries(client, "profile", scripts_dir, path) if e[0] == "guard_git_policy"]
+    owned = {(event, matcher, command)}
+    key = hook_io.hook_key("guard_git_policy")
+    if client == "kiro":
+        found = any(isinstance(h, dict) and h.get("name") == key and h.get("enabled") is not False
+                    and h.get("trigger") == event and h.get("matcher") == matcher
+                    and is_managed_handler(h.get("action"), event, matcher, owned)
+                    for h in doc.get("hooks", []) if isinstance(doc.get("hooks"), list))
+    elif client == "antigravity":
+        block = doc.get(key)
+        groups = block.get(event) if isinstance(block, dict) and block.get("enabled") is not False \
+            else None
+        found = isinstance(groups, list) and any(
+            isinstance(g, dict) and g.get("matcher") == matcher and isinstance(g.get("hooks"), list)
+            and any(is_managed_handler(h, event, matcher, owned) for h in g["hooks"]) for g in groups)
+    else:
+        if client == "claude" and doc.get("disableAllHooks") is True:
+            return f"{path} sets disableAllHooks"
+        hooks = doc.get("hooks") if isinstance(doc.get("hooks"), dict) else {}
+        groups = hooks.get(event)
+        found = isinstance(groups, list) and any(
+            isinstance(g, dict) and g.get("matcher") == matcher and isinstance(g.get("hooks"), list)
+            and any(is_managed_handler(h, event, matcher, owned) for h in g["hooks"]) for g in groups)
+    if not found:
+        return f"{path} does not register the profile git guard as hooks/install_hooks.py generates it"
+    for needed in (scripts_dir / "scripts/guard_git_policy.py", scripts_dir / "lib/hook_io.py"):
+        try:
+            with open(needed, "rb") as handle:
+                handle.read(1)
+        except OSError as exc:
+            return f"{needed} is not readable ({exc.strerror})"
+    return None
 
 
 def script_sources():
@@ -641,9 +703,19 @@ def build_plan(opts):
         base = opts.project
         display = lambda p: os.path.relpath(p, base)  # noqa: E731
 
+        skip = ()
+        if opts.use_profile_git_guard:
+            problems = [f"{c}: {problem}" for c in opts.clients
+                        for problem in [profile_guard_problem(c)] if problem]
+            if problems:
+                raise Refusal("the profile git guard cannot replace the project copy ("
+                              + "; ".join(problems) + "); install it first with"
+                              " hooks/install_hooks.py --client <client>")
+            skip = ("guard_git_policy",)
+
         def project_config(client):
             return checked([config_target(client, "project", base, None, install, False,
-                                          display)])[0]
+                                          display, skip)])[0]
         return plan_configs(opts, project_config, lambda done: [])
     home = opts.home
     scripts_dir = opts.scripts_dir
@@ -706,6 +778,9 @@ def parse_args(argv):
                              str(DEFAULT_SCRIPTS_DIR) + ")")
     parser.add_argument("--dry-run", action="store_true", help="print managed changes only")
     parser.add_argument("--uninstall", action="store_true", help="remove managed entries")
+    parser.add_argument("--use-profile-git-guard", action="store_true",
+                        help="with --project: leave the git guard to the profile install"
+                             " (opt-in; every user of the project needs the profile hooks)")
     parser.add_argument("--per-client", action="store_true",
                         help="plan and publish each client independently (used by setup.sh)")
     parser.add_argument("--empty-claude-attribution", action="store_true",
@@ -717,6 +792,8 @@ def parse_args(argv):
             if name not in clients:
                 clients.append(name)
     opts.clients = clients
+    if opts.use_profile_git_guard and (not opts.project or opts.uninstall):
+        parser.error("--use-profile-git-guard needs --project and cannot be combined with --uninstall")
     if opts.project:
         if opts.scripts_dir:
             parser.error("--scripts-dir applies to profile scope only")
@@ -743,6 +820,9 @@ def main(argv=None):
     for target in preview:
         verb = target.action if target.action == "unchanged" else prefix + target.action
         print(f"{target.display}: {verb} ({target.summary})")
+    if opts.use_profile_git_guard and "codex" in opts.clients:
+        print("codex: the profile git guard alone decides in this project. Review and trust it"
+              " in /hooks; this installer never trusts hooks.")
     if opts.dry_run or not preview:
         return 2 if plan.errors else 0
     try:

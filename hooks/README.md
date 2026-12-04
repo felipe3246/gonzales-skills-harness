@@ -208,6 +208,45 @@ feedback with both registrations.
 The deferral check reads the default scripts folder only. With a custom
 `--scripts-dir`, the project copy keeps deciding.
 
+#### Opt-in: leave the Git guard to the profile (`--use-profile-git-guard`)
+
+The files committed in this repository are the **portable** configuration:
+they carry their own Git guard, so a checkout works for someone who never
+ran the profile installer. Keep them that way in version control.
+
+For a project whose every user has the profile hooks installed, a local
+re-provisioning removes the duplicate guard, so each selected client
+registers the Git guard only once. Codex executed a single guard when only
+the profile copy was trusted; a session with this mode is still pending in
+every client:
+
+```bash
+python3 hooks/install_hooks.py --client claude --client codex   # profile, first
+python3 hooks/install_hooks.py --project . --client claude --client codex --use-profile-git-guard
+python3 hooks/install_hooks.py --project . --client claude --client codex   # back to portable
+```
+
+- Only the selected clients change. In their project file, this
+  installer's own `guard_git_policy` entry is removed and the project-only
+  hooks (`guard_canonical_sources`) stay. Third-party entries and the
+  profile files are not touched.
+- Before writing anything, including in `--dry-run`, the run refuses unless
+  `$HOME`'s profile file for each selected client registers the Git guard
+  exactly as the profile installer generates it at the default scripts
+  folder, not disabled (`disableAllHooks` in Claude Code, `"enabled": false`
+  in Kiro and Antigravity), in the file the client reads (`CLAUDE_CONFIG_DIR`
+  and `CODEX_HOME`, when set, must point at `~/.claude` and `~/.codex`), with
+  the script and `lib/hook_io.py` readable.
+- Codex still runs a profile hook only after its own `/hooks` trust review.
+  The installer prints that reminder and never trusts anything.
+- The mode rewrites the project files in place. Committing them makes the
+  profile install a requirement for everyone who uses the checkout; a user
+  without it has no Git guard in that project. A `--project` run without
+  the flag restores the portable files byte for byte.
+- `setup.sh` never edits project files; this step is always explicit.
+- Kiro and Antigravity accept the flag, and the files are checked offline;
+  their session behavior is not measured.
+
 ## Decisions per client
 
 | Situation | Claude Code | Codex | Kiro | Antigravity |

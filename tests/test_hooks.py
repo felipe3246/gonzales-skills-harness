@@ -652,6 +652,140 @@ class ShellParserContractTest(TempDirTest):
         ))
 
 
+class ProfileGitGuardProjectModeTest(TempDirTest):
+    """hooks/install_hooks.py --project DIR --use-profile-git-guard, through the CLI."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.project = self.tmp / "project"
+        self.project.mkdir()
+        self.env = {"HOME": str(self.home), "PATH": os.defpath, "LC_ALL": "C"}
+
+    def cli(self, *args, env=None):
+        return subprocess.run([sys.executable, "-B", str(HOOKS / "install_hooks.py"), *args],
+                              env=env or self.env, capture_output=True, text=True, timeout=60)
+
+    def project_mode(self, *extra, clients=CLIENTS):
+        args = ["--project", str(self.project)]
+        for client in clients:
+            args += ["--client", client]
+        return self.cli(*args, *extra)
+
+    def names(self, client):
+        """Managed hook names registered in the project file of client."""
+        path = self.project / install_hooks.PROJECT_FILES[client]
+        doc = json.loads(path.read_text())
+        if client == "kiro":
+            return sorted(h["name"] for h in doc["hooks"])
+        if client == "antigravity":
+            return sorted(k for k in doc if k.startswith("gonzales-harness-"))
+        return sorted(re.search(r"scripts/(\w+)\.py", h["command"]).group(1)
+                      for groups in doc["hooks"].values() for g in groups for h in g["hooks"]
+                      if "/hooks/scripts/" in h["command"])
+
+    def install_profile(self, *clients):
+        args = []
+        for client in clients:
+            args += ["--client", client]
+        result = self.cli("--home", str(self.home), *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_refused_before_writing_without_a_profile_guard(self):
+        for extra in ((), ("--dry-run",)):
+            with self.subTest(extra=extra):
+                result = self.project_mode("--use-profile-git-guard", *extra)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("the profile git guard cannot replace the project copy", result.stderr)
+                self.assertEqual(list(self.project.iterdir()), [])
+        self.install_profile("claude")
+        result = self.project_mode("--use-profile-git-guard", clients=("claude", "codex"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("codex: ", result.stderr)
+        self.assertNotIn("claude: ", result.stderr)
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    def test_disabled_or_unread_profile_guards_are_not_recognized(self):
+        self.install_profile(*CLIENTS)
+        settings = self.home / ".claude/settings.json"
+        doc = json.loads(settings.read_text())
+        settings.write_text(json.dumps(dict(doc, disableAllHooks=True)))
+        agy = self.home / ".gemini/config/hooks.json"
+        doc = json.loads(agy.read_text())
+        doc["gonzales-harness-guard-git-policy"]["enabled"] = False
+        agy.write_text(json.dumps(doc))
+        kiro = self.home / ".kiro/hooks/gonzales-harness-profile.json"
+        doc = json.loads(kiro.read_text())
+        doc["hooks"][0]["enabled"] = False
+        kiro.write_text(json.dumps(doc))
+        env = dict(self.env, CODEX_HOME=str(self.tmp / "other-codex"))
+        result = self.cli("--project", str(self.project), "--client", "all",
+                          "--use-profile-git-guard", env=env)
+        self.assertEqual(result.returncode, 2)
+        for client, reason in (("claude", "disableAllHooks"), ("codex", "CODEX_HOME points away"),
+                               ("kiro", "does not register"), ("antigravity", "does not register")):
+            self.assertIn(f"{client}: ", result.stderr)
+            self.assertIn(reason, result.stderr)
+        self.assertEqual(list(self.project.iterdir()), [])
+        (self.home / ".local/share/gonzales-harness/hooks/lib/hook_io.py").chmod(0)
+        result = self.project_mode("--use-profile-git-guard", clients=("codex",))
+        self.assertEqual(result.returncode, 2)
+        if not os.access(self.home / ".local/share/gonzales-harness/hooks/lib/hook_io.py", os.R_OK):
+            self.assertIn("hook_io.py is not readable", result.stderr)
+
+    def test_opt_in_keeps_project_only_hooks_third_party_and_profile_then_reverts(self):
+        pristine = self.tmp / "pristine"
+        pristine.mkdir()
+        self.install_profile(*CLIENTS)
+        profile_before = tree_state(self.home)
+        for root in (self.project, pristine):
+            path = root / ".claude/settings.json"
+            path.parent.mkdir()
+            path.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [THIRD_PARTY]}]}}))
+        default = self.cli("--project", str(pristine), "--client", "all")
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertEqual(self.project_mode().returncode, 0)
+        for client in CLIENTS:
+            self.assertEqual(len(self.names(client)), 2, client)
+
+        dry = self.project_mode("--use-profile-git-guard", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("would update", dry.stdout)
+        self.assertIn("Review and trust it in /hooks", dry.stdout)
+        result = self.project_mode("--use-profile-git-guard")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("codex: the profile git guard alone decides in this project", result.stdout)
+        for client in ("claude", "codex"):
+            self.assertEqual(self.names(client), ["guard_canonical_sources"], client)
+        self.assertEqual(self.names("kiro"), ["gonzales-harness-guard-canonical-sources"])
+        self.assertEqual(self.names("antigravity"), ["gonzales-harness-guard-canonical-sources"])
+        claude = json.loads((self.project / ".claude/settings.json").read_text())
+        self.assertIn(THIRD_PARTY, [h for g in claude["hooks"]["PreToolUse"] for h in g["hooks"]])
+        self.assertEqual(tree_state(self.home), profile_before)
+
+        state = tree_state(self.project)
+        again = self.project_mode("--use-profile-git-guard")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(again.stdout.count(": unchanged ("), 4)
+        self.assertEqual(tree_state(self.project), state)
+
+        back = self.project_mode()
+        self.assertEqual(back.returncode, 0, back.stderr)
+        for client in CLIENTS:
+            rel = install_hooks.PROJECT_FILES[client]
+            self.assertEqual((self.project / rel).read_bytes(), (pristine / rel).read_bytes(), client)
+        self.assertEqual(tree_state(self.home), profile_before)
+
+    def test_flag_needs_project_scope_and_install(self):
+        for args in (("--client", "claude", "--use-profile-git-guard"),
+                     ("--project", str(self.project), "--client", "claude", "--uninstall",
+                      "--use-profile-git-guard")):
+            result = self.cli(*args)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--use-profile-git-guard needs --project", result.stderr)
+
+
 class InstallerTest(TempDirTest):
     def setUp(self):
         super().setUp()
