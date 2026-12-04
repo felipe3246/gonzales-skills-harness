@@ -216,9 +216,10 @@ ran the profile installer. Keep them that way in version control.
 
 For a project whose every user has the profile hooks installed, a local
 re-provisioning removes the duplicate guard, so each selected client
-registers the Git guard only once. Codex executed a single guard when only
-the profile copy was trusted; a session with this mode is still pending in
-every client:
+registers the Git guard only once. At `3ba15c3`, headless Claude Code
+2.1.334 and Codex CLI 0.173.0 each ran the installed profile Git guard
+once and delivered one denial for the test commit. Codex used a trusted
+profile entry. Kiro and Antigravity still need a session measurement.
 
 ```bash
 python3 hooks/install_hooks.py --client claude --client codex   # profile, first

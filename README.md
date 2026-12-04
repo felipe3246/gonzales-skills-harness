@@ -572,7 +572,7 @@ sessions are reserved for a manual check by the repository owner.
 | Skills (user) | Installed. `/reflect` body reached the request (Phase 4) | Installed. `$reflect` body reached the request (Phase 4) | Installed. Stopped at sign-in | Installed. `agy plugin validate --strict` counted 15 skills; chat stopped at sign-in |
 | Subagents (project) | Discovery and tool scope observed with a mock API | Discovery and spawn observed with a mock API | Files read by `agent upgrade --dry-run`; session pending | Pending |
 | Subagents (user) | All four listed. The spawned `researcher` received its installed prompt | All four listed. The spawned `researcher` received its installed prompt | Installed. Session pending | Installed. Session pending |
-| Hooks (user + project) | Two Git guard invocations, one effective denial | One Git guard invocation with only the profile guard trusted. Two with both trusted, one denial delivered | Installed. No hook exposed in a signed-out session | Installed. Not measured |
+| Hooks (user + project) | Portable project hooks invoked two Git guards. Profile-only Git guard invoked once. Both runs delivered one denial | Both trusted portable guards ran. Profile-only Git guard invoked once after trust review. Both runs delivered one denial | Installed. No hook exposed in a signed-out session | Installed. Not measured |
 | Output styles / per-run append | Selected custom style and per-run append reached the request in separate runs | Selected config profile and per-run instructions reached the request in separate runs | Documentation only | Documentation only |
 
 **Phase 5 headless acceptance at `e2ee96a`.** `setup.sh --claude --codex
@@ -589,8 +589,16 @@ In a second project with both hook registrations, the same harmless
 clients. Claude's hook events showed two invocations. A transparent Python
 launcher recorded both Codex script paths when both Git guards were trusted.
 Trusting only the profile Git guard in the disposable Codex profile produced
-one invocation and the same denial. With both copies enabled, the literal
-single-invocation criterion remains open. [Hook evidence](hooks/README.md#verification-status)
+one invocation and the same denial.
+
+**Profile-only Git guard at `3ba15c3`.** A fresh disposable installation
+used `--project` with `--use-profile-git-guard` for Claude Code and Codex.
+Each client retained its project source guard. After the source export was
+removed, the launcher recorded one execution of the installed profile Git
+guard per client. Each client returned one denial to its local API fixture.
+The separate empty-project runs also confirmed the four profile roles and
+the complete `researcher`, `reflect` and unattended instructions.
+[Project hook configuration](hooks/README.md#opt-in-leave-the-git-guard-to-the-profile---use-profile-git-guard)
 
 ### Installer (automated, offline)
 
