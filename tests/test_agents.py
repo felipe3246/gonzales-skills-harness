@@ -383,6 +383,7 @@ class PreservationTests(Fixture):
     NAME_FORMS = {
         ".codex/agents/00-trim.toml": 'name = " NAME "\ndescription = "x"\n',
         ".codex/agents/00-triple.toml": 'name = """NAME"""\ndescription = "x"\n',
+        ".codex/agents/00-escaped-triple.toml": 'name = """\\u0020NAME"""\n',
         ".codex/agents/00-literal-triple.toml": "name = \'\'\'NAME\'\'\'\n",
         ".codex/agents/00-comment.toml": '# example = """\nname = "NAME"\ndescription = "x"\n',
         ".codex/agents/00-inline-comment.toml": 'x = 1 # """\nname = "NAME"\n',
@@ -392,6 +393,8 @@ class PreservationTests(Fixture):
         ".claude/agents/single-key.md": "---\n'name': NAME\n---\nx\n",
         ".claude/agents/indented.md": "---\n  description: x\n  name: NAME\n---\nx\n",
         ".claude/agents/folded.md": "---\nname: >-\n  NAME\ndescription: x\n---\nx\n",
+        ".claude/agents/block-comment.md": "---\nname: >-\n    NAME\n  # role name\n---\nx\n",
+        ".claude/agents/explicit-indent.md": "---\n  name: |2-\n    NAME\n   # role name\n---\nx\n",
         ".claude/agents/literal.md": "---\ndescription: x\nname: |\n    NAME\n---\nx\n",
         ".claude/agents/spaced.md": '---\nname: " NAME "\n---\nx\n',
         ".claude/agents/comment.md": "---\n# name: alpha\nname: NAME\n---\nx\n",
@@ -427,6 +430,16 @@ class PreservationTests(Fixture):
                 self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
                 self.assertNotIn(rel, result.stdout + result.stderr)
             (self.root / rel).unlink()
+
+    def test_sync_preserves_distinct_names_in_supported_forms(self):
+        for rel, template in self.NAME_FORMS.items():
+            self.write(rel, template.replace("NAME", Path(rel).stem))
+        self.generate()
+        self.assertEqual(run(self.root, "--check").returncode, 0)
+        for rel, template in self.NAME_FORMS.items():
+            with self.subTest(rel=rel):
+                self.assertEqual((self.root / rel).read_bytes(),
+                                 template.replace("NAME", Path(rel).stem).encode("utf-8"))
 
     def test_unreadable_name_forms_are_refused_with_a_diagnostic(self):
         self.generate()
@@ -486,6 +499,7 @@ class PreservationTests(Fixture):
             ".codex/agents/other.toml": 'description = "x"\ndeveloper_instructions = """\n'
                                         'intro\nname = "alpha"\n"""\nname = "other"\n',
             ".codex/agents/literal.toml": "notes = \'\'\'\nname = 'alpha'\n\'\'\'\n",
+            ".codex/agents/literal-name.toml": "name = '''\\u0061lpha'''\n",
             ".codex/agents/table.toml": 'description = "x"\n[mcp_servers.alpha]\nname = "alpha"\n',
             ".codex/agents/inline.toml": 'meta = { name = "alpha" }\nlist = [\n  "x",\n]\n'
                                          'name = "inline"\n',
@@ -496,6 +510,8 @@ class PreservationTests(Fixture):
             ".claude/agents/team/alpha.md": "# notes without frontmatter\n",
             ".claude/agents/body.md": "---\ndescription: x\n---\nname: alpha\n",
             ".claude/agents/plain.md": "---\nname:alpha\n---\nx\n",
+            ".claude/agents/block-text.md": "---\nname: |-\n    alpha\n    # role name\n---\nx\n",
+            ".claude/agents/explicit-block-text.md": "---\nname: |2-\n    alpha\n  # role name\n---\nx\n",
             ".claude/agents/alpha.toml": 'name = "alpha"\n',
             ".agents/agents/team/notes.md": "---\nname: alpha\n---\nx\n",
             ".agents/agents/alpha.json": '{"name": "alpha"}\n',

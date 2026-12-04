@@ -136,11 +136,12 @@ sources.
 - **Name forms the reader understands.**
   - TOML: Python 3.11+ uses `tomllib`. A file it cannot parse counts as having
     no name, because Codex skips it. On Python 3.9 and 3.10 a line scan reads a
-    bare or quoted `name` before the first table, including single-line triple
-    quotes.
+    bare or quoted `name` before the first table. Single-line triple-double-quoted
+    names support JSON-compatible escapes, and triple-single-quoted names are literal.
   - In YAML frontmatter the reader handles a root mapping at any indentation,
     a literal `name` key with optional quotes, plain or quoted single-line
-    values, and `|`/`>` block scalars.
+    values, and `|`/`>` block scalars. A `#` at the block's content indentation
+    belongs to the name. A less-indented comment ends the block.
   - Both modes report the file and exit with status 2 before writing when
     the fallback reader encounters a multiline TOML name, or the YAML
     reader encounters a tagged, anchored, aliased or multiline flow value,

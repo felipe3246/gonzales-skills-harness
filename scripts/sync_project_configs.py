@@ -293,21 +293,25 @@ except ImportError:  # Python < 3.11: toml_root_name falls back to a line scan.
 QUOTED = re.compile(r""""((?:[^"\\]|\\.)*)"|'([^']*)'""")
 TRIPLE_QUOTES = ('"' * 3, "'" * 3)
 YAML_NAME_KEY = re.compile(r"""(?:name|"name"|'name')[ \t]*:(?=\s|$)""")
-YAML_BLOCK = re.compile(r"[|>][1-9+-]{0,2}\s*(?:#.*)?$")
+YAML_BLOCK = re.compile(r"[|>]([1-9]?[+-]?|[+-][1-9])\s*(?:#.*)?$")
 
 
 class UnreadableName(Exception):
     """A foreign agent file spells `name` in a form this reader cannot settle."""
 
 
-def quoted_string(match):
-    """Decode a QUOTED match; double quotes keep JSON-compatible escapes."""
-    if match.group(1) is None:
-        return match.group(2)
+def decode_basic_string(body):
+    """Decode JSON-compatible escapes in a double-quoted name."""
+    if "\\" not in body:
+        return body
     try:
-        return json.loads('"' + match.group(1) + '"')
+        return json.loads('"' + body + '"')
     except ValueError:
         raise UnreadableName("unsupported escape in quoted name") from None
+
+
+def quoted_string(match):
+    return match.group(2) if match.group(1) is None else decode_basic_string(match.group(1))
 
 
 def stripped(name):
@@ -348,7 +352,8 @@ def toml_scan_name(text):
             if value[:3] in TRIPLE_QUOTES:
                 delim, rest = value[:3], value[3:]
                 if delim in rest and is_name:
-                    return stripped(rest[:rest.index(delim)])
+                    body = rest[:rest.index(delim)]
+                    return stripped(decode_basic_string(body) if delim == '"""' else body)
                 if delim not in rest:
                     if is_name:
                         raise UnreadableName("multi-line TOML string")
@@ -400,13 +405,13 @@ def yaml_root_name(text):
                 if line.strip() and indent_of(line) <= root:
                     break
                 following.append(line)
-            names.append(yaml_name_value(lines[i][root + match.end():].strip(), following))
+            names.append(yaml_name_value(lines[i][root + match.end():].strip(), following, root))
     if len(names) > 1:
         raise UnreadableName("duplicate name keys")
     return names[0] if names else None
 
 
-def yaml_name_value(value, following):
+def yaml_name_value(value, following, root):
     """Decode a root `name:` value given its more-indented follow-up lines.
 
     Plain, quoted and |/> block scalars are read. Tags, anchors, aliases,
@@ -414,7 +419,20 @@ def yaml_name_value(value, following):
     """
     block = YAML_BLOCK.match(value)
     if block:
-        return stripped(" ".join(line.strip() for line in following if line.strip()))
+        content_indent = next((root + int(c) for c in block[1] if c.isdigit()), None)
+        parts = []
+        for line in following:
+            if not line.strip():
+                continue
+            indent = indent_of(line)
+            if content_indent is None:
+                content_indent = indent
+            if indent < content_indent:
+                if line.lstrip().startswith("#"):
+                    break
+                raise UnreadableName("unexpected indentation in YAML block name")
+            parts.append(line.strip())
+        return stripped(" ".join(parts))
     continued = any(line.strip() and not line.lstrip().startswith("#") for line in following)
     if value[:1] in "!&*[{%@`" or continued:
         raise UnreadableName("YAML tag, anchor, alias, flow collection or multi-line value")
