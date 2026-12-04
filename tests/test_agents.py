@@ -441,6 +441,33 @@ class PreservationTests(Fixture):
                 self.assertEqual((self.root / rel).read_bytes(),
                                  template.replace("NAME", Path(rel).stem).encode("utf-8"))
 
+    def test_sync_keeps_distinct_quoted_toml_names_during_repair(self):
+        cases = [
+            (r'"""al"ph\u0061"""', 'al"pha'),
+            ('"""alpha""""', 'alpha"'),
+            ('"""alpha"""""', 'alpha""'),
+            ("'''alpha''''", "alpha'"),
+            ("'''alpha'''''", "alpha''"),
+            (r'"""alpha\"""omega"""', 'alpha"""omega'),
+        ]
+        self.generate()
+        self.write("agents/alpha.md", SOURCE.replace("Do the alpha thing.", "Drifted."))
+        files = {}
+        for index, (value, expected) in enumerate(cases):
+            rel = f".codex/agents/quoted-{index}.toml"
+            text = f'name = {value} # """ in a comment\n'
+            if tomllib is not None:
+                self.assertEqual(tomllib.loads(text)["name"], expected)
+            self.write(rel, text)
+            files[rel] = text.encode("utf-8")
+        before = self.snapshot()
+        self.assertEqual(run(self.root, "--check").returncode, 1)
+        self.assertEqual(self.snapshot(), before)
+        self.generate()
+        self.assertEqual(run(self.root, "--check").returncode, 0)
+        for rel, content in files.items():
+            self.assertEqual((self.root / rel).read_bytes(), content, rel)
+
     def test_unreadable_name_forms_are_refused_with_a_diagnostic(self):
         self.generate()
         self.write("agents/alpha.md", SOURCE.replace("Do the alpha thing.", "Drifted."))
@@ -500,6 +527,10 @@ class PreservationTests(Fixture):
                                         'intro\nname = "alpha"\n"""\nname = "other"\n',
             ".codex/agents/literal.toml": "notes = \'\'\'\nname = 'alpha'\n\'\'\'\n",
             ".codex/agents/literal-name.toml": "name = '''\\u0061lpha'''\n",
+            ".codex/agents/escaped-opener.toml": 'notes = """text \\""" continues\n'
+                                                 'name = "alpha"\n"""\nname = "other"\n',
+            ".codex/agents/escaped-body.toml": 'notes = """\ntext \\""" continues\n'
+                                               'name = "alpha"\n"""\nname = "other"\n',
             ".codex/agents/table.toml": 'description = "x"\n[mcp_servers.alpha]\nname = "alpha"\n',
             ".codex/agents/inline.toml": 'meta = { name = "alpha" }\nlist = [\n  "x",\n]\n'
                                          'name = "inline"\n',

@@ -291,7 +291,8 @@ except ImportError:  # Python < 3.11: toml_root_name falls back to a line scan.
     tomllib = None
 
 QUOTED = re.compile(r""""((?:[^"\\]|\\.)*)"|'([^']*)'""")
-TRIPLE_QUOTES = ('"' * 3, "'" * 3)
+TOML_TRIPLE_END = {'"""': re.compile(r'\\.|"{3,5}'), "'''": re.compile(r"'{3,5}")}
+TOML_ESCAPE = re.compile(r"\\(?:u[0-9a-fA-F]{4}|.)")
 YAML_NAME_KEY = re.compile(r"""(?:name|"name"|'name')[ \t]*:(?=\s|$)""")
 YAML_BLOCK = re.compile(r"[|>]([1-9]?[+-]?|[+-][1-9])\s*(?:#.*)?$")
 
@@ -332,13 +333,22 @@ def toml_root_name(text):
     return toml_scan_name(text)
 
 
+def toml_triple_end(text, delimiter):
+    """Return the start of the closing delimiter, after up to two content quotes."""
+    for match in TOML_TRIPLE_END[delimiter].finditer(text):
+        if match[0].startswith(delimiter):
+            return match.end() - 3
+    return None
+
+
 def toml_scan_name(text):
     """Line scan for Python < 3.11: root keys before the first [table] header."""
     closing, depth = None, 0
     for line in text.split("\n"):
         line = line.strip()
         if closing:
-            closing = None if closing in line else closing
+            if toml_triple_end(line, closing) is not None:
+                closing = None
             continue
         key, _, value = line.partition("=")
         value = value.strip()
@@ -349,15 +359,18 @@ def toml_scan_name(text):
             if line.startswith("["):
                 return None
             is_name = key.strip() in ("name", '"name"', "'name'")
-            if value[:3] in TRIPLE_QUOTES:
+            if value[:3] in TOML_TRIPLE_END:
                 delim, rest = value[:3], value[3:]
-                if delim in rest and is_name:
-                    body = rest[:rest.index(delim)]
-                    return stripped(decode_basic_string(body) if delim == '"""' else body)
-                if delim not in rest:
+                end = toml_triple_end(rest, delim)
+                if end is None:
                     if is_name:
                         raise UnreadableName("multi-line TOML string")
                     closing = delim
+                elif is_name:
+                    body = rest[:end]
+                    if delim == '"""':
+                        body = TOML_ESCAPE.sub(lambda m: decode_basic_string(m[0]), body)
+                    return stripped(body)
             elif value[:1] in "[{":
                 depth = sum(map(code.count, "[{")) - sum(map(code.count, "]}"))
             elif is_name and QUOTED.match(value):
