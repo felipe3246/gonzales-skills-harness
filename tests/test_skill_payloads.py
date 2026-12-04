@@ -217,6 +217,15 @@ class SkillPayloadTests(unittest.TestCase):
                 for word in words:
                     self.assertIn(word, fields["description"])
 
+    def test_aws_style_reference_links_to_the_packaged_validator(self):
+        drawio = SKILLS / "drawio"
+        guide = drawio / "references" / "aws-styles.md"
+        targets = [(guide.parent / link).resolve()
+                   for link in relative_links(guide.read_text(encoding="utf-8"))]
+        validator = drawio / "scripts" / "validate-drawio.sh"
+        self.assertIn(validator.resolve(), targets)
+        self.assertTrue(validator.is_file())
+
     def test_ub_mode_keeps_gate_thresholds_and_links_the_tool_detail(self):
         body = (SKILLS / "ub-mode" / "SKILL.md").read_text(encoding="utf-8")
         reference = (SKILLS / "ub-mode" / "references" / "quality-gates.md").read_text(
@@ -278,6 +287,12 @@ class ReflectSkillTests(unittest.TestCase):
             self.assertIn(form, forms)
         self.assertIn("keep-coding-instructions: true", self.body)
         self.assertIn("--append-system-prompt", self.body)
+
+    def test_checks_for_no_change_before_selecting_a_form(self):
+        decision = self.body.split("## 3.", 1)[1].split("| # |", 1)[0]
+        self.assertIn("**No change**", decision)
+        for condition in ("insufficient evidence", "already covered"):
+            self.assertIn(condition, " ".join(decision.lower().split()))
 
     def test_lists_five_anti_patterns_with_local_examples(self):
         section = self.body[self.body.index("## 4."):self.body.index("## 5.")]

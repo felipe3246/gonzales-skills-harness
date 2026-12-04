@@ -1,7 +1,7 @@
 # AWS icon, group and connector styles
 
 Exact styles for the AWS rules in [`../SKILL.md`](../SKILL.md). Copy them
-verbatim; the validator (`scripts/validate-drawio.sh`) rejects unknown
+verbatim. The [validator](../scripts/validate-drawio.sh) rejects unknown
 `resIcon`, `shape` and `grIcon` names and any gradient.
 
 ## Icon conventions

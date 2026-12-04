@@ -114,7 +114,7 @@ Deep dive and worked examples: **`references/edge-routing.md`**.
 
 - **Icons** — a service: `shape=mxgraph.aws4.resourceIcon;resIcon=<name>` with the category `fillColor` and `strokeColor=#ffffff`; a specific resource: `shape=mxgraph.aws4.<name>` with `strokeColor=none`; VPC components and external actors: white tile, `strokeColor=#232F3E`. Never resize (`aspect=fixed`). `gradientColor=none` is required; never emit `gradientColor=#RRGGBB` or `gradientDirection`.
 - **Groups** — nesting order: External actors → AWS Cloud → AWS Account → Region → VPC → Availability Zone → Subnet → services. Annotate CIDR blocks on VPC and subnets; mark Multi-AZ / Auto Scaling where relevant.
-- **Connectors** — orthogonal, `jettySize=20`, `endArrow=open`; async dashed pink, encrypted dashed red. Label with protocol and port (`HTTPS 443`, `TCP 5432`).
+- **Connectors** — orthogonal, `jettySize=20`. Use open arrows for synchronous flow and dashed pink async flow. Encrypted flow is dashed red with `endArrow=classic;endFill=1`. Label with protocol and port (`HTTPS 443`, `TCP 5432`).
 
 Base styles, the category colour table, group colours and placement by scope: **`references/aws-styles.md`**.
 

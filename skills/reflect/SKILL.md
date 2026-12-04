@@ -59,7 +59,9 @@ Recommend a change only when confidence is high.
 
 ## 3. Choose the form (seven choices, plus no change)
 
-Ask the questions in order; the first "yes" wins.
+Choose **No change** (row 8) first for insufficient evidence or a workflow
+already covered by an effective mechanism. For a remaining gap, choose the
+smallest applicable form in rows 1–7.
 
 | # | Ask | Form | Holds |
 |---|---|---|---|
@@ -70,18 +72,18 @@ Ask the questions in order; the first "yes" wins.
 | 5 | Is it a side task whose intermediate output nobody will reread? | **Subagent** | Research across many files, verification in a clean context, parallel work. Only the final report returns. |
 | 6 | Is it a lasting change of role or posture for whole sessions? | **Output style** | A teaching or non-engineering role. Prefer a built-in style first; a custom style that replaces the default prompt must keep the coding instructions (`keep-coding-instructions: true`) or it drops habits such as running tests. Use sparingly. |
 | 7 | Is it an additive instruction for one invocation only? | **Appended system prompt** (`--append-system-prompt`) | Unattended or CI runs, one-off formatting or domain notes. Not persisted; adherence drops as appended instructions pile up or conflict. |
-| 8 | Weak, one-off, ambiguous, sensitive or already covered? | **No change** | Say what evidence would make it actionable. |
+| 8 | Is the workflow already covered, or is the evidence weak, ambiguous or too sensitive to use? | **No change** | Identify the existing coverage or the evidence needed to act. |
 
 Also decide the **scope**: a personal preference goes in the user scope; a
 team policy goes in the project.
 
-**Check the target client.** Use the support matrix in this repository's
-`README.md` and the canonical definitions in `rules/` to choose a form the
-client can load. For example, Codex uses a pointer in `AGENTS.md` for a
-file-specific rule. Output styles and `--append-system-prompt` are Claude
-Code options. For another client, check its current documentation for an
-equivalent. Keep a one-off instruction in the task request when the client
-lacks an equivalent flag.
+**Check the target client.** In the repository that ships this skill, consult
+the support matrix in `README.md` and the definitions in `rules/`. In other
+projects, use capabilities observed in the active client and check its official
+documentation when support is uncertain. This repository uses a pointer in
+`AGENTS.md` for file-specific guidance in Codex. Output styles and
+`--append-system-prompt` are Claude Code options. Keep a one-off instruction
+in the task request when the client lacks an equivalent flag.
 
 ## 4. Check the five anti-patterns
 
