@@ -28,11 +28,11 @@ systematic-debugging), use ub-mode as the frame and that skill as the
 technique inside the matching phase: TDD inside "Make it Work", debugging
 inside "Fix Root Causes".
 
-**Coding workflow agents inherit ub-mode.** When you spawn a sub-agent or
-background agent whose job is to implement, fix, refactor, or verify code,
-put the ub-mode contract in its brief. Research, grilling, teaching, and
-diagram agents do not need it. Sub-agents may not load these guidelines —
-state the contract explicitly (same idea as principle 5 for cleanup).
+**Coding workflow agents inherit ub-mode.** For implementation, fixes,
+refactoring, or verification, include the ub-mode contract and principle 5
+in the brief. The harness's `coding-worker` and `verifier` prompts already
+supply both instructions. Give them the task and check cleanup. For research,
+grilling, teaching, and diagram agents, include the cleanup instruction.
 
 ## 1. Think Before Coding
 

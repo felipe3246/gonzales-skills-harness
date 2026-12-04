@@ -127,14 +127,14 @@ built-in agent name, the script fails.
 | `verifier` | Closes the `verification-planning` evidence path without editing the code under test | `read`, `shell` | Same as `coding-worker` |
 | `interface-designer` | One Design It Twice alternative (`codebase-design`) | `read` | No |
 
-All four inherit model and effort. Optional per-agent overrides are
+The four sources leave model and effort selection to each client. Optional per-agent overrides are
 `claude-model`, `claude-effort`, `codex-model`, `codex-effort`, `kiro-model`
 and `antigravity-model`. None is set.
 
 | Client | Projection | Tools | Model and effort | Write limits |
 |---|---|---|---|---|
 | Claude Code | `.claude/agents/<name>.md` | `read`→`Read, Grep, Glob`, `web`→`WebFetch, WebSearch`, `write`→`Edit, Write`, `shell`→`Bash`. No `Agent`, so no nesting | `model: inherit`. No `effort`, so the session level applies | The tool list is enforced. `Bash` can still write |
-| Codex | `.codex/agents/<name>.toml` | No per-agent tool list. The child keeps the parent's tools | Omitted, so the parent's model and reasoning effort apply | Sandbox, approvals and MCP come from the parent, and an agent file cannot set `sandbox_mode`. Writes are blocked only when the parent session is read-only |
+| Codex | `.codex/agents/<name>.toml` | No per-agent tool list. The child keeps the parent's tools | Both fields are omitted. Codex uses explicit spawn options first, then configured `[agents]` defaults, then the parent's settings | Sandbox, approvals and MCP come from the parent, and an agent file cannot set `sandbox_mode`. Writes are blocked only when the parent session is read-only |
 | Kiro V3 | `.kiro/agents/<name>.json` | Tags `read`, `web`, `write`, `shell` | No documented inherit value, so an omitted `model` uses Kiro's default model. No effort field | Agents without `write` get a `fs_write` deny rule. As a subagent, the stricter of its own and the parent's policy applies (documented). The verifier's shell can still write |
 | Antigravity | `.agents/agents/<name>.md` | `read`→`read_file`, `web`→`search_web`, `write`→`edit_file, write_file`, `shell`→`run_command, manage_task` (mapping from the guide shipped in `agy` 1.5.13). `subagent: true`, `mainAgent: false` | `model` omitted, documented default `inherit`. No effort field | Documented allowlist. Subagents inherit the parent's command prefixes, directory scopes and sandbox. Not measured |
 
