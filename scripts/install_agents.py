@@ -16,9 +16,12 @@ written).
 
 Safety is shared with hooks/install_hooks.py: every target is read and
 validated first (symlinked targets or parent folders, hard links and
-non-regular files are refused), writes are atomic, a target that changed
-between reading and publishing stops the run and rolls back this run's
-changes, and unchanged files keep their mtime. --dry-run only prints the
+non-regular files are refused, and so is a change in a folder that is not
+writable and searchable, in --dry-run too), writes are atomic, a target that
+changed between reading and publishing or a SIGINT/SIGTERM/SIGHUP stops the
+run, removes its temp file and rolls back this run's changes, and unchanged
+files keep their mtime. A third-party file without the marker is never read
+strictly, so its hard links or permissions do not block the run. --dry-run only prints the
 per-file decision. Standard library only, Python 3.9+.
 
 Usage: install_agents.py --client claude|codex|kiro|antigravity|all [--home DIR] [--dry-run]
@@ -91,6 +94,23 @@ def owned_by_marker(path, data):
     return projections.agent_text_owned(path.stem, path.suffix, text)
 
 
+def marked_orphan(path):
+    """True when a file not generated now carries its own generated marker.
+
+    Read leniently first: a third-party file (hard-linked, say) is never ours,
+    so it must not fail the run. Only a marked file goes through read_target,
+    which refuses an ambiguous managed file (hard link, changed type)."""
+    try:
+        with open(path, "rb") as handle:
+            data = handle.read()
+    except OSError:
+        return False
+    if not owned_by_marker(path, data):
+        return False
+    install_hooks.read_target(path)
+    return True
+
+
 def client_plan(client, home, wanted, display):
     """Targets for one client: generated agents plus removals of stale managed ones."""
     base = home / PROFILE_DIRS[client][1]
@@ -109,13 +129,15 @@ def client_plan(client, home, wanted, display):
         for path in projections.list_md_files(base, suffix):
             if path.name in wanted or not path.is_file() or path.is_symlink():
                 continue
-            old, st = install_hooks.read_target(path)
-            if owned_by_marker(path, old):
+            if marked_orphan(path):
+                old, st = install_hooks.read_target(path)
                 targets.append(install_hooks.Target(path, display(path), old, st, None,
                                                     stat.S_IMODE(st.st_mode), "stale subagent"))
         problems = foreign_name_collisions(client, base, wanted)
         if problems:
             raise Refusal("; ".join(problems))
+    for target in targets:
+        install_hooks.check_writable(target)
     return targets
 
 
@@ -158,6 +180,9 @@ def main(argv=None, root=ROOT):
         return 0
     try:
         install_hooks.publish_all(plan)
+    except install_hooks.Interrupted as exc:
+        print(f"interrupted by signal {exc.signum} ({exc.state})", file=sys.stderr)
+        return 128 + exc.signum
     except Refusal as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2

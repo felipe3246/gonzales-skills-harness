@@ -164,6 +164,65 @@ class InstallAgentsTests(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("is not a directory", result.stderr)
 
+    def test_hard_linked_third_party_agent_with_its_own_name_does_not_block(self):
+        theirs = self.home / ".claude/agents/team-reviewer.md"
+        theirs.parent.mkdir(parents=True)
+        theirs.write_text("---\nname: team-reviewer\n---\n\nbody\n")
+        twin = self.home / "dotfiles-team-reviewer.md"
+        os.link(theirs, twin)
+        result = self.run_cli("--client", "claude")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue(self.profile("claude", "verifier").is_file())
+        self.assertEqual(theirs.read_text(), "---\nname: team-reviewer\n---\n\nbody\n")
+        self.assertEqual(theirs.stat().st_nlink, 2)
+        self.assertNotIn("team-reviewer", result.stdout)
+
+        # A marked orphan with a second link is ambiguous and still refused.
+        orphan = self.home / ".claude/agents/retired.md"
+        orphan.write_text(stale_text("claude", "retired"))
+        os.link(orphan, self.home / "retired-copy.md")
+        before = self.snapshot()
+        result = self.run_cli("--client", "claude")
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("retired.md has 2 hard links", result.stderr)
+        self.assertEqual(self.snapshot(), before)
+
+    def test_unwritable_agent_folder_is_refused_in_dry_run_and_real_run(self):
+        locked = self.home / ".gemini"
+        locked.mkdir()
+        locked.chmod(0o555)
+        self.addCleanup(locked.chmod, 0o755)
+        if os.access(locked, os.W_OK):
+            self.skipTest("process privileges bypass folder permissions")
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra):
+                result = self.run_cli("--client", "antigravity", *extra)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn(f"{locked} is not writable and searchable; cannot create", result.stderr)
+                self.assertEqual(list(locked.iterdir()), [])
+
+    def test_sigterm_while_publishing_removes_the_temp_and_rolls_back(self):
+        runner = self.home.parent / "runner.py"
+        runner.write_text(
+            "import os, signal, sys\n"
+            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+            "import install_agents, install_hooks\n"
+            "def stop(path):\n"
+            "    if path.name == 'researcher.md':\n"
+            "        assert [p for p in os.listdir(path.parent) if p.startswith('.researcher.md.')]\n"
+            "        os.kill(os.getpid(), signal.SIGTERM)\n"
+            "install_hooks.BEFORE_PUBLISH = stop\n"
+            "sys.exit(install_agents.main(sys.argv[1:]))\n")
+        result = subprocess.run([sys.executable, "-B", str(runner), "--client", "claude",
+                                 "--home", str(self.home)], capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assertIn("interrupted by signal 15 (earlier changes rolled back)", result.stderr)
+        self.assertEqual(sorted(p.name for p in self.home.rglob("*")), [])
+        again = self.run_cli("--client", "claude")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(sorted(p.name for p in (self.home / ".claude/agents").iterdir()),
+                         [f"{name}.md" for name in AGENT_NAMES])
+
     def test_a_target_changed_during_the_run_rolls_back_this_run(self):
         sys.path.insert(0, str(ROOT / "scripts"))
         self.addCleanup(sys.path.remove, str(ROOT / "scripts"))
