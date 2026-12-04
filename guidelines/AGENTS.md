@@ -30,9 +30,9 @@ inside "Fix Root Causes".
 
 **Coding workflow agents inherit ub-mode.** For implementation, fixes,
 refactoring, or verification, include the ub-mode contract and principle 5
-in the brief. The harness's `coding-worker` and `verifier` prompts already
-supply both instructions. Give them the task and check cleanup. For research,
-grilling, teaching, and diagram agents, include the cleanup instruction.
+in the brief. When the project provides `coding-worker` or `verifier`, its
+prompt supplies both instructions. Give it the task and check cleanup. For
+research, grilling, teaching, and diagram agents, include the cleanup instruction.
 
 ## 1. Think Before Coding
 

@@ -157,6 +157,9 @@ sources.
   reserved because none are documented.
 - **Not checked.** Roles declared in Codex `config.toml` under `[agents]`,
   agents at user or managed scope, and the `--agents` flag.
+  The name check skips Markdown frontmatter with a UTF-8 BOM before the
+  opening `---` or trailing spaces on a delimiter. Whether Claude Code
+  discovers agents written in those forms remains unverified.
 
 | Agent | Job | Capabilities | `ub-mode` |
 |---|---|---|---|
@@ -180,6 +183,10 @@ and `antigravity-model`. None is set.
 [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) ·
 [Kiro agent configuration](https://kiro.dev/docs/custom-agents/configuration-reference/) ·
 [Antigravity subagents](https://antigravity.google/docs/subagents)
+
+On Claude Code, `coding-worker` and `verifier` use the `ub-mode` contract
+embedded in their prompts. Their tool lists omit `Skill`, and their project
+definitions do not preload `ub-mode`.
 
 Verification ran at commit `71eea18` in disposable profiles, on a scratch
 export of the commit. Local API mocks returned scripted replies, so these
