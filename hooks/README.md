@@ -1,9 +1,9 @@
 # Deterministic hooks (Phase 2)
 
 Canonical hook scripts for Claude Code, Codex, Kiro and Google Antigravity.
-Python 3.9+ standard library only. `setup.sh` calls `hooks/install_hooks.py`
-once per selected client (profile scope, after skills, guidelines and
-subagents); `--no-hooks` skips it.
+Python 3.9+ standard library only. After skills, guidelines and subagents,
+`setup.sh` calls `hooks/install_hooks.py --per-client` once for all selected
+clients in profile scope. Use `--no-hooks` to skip this layer.
 
 | Path | Role |
 |---|---|
@@ -119,7 +119,9 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   same folder and synced. Its stat and bytes are then compared with what
   was read, and only after that does `os.replace` run. Unchanged targets
   are checked again in the same pass, so a file edited during the run
-  stops it. Unchanged files keep their `mtime`.
+  stops it. Unchanged files keep their `mtime`. Updates keep the existing
+  mode. New configurations and libraries use `0644` and hook scripts use
+  `0755`, both restricted by the process umask.
 - **Rollback, best effort:** when publishing fails (a refusal or an
   `OSError`), every target this run touched is rolled back independently,
   newest first.
@@ -132,7 +134,8 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   - Every conflict is listed in the error, and the exit code is 2.
   - This narrows the window but cannot exclude every race with a process
     that edits the same files at the same moment.
-- **Signals:** SIGINT, SIGTERM or SIGHUP while publishing removes the run's
+- **Signals.** An inherited ignored SIGHUP stays ignored, including under
+  `nohup`. A handled SIGINT, SIGTERM or SIGHUP while publishing removes the run's
   temporary file, rolls back like a failure (signals are ignored while
   restoring) and exits with 128 + the signal number. Each `mkdir`, temp
   file creation, `os.replace` and `unlink` is booked together with the

@@ -44,10 +44,10 @@ class InstallAgentsTests(unittest.TestCase):
         self.home = Path(work.name).resolve() / "home"
         self.home.mkdir()
 
-    def run_cli(self, *args):
+    def run_cli(self, *args, umask=0o022):
         env = {"PATH": os.defpath, "HOME": str(self.home), "LC_ALL": "C"}
         return subprocess.run([sys.executable, "-I", "-B", str(SCRIPT), "--home", str(self.home),
-                               *args], env=env, capture_output=True, text=True, timeout=60)
+                               *args], env=env, umask=umask, capture_output=True, text=True, timeout=60)
 
     def profile(self, client, name):
         return self.home / LAYOUT[client][1].format(name)
@@ -98,6 +98,12 @@ class InstallAgentsTests(unittest.TestCase):
         self.assertEqual(mine.read_bytes(), (ROOT / ".codex/agents/verifier.toml").read_bytes())
         self.assertEqual(mine.stat().st_mode & 0o777, 0o600)
         self.assertEqual(other.read_text(), 'name = "reviewer"\n')
+
+    def test_new_agent_files_honor_private_umask(self):
+        result = self.run_cli("--client", "codex", umask=0o077)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        for name in AGENT_NAMES:
+            self.assertEqual(self.profile("codex", name).stat().st_mode & 0o777, 0o600)
 
     def test_stale_managed_agents_are_removed_and_foreign_ones_kept(self):
         for client in LAYOUT:

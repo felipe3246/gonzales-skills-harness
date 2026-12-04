@@ -15,8 +15,9 @@ Project scope (--project ROOT): registers this repository's project hooks in
 .claude/settings.json, .codex/hooks.json, .kiro/hooks/gonzales-harness-project.json
 and .agents/hooks.json, pointing at ROOT/hooks/scripts (nothing is published).
 With --use-profile-git-guard (opt-in, for a project whose every user has the
-profile install), the project files keep only the project-only hooks and lose
-this installer's own project git guard; the run refuses before writing unless
+profile install), the project leaves the active Git guard to the profile.
+An explicitly disabled Kiro or Antigravity project guard stays disabled.
+The run refuses before writing unless
 $HOME's profile registers that client's git guard, enabled, as generated here,
 with readable scripts. A later --project run without the flag restores it.
 
@@ -32,7 +33,8 @@ folder is not writable and searchable (checked in --dry-run too). A hook
 script that differs from hooks/ is replaced only when installed.json records
 an earlier install in that scripts folder; a byte-identical copy is adopted.
 Writes are atomic (temp file in the same folder + os.replace); unchanged
-files keep their mtime. SIGINT, SIGTERM and SIGHUP during publishing remove
+files keep their mtime. New files respect the process umask. An inherited
+ignored SIGHUP stays ignored. SIGINT, SIGTERM and handled SIGHUP remove
 this run's temp file and roll back its changes (exit 128 + signal).
 --dry-run only prints the managed changes. --per-client plans and publishes
 each client's file independently (setup.sh uses it): a refused client is
@@ -101,9 +103,13 @@ SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
 
 @contextlib.contextmanager
 def signals_as(handler):
-    """Install handler for SIGNALS, restoring the previous handlers afterwards."""
-    previous = {sig: signal.signal(sig, handler) for sig in SIGNALS}
+    """Temporarily handle publishing signals, respecting nohup's ignored SIGHUP."""
+    previous = {}
     try:
+        for sig in SIGNALS:
+            if sig == signal.SIGHUP and signal.getsignal(sig) == signal.SIG_IGN:
+                continue
+            previous[sig] = signal.signal(sig, handler)
         yield
     finally:
         for sig, old in previous.items():
@@ -369,13 +375,13 @@ def apply_claude_attribution(doc, notes):
 # ---------------------------------------------------------------- targets
 
 class Target(object):
-    def __init__(self, path, display, old, old_stat, new, mode, summary):
+    def __init__(self, path, display, old, old_stat, new, create_mode, summary):
         self.path = path
         self.display = display
         self.old = old
         self.old_stat = old_stat
         self.new = new
-        self.mode = mode
+        self.create_mode = create_mode
         self.summary = summary
         self.made_dirs = []      # (path, st_dev, st_ino) of folders this run created
         self.applied = False     # the new content (or removal) was published
@@ -458,8 +464,7 @@ def json_target(path, display, transform, summary):
         new = old
     else:
         new = dump_json(new_doc)
-    mode = stat.S_IMODE(st.st_mode) if st else 0o644
-    return Target(path, display, old, st, new, mode, summary)
+    return Target(path, display, old, st, new, 0o644, summary)
 
 
 def config_target(client, scope, base, scripts_dir, install, attribution, display, skip=()):
@@ -527,10 +532,12 @@ def profile_guard_problem(client):
     owned = {(event, matcher, command)}
     key = hook_io.hook_key("guard_git_policy")
     if client == "kiro":
+        hooks = doc.get("hooks")
+        if doc.get("version") != "v1" or not isinstance(hooks, list):
+            return f'{path} must declare version "v1" and a list of hooks'
         found = any(isinstance(h, dict) and h.get("name") == key and h.get("enabled") is not False
                     and h.get("trigger") == event and h.get("matcher") == matcher
-                    and is_managed_handler(h.get("action"), event, matcher, owned)
-                    for h in doc.get("hooks", []) if isinstance(doc.get("hooks"), list))
+                    and is_managed_handler(h.get("action"), event, matcher, owned) for h in hooks)
     elif client == "antigravity":
         block = doc.get(key)
         groups = block.get(event) if isinstance(block, dict) and block.get("enabled") is not False \
@@ -678,7 +685,7 @@ def verify_unchanged(target):
         raise Refusal(f"{target.display} changed while the installer was running")
 
 
-def publish(target):
+def publish(target, creation_mask):
     """Publish one target; unchanged targets are revalidated too.
 
     The temp file is complete and synced before the last check."""
@@ -690,7 +697,11 @@ def publish(target):
     make_dirs(target)
     try:
         if target.new is not None:
-            write_temp(target.path, target.new, target.mode, target)
+            if target.old_stat is None:
+                mode = target.create_mode & ~creation_mask
+            else:
+                mode = stat.S_IMODE(target.old_stat.st_mode)
+            write_temp(target.path, target.new, mode, target)
         if BEFORE_PUBLISH is not None:
             BEFORE_PUBLISH(target.path)
         verify_unchanged(target)
@@ -803,8 +814,8 @@ def build_plan(opts):
                         for problem in [profile_guard_problem(c)] if problem]
             if problems:
                 raise Refusal("the profile git guard cannot replace the project copy ("
-                              + "; ".join(problems) + "); install it first with"
-                              " hooks/install_hooks.py --client <client>")
+                              + "; ".join(problems) + "); check the profile installation"
+                              " (hooks/install_hooks.py --client <client>) and enable its Git guard")
             skip = ("guard_git_policy",)
 
         def project_config(client):
@@ -953,15 +964,18 @@ def publish_plan(plan):
     only that client), then plan.finish(done). Returns {client: reason} for the
     clients whose config failed. If no client succeeded, the steps are undone."""
     touched, failed, done = [], {}, []
+    # The CLI is single-threaded. Read and restore its mask before any file creation.
+    creation_mask = os.umask(0o777)
+    os.umask(creation_mask)
     try:
         with signals_as(raise_interrupted):
             for target in plan.steps:
                 touched.append(target)
-                publish(target)
+                publish(target, creation_mask)
             for client, target in plan.configs.items():
                 touched.append(target)
                 try:
-                    publish(target)
+                    publish(target, creation_mask)
                 except (Refusal, OSError) as exc:
                     with signals_as(signal.SIG_IGN):
                         problems = restore(target)
@@ -976,7 +990,7 @@ def publish_plan(plan):
                 return failed
             for target in (plan.finish(done) if plan.finish else []):
                 touched.append(target)
-                publish(target)
+                publish(target, creation_mask)
     except (Refusal, OSError) as exc:
         with signals_as(signal.SIG_IGN):
             state = rollback(touched)

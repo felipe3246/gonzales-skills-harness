@@ -91,12 +91,14 @@ The subagent and hook installers share one set of guarantees. They read
 and validate every target before writing and refuse (nothing written for
 that client) a malformed JSON file, a hard link, a non-regular file, or a
 symlinked file or folder above it, including `HOME` itself. They publish
-each file atomically, keep its mode, and leave unchanged files and their
-`mtime` alone. They also refuse, in `--dry-run` too, a change in a folder
+each file atomically. New files respect the process umask, updates preserve
+the existing mode, and unchanged files keep their `mtime`. They also refuse,
+in `--dry-run` too, a change in a folder
 that is not writable and searchable, so the dry run and the real run fail
 on the same files. A target that changes while they run, or a SIGINT,
-SIGTERM or SIGHUP while they publish, stops the run, removes that run's
-temporary file and rolls back that run's changes. Only a file that carries
+SIGTERM or handled SIGHUP while they publish, stops the run, removes that
+run's temporary file and rolls back that run's changes. An inherited
+ignored SIGHUP stays ignored under `nohup`. Only a file that carries
 the generated marker is checked strictly as a candidate for removal, so a
 third-party agent with its own name, hard-linked or not, never blocks the
 layer. When a canonical agent is retired, the selected
@@ -118,8 +120,11 @@ first helper that works: `python3`, `perl` or `flock`. All three lock the same
 descriptor, so runs exclude each other whichever helper each one uses. The
 lock belongs to the physical profile folder, so it holds across `TMPDIR`
 values and paths that reach the same folder through a symlink. It writes
-nothing and changes no `mtime`. The kernel releases it when setup exits,
-including after `kill -9`, so a re-run never needs manual cleanup. A second
+nothing and changes no `mtime`. The kernel releases the lock when the last
+process holding the descriptor exits. If only the top-level shell receives
+SIGTERM, the step already running can finish and the lock can remain held
+until its wrapper exits. Send SIGTERM to the setup process group to interrupt
+the Python publisher and trigger rollback. A second
 real run on the same profile exits before writing anything, and so does a
 run that cannot take the lock (no helper, unreadable `HOME`). `--dry-run`
 takes no lock. The `python3` and Perl helpers were tested on macOS. The
@@ -641,7 +646,7 @@ cover Python 3.9.
   with a diagnostic, and nothing is written through the link.
 - A run stopped with SIGINT or `kill -9` while installing the Codex
   subagents leaves no temporary file, and the next run converges to the
-  state a single run produces. A SIGTERM, SIGINT or SIGHUP inside the
+  state a single run produces. A handled SIGTERM, SIGINT or SIGHUP inside the
   Python publishing step removes that run's temporary file and rolls back.
 - While a run, or another process, holds the profile lock, a second real run
   with another `TMPDIR`, through a symlinked path to the same profile,

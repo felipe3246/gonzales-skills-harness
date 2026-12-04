@@ -734,6 +734,23 @@ class ProfileGitGuardProjectModeTest(TempDirTest):
         if not os.access(self.home / ".local/share/gonzales-harness/hooks/lib/hook_io.py", os.R_OK):
             self.assertIn("hook_io.py is not readable", result.stderr)
 
+    def test_invalid_kiro_profile_schema_preserves_portable_project_guard(self):
+        self.install_profile("kiro")
+        self.assertEqual(self.project_mode(clients=("kiro",)).returncode, 0)
+        project = self.project / install_hooks.PROJECT_FILES["kiro"]
+        portable = project.read_bytes()
+        path = self.home / install_hooks.PROFILE_FILES["kiro"]
+        valid = json.loads(path.read_text())
+        for change in ({"hooks": None}, {"hooks": 5}, {"version": "v2"}):
+            with self.subTest(change=change):
+                path.write_text(json.dumps(dict(valid, **change)))
+                for extra in ((), ("--dry-run",)):
+                    result = self.project_mode("--use-profile-git-guard", *extra, clients=("kiro",))
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(str(path), result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(project.read_bytes(), portable)
+
     def test_opt_in_keeps_project_only_hooks_third_party_and_profile_then_reverts(self):
         pristine = self.tmp / "pristine"
         pristine.mkdir()
@@ -1093,6 +1110,33 @@ class InstallerTest(TempDirTest):
 
     # -------------------------------------------- shared scripts, signals, modes
 
+    def test_hook_publication_honors_umask_and_preserves_existing_script_mode(self):
+        original = os.umask(0o077)
+        self.addCleanup(os.umask, original)
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        script = self.scripts / "scripts/guard_git_policy.py"
+        for path, mode in ((self.home / CONFIG["claude"], 0o600),
+                           (self.scripts / "lib/hook_io.py", 0o600),
+                           (self.scripts / "installed.json", 0o600), (script, 0o700)):
+            with self.subTest(path=path):
+                self.assertEqual(path.stat().st_mode & 0o777, mode)
+        script.write_text("# previous release\n")
+        script.chmod(0o700)
+        os.umask(0o022)
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(script.stat().st_mode & 0o777, 0o700)
+
+    def test_publication_keeps_an_inherited_ignored_hangup(self):
+        previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGHUP, previous)
+        install_hooks.BEFORE_PUBLISH = lambda _path: os.kill(os.getpid(), signal.SIGHUP)
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.home / CONFIG["claude"]).is_file())
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+
     def test_foreign_hook_scripts_without_a_manifest_are_refused_before_any_write(self):
         foreign = self.scripts / "lib/hook_io.py"
         foreign.parent.mkdir(parents=True)
@@ -1213,6 +1257,7 @@ class InstallerTest(TempDirTest):
         runner = self.tmp / "runner.py"
         runner.write_text(
             "import os, signal, sys\n"
+            "signal.signal(signal.SIGHUP, signal.SIG_DFL)\n"
             f"sys.path.insert(0, {str(HOOKS)!r})\n"
             "import install_hooks\n"
             f"target = {str(self.home / CONFIG['codex'])!r}\n"

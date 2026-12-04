@@ -20,7 +20,8 @@ non-regular files are refused, and so is a change in a folder that is not
 writable and searchable, in --dry-run too), writes are atomic, a target that
 changed between reading and publishing or a SIGINT/SIGTERM/SIGHUP stops the
 run, removes its temp file and rolls back this run's changes, and unchanged
-files keep their mtime. A third-party file without the marker is never read
+files keep their mtime. New files respect the process umask, and SIGHUP stays
+ignored when inherited that way. A third-party file without the marker is never read
 strictly, so its hard links or permissions do not block the run. --dry-run only prints the
 per-file decision. Standard library only, Python 3.9+.
 
@@ -29,7 +30,6 @@ Usage: install_agents.py --client claude|codex|kiro|antigravity|all [--home DIR]
 import argparse
 import os
 from pathlib import Path
-import stat
 import sys
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -120,9 +120,8 @@ def client_plan(client, home, wanted, display):
         old, st = install_hooks.read_target(path)
         if old is not None and not owned_by_marker(path, old):
             raise Refusal(f"{display(path)} exists and was not installed by setup; move it away")
-        mode = stat.S_IMODE(st.st_mode) if st else 0o644
         targets.append(install_hooks.Target(path, display(path), old, st, text.encode("utf-8"),
-                                            mode, "subagent"))
+                                            0o644, "subagent"))
     # read_target above already refused a symlinked or non-directory base.
     if base.is_dir():
         suffix = projections.AGENT_DIRS[PROFILE_DIRS[client][0]]
@@ -132,7 +131,7 @@ def client_plan(client, home, wanted, display):
             if marked_orphan(path):
                 old, st = install_hooks.read_target(path)
                 targets.append(install_hooks.Target(path, display(path), old, st, None,
-                                                    stat.S_IMODE(st.st_mode), "stale subagent"))
+                                                    0o644, "stale subagent"))
         problems = foreign_name_collisions(client, base, wanted)
         if problems:
             raise Refusal("; ".join(problems))
