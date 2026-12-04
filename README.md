@@ -450,7 +450,7 @@ The 60 skill copies matched their canonical files. A second run preserved the fi
 contents and modification times. The project link test checks all three
 symlink trees against the same 15 sources.
 
-The following Phase 4 checks used the skill definitions at `c02e0c7` and
+The following Phase 4 checks used the skill definitions at `6c40279` and
 fresh profiles. Claude Code and Codex sent requests to a local API fixture
 that returned a fixed acknowledgment. The observations cover the text sent
 to the model. A model's execution of the reflection and approval workflow
