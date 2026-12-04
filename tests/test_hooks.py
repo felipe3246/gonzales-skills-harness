@@ -9,6 +9,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -899,6 +900,8 @@ class InstallerTest(TempDirTest):
         stale = self.scripts / "scripts/guard_git_policy.py"
         stale.parent.mkdir(parents=True)
         stale.write_text("# older published version\n")
+        # An earlier install records itself; without it the old script is not ours.
+        (self.scripts / "installed.json").write_text('{"clients": {"claude": []}}\n')
         before = self.contents()
         codex = self.home / CONFIG["codex"]
         for failure in (OSError("disk full"), install_hooks.Refusal("simulated refusal")):
@@ -911,6 +914,154 @@ class InstallerTest(TempDirTest):
                 self.assertEqual(code, 2)
                 self.assertIn("rolled back", err)
                 self.assertEqual(self.contents(), before)
+
+    # -------------------------------------------- shared scripts, signals, modes
+
+    def test_foreign_hook_scripts_without_a_manifest_are_refused_before_any_write(self):
+        foreign = self.scripts / "lib/hook_io.py"
+        foreign.parent.mkdir(parents=True)
+        foreign.write_bytes(b"# someone else's library\n")
+        before = tree_state(self.home)
+        for extra in ((), ("--per-client",), ("--dry-run",), ("--per-client", "--dry-run")):
+            with self.subTest(extra=extra):
+                code, _, err = self.install("--client", "all", *extra)
+                self.assertEqual(code, 2)
+                self.assertIn("lib/hook_io.py differs from hooks/lib/hook_io.py and no installed.json",
+                              err)
+                self.assertEqual(tree_state(self.home), before)
+        # Uninstall without evidence of ownership keeps the foreign file.
+        code, _, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(foreign.read_bytes(), b"# someone else's library\n")
+
+    def test_identical_copies_are_adopted_and_recorded_updates_still_apply(self):
+        for rel, source, _mode in install_hooks.script_sources():
+            path = self.scripts / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(source.read_bytes())
+        code, out, err = self.install("--client", "codex")
+        self.assertEqual(code, 0, err)
+        self.assertIn("lib/hook_io.py: unchanged (hook script)", out)
+        self.assertEqual(list(json.loads((self.scripts / "installed.json").read_text())["clients"]),
+                         ["codex"])
+        stale = self.scripts / "scripts/guard_git_policy.py"
+        stale.write_text("# older published version\n")
+        code, out, err = self.install("--client", "codex")
+        self.assertEqual(code, 0, err)
+        self.assertIn("scripts/guard_git_policy.py: update (hook script)", out)
+        self.assertEqual(stale.read_bytes(), (SCRIPTS / "guard_git_policy.py").read_bytes())
+
+    def test_uninstall_without_manifest_removes_only_identical_copies(self):
+        for rel, source, _mode in install_hooks.script_sources():
+            path = self.scripts / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(source.read_bytes())
+        edited = self.scripts / "scripts/precompact_snapshot.py"
+        edited.write_text("# local edit\n")
+        code, _, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual(code, 0, err)
+        remaining = sorted(str(p.relative_to(self.scripts)) for p in self.scripts.rglob("*.py"))
+        self.assertEqual(remaining, ["scripts/precompact_snapshot.py"])
+
+    def test_unwritable_folder_is_refused_in_dry_run_and_real_run(self):
+        locked = self.home / ".kiro"
+        locked.mkdir()
+        locked.chmod(0o555)
+        self.addCleanup(locked.chmod, 0o755)
+        if os.access(locked, os.W_OK):
+            self.skipTest("process privileges bypass folder permissions")
+        before = tree_state(self.home)
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra):
+                code, _, err = self.install("--client", "kiro", *extra)
+                self.assertEqual(code, 2)
+                self.assertIn(f"{locked} is not writable and searchable; cannot create", err)
+                self.assertEqual(tree_state(self.home), before)
+
+    def test_per_client_mode_plans_shared_files_once_and_isolates_failures(self):
+        bad = self.home / CONFIG["codex"]
+        bad.parent.mkdir(parents=True)
+        bad.write_text("{not json")
+        locked = self.home / ".kiro"
+        locked.mkdir()
+        locked.chmod(0o555)
+        self.addCleanup(locked.chmod, 0o755)
+        before = tree_state(self.home)
+        code, out, err = self.install("--client", "all", "--per-client", "--dry-run")
+        self.assertEqual(code, 2)
+        self.assertEqual(tree_state(self.home), before)
+        self.assertEqual(out.count("lib/hook_io.py: would create"), 1)
+        self.assertEqual(out.count("installed.json: would create"), 1)
+        self.assertIn("refused [codex]: ", err)
+        self.assertIn("malformed JSON", err)
+        if not os.access(locked, os.W_OK):
+            self.assertIn("refused [kiro]: ", err)
+        self.assertNotIn("refused [claude]", err)
+        dry = out
+
+        code, out, err = self.install("--client", "all", "--per-client")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertEqual(bad.read_text(), "{not json")
+        manifest = json.loads((self.scripts / "installed.json").read_text())
+        expected = ["claude", "antigravity"] if not os.access(locked, os.W_OK) else \
+            ["claude", "kiro", "antigravity"]
+        self.assertEqual(list(manifest["clients"]), expected)
+        self.assertTrue(self.managed_commands("claude", "PreToolUse"))
+
+    def test_per_client_publish_failure_restores_only_that_client(self):
+        codex = self.home / CONFIG["codex"]
+
+        def explode(target):
+            if target == codex:
+                raise OSError("disk full")
+        install_hooks.BEFORE_PUBLISH = explode
+        code, _, err = self.install("--client", "claude", "--client", "codex", "--per-client")
+        self.assertEqual(code, 2)
+        self.assertIn("refused [codex]: disk full", err)
+        self.assertFalse(codex.exists())
+        self.assertEqual(list(json.loads((self.scripts / "installed.json").read_text())["clients"]),
+                         ["claude"])
+        install_hooks.BEFORE_PUBLISH = lambda target: (_ for _ in ()).throw(OSError("full"))
+        before = tree_state(self.home)
+        code, _, err = self.install("--client", "codex", "--client", "kiro", "--per-client")
+        self.assertEqual(code, 2)
+        self.assertIn("rolled back", err)
+        self.assertEqual({k: v[:2] for k, v in tree_state(self.home).items()},
+                         {k: v[:2] for k, v in before.items()})
+
+    def test_termination_signal_while_publishing_leaves_no_temp_and_rolls_back(self):
+        for client in ("claude", "codex"):
+            self.seed_third_party(client)
+        before = self.contents()
+        runner = self.tmp / "runner.py"
+        runner.write_text(
+            "import os, signal, sys\n"
+            f"sys.path.insert(0, {str(HOOKS)!r})\n"
+            "import install_hooks\n"
+            f"target = {str(self.home / CONFIG['codex'])!r}\n"
+            "def stop(path):\n"
+            "    if str(path) == target:\n"
+            "        assert any(p.endswith('.tmp') for p in os.listdir(os.path.dirname(target)))\n"
+            "        os.kill(os.getpid(), int(sys.argv[1]))\n"
+            "install_hooks.BEFORE_PUBLISH = stop\n"
+            "sys.exit(install_hooks.main(sys.argv[2:]))\n")
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            for extra in ((), ("--per-client",)):
+                with self.subTest(sig=sig.name, extra=extra):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(runner), str(int(sig)), "--home", str(self.home),
+                         "--client", "claude", "--client", "codex", *extra],
+                        capture_output=True, text=True, timeout=60)
+                    self.assertEqual(result.returncode, 128 + sig, result.stderr)
+                    self.assertIn(f"interrupted by signal {int(sig)} (earlier changes rolled back)",
+                                  result.stderr)
+                    self.assertEqual(self.contents(), before)
+                    self.assertEqual([p for p in self.home.rglob("*") if p.name.endswith(".tmp")], [])
+        code, _, err = self.install("--client", "claude", "--client", "codex")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.install("--client", "claude", "--client", "codex")[1].count("unchanged"),
+                         len(install_hooks.script_sources()) + 3)
 
     def test_temp_file_is_written_before_the_final_check(self):
         path = self.seed_third_party("claude")

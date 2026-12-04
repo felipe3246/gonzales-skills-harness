@@ -22,15 +22,26 @@ in the dedicated file (kiro). Third-party hooks are kept untouched.
 Safety: every target is read and validated before anything is written; the
 run refuses (exit 2, no change) on malformed JSON, duplicate keys, symlinked
 targets or parent folders, hard links, non-regular files, and on a target that
-changed between reading and publishing. Writes are atomic (temp file in the
-same folder + os.replace); unchanged files keep their mtime. --dry-run only
-prints the managed changes. Standard library only, Python 3.9+.
+changed between reading and publishing, and on a changed target whose
+folder is not writable and searchable (checked in --dry-run too). A hook
+script that differs from hooks/ is replaced only when installed.json records
+an earlier install in that scripts folder; a byte-identical copy is adopted.
+Writes are atomic (temp file in the same folder + os.replace); unchanged
+files keep their mtime. SIGINT, SIGTERM and SIGHUP during publishing remove
+this run's temp file and roll back its changes (exit 128 + signal).
+--dry-run only prints the managed changes. --per-client plans and publishes
+each client's file independently (setup.sh uses it): a refused client is
+reported as "refused [client]: ..." and skipped, the shared scripts are
+published once, and installed.json lists only the clients that succeeded.
+Standard library only, Python 3.9+.
 """
 import argparse
+import contextlib
 import copy
 import json
 import os
 from pathlib import Path
+import signal
 import stat
 import sys
 import tempfile
@@ -66,6 +77,33 @@ BEFORE_PUBLISH = None
 
 class Refusal(Exception):
     """A destination is unsafe or ambiguous; nothing must be written."""
+
+
+class Interrupted(BaseException):
+    """A termination signal arrived while publishing (raised by the handler)."""
+
+    def __init__(self, signum, state=""):
+        super().__init__(signum, state)
+        self.signum = signum
+        self.state = state
+
+
+SIGNALS = (signal.SIGINT, signal.SIGTERM, signal.SIGHUP)
+
+
+@contextlib.contextmanager
+def signals_as(handler):
+    """Install handler for SIGNALS, restoring the previous handlers afterwards."""
+    previous = {sig: signal.signal(sig, handler) for sig in SIGNALS}
+    try:
+        yield
+    finally:
+        for sig, old in previous.items():
+            signal.signal(sig, old)
+
+
+def raise_interrupted(signum, _frame):
+    raise Interrupted(signum)
 
 
 # ---------------------------------------------------------------- entries
@@ -396,12 +434,24 @@ def script_sources():
     return files
 
 
-def script_targets(scripts_dir, keep, display):
+def script_targets(scripts_dir, keep, display, owned):
+    """Publish (keep) or remove the hook scripts.
+
+    owned: installed.json exists in scripts_dir, the evidence of an earlier
+    install. Without it, a file that differs from hooks/ is someone else's:
+    install refuses, uninstall leaves it in place. A byte-identical copy is
+    adopted (or removed on uninstall) either way."""
     targets = []
     for rel, source, mode in script_sources():
         path = scripts_dir / rel
         old, st = read_target(path)
-        new = source.read_bytes() if keep else None
+        wanted = source.read_bytes()
+        if old is not None and old != wanted and not owned:
+            if keep:
+                raise Refusal(f"{display(path)} differs from hooks/{rel} and no {MANIFEST} records"
+                              " an install in that folder; move it away or pass --scripts-dir")
+            continue
+        new = wanted if keep else None
         if old is None and new is None:
             continue
         targets.append(Target(path, display(path), old, st, new, mode, "hook script"))
@@ -424,6 +474,22 @@ def manifest_target(scripts_dir, clients, install, display):
 
 
 # ---------------------------------------------------------------- publish
+
+def check_writable(target):
+    """Refuse a change whose folder (or nearest existing ancestor) the user cannot
+    write and search, or whose existing ancestors cannot be traversed."""
+    if target.action == "unchanged":
+        return
+    folder = target.path.parent
+    while not os.path.lexists(folder):
+        folder = folder.parent
+    if not os.access(folder, os.W_OK | os.X_OK):
+        raise Refusal(f"{folder} is not writable and searchable; cannot {target.action}"
+                      f" {target.display}")
+    for parent in folder.parents:
+        if not os.access(parent, os.X_OK):
+            raise Refusal(f"{parent} cannot be traversed; cannot {target.action} {target.display}")
+
 
 def make_dirs(target):
     """Create missing parent folders one at a time, recording only those this run made."""
@@ -471,8 +537,10 @@ def publish(target):
         verify_unchanged(target)
         return False
     make_dirs(target)
-    tmp = write_temp(target.path, target.new, target.mode) if target.new is not None else None
+    tmp = None
     try:
+        if target.new is not None:
+            tmp = write_temp(target.path, target.new, target.mode)
         if BEFORE_PUBLISH is not None:
             BEFORE_PUBLISH(target.path)
         verify_unchanged(target)
@@ -544,14 +612,39 @@ def remove_empty_dirs(scripts_dir):
 
 # ---------------------------------------------------------------- main
 
+class Plan(object):
+    """Ordered targets. In --per-client mode, configs hold one target per client
+    and errors the clients refused while planning; otherwise configs is empty
+    and every target is in steps."""
+
+    def __init__(self, steps, configs=None, errors=None, finish=None):
+        self.steps = steps            # published first (all or nothing)
+        self.configs = configs or {}  # client -> target, published one by one
+        self.errors = errors or {}    # client -> reason
+        self.finish = finish          # callable(done clients) -> trailing targets
+
+    def preview(self):
+        """Targets in publish order, as a run where every planned client succeeds."""
+        tail = self.finish(list(self.configs)) if self.finish else []
+        return self.steps + list(self.configs.values()) + tail
+
+
+def checked(targets):
+    for target in targets:
+        check_writable(target)
+    return targets
+
+
 def build_plan(opts):
     install = not opts.uninstall
     if opts.project:
         base = opts.project
         display = lambda p: os.path.relpath(p, base)  # noqa: E731
-        configs = [config_target(c, "project", base, None, install, False, display)
-                   for c in opts.clients]
-        return configs
+
+        def project_config(client):
+            return checked([config_target(client, "project", base, None, install, False,
+                                          display)])[0]
+        return plan_configs(opts, project_config, lambda done: [])
     home = opts.home
     scripts_dir = opts.scripts_dir
 
@@ -559,14 +652,47 @@ def build_plan(opts):
         text = str(path)
         return "~" + text[len(str(home)):] if text.startswith(str(home) + os.sep) else text
 
-    configs = [config_target(c, "profile", home, scripts_dir, install,
-                             opts.empty_claude_attribution, display) for c in opts.clients]
-    manifest = manifest_target(scripts_dir, opts.clients, install, display)
-    keep_scripts = install or manifest.new is not None
-    scripts = script_targets(scripts_dir, keep_scripts, display)
+    def profile_config(client):
+        return checked([config_target(client, "profile", home, scripts_dir, install,
+                                      opts.empty_claude_attribution, display)])[0]
+
+    def manifest_for(clients):
+        return manifest_target(scripts_dir, clients, install, display)
+
+    planned = manifest_for(opts.clients)
+    owned = planned.old is not None
+
+    def scripts_for(manifest):
+        keep = install or manifest.new is not None
+        return checked(script_targets(scripts_dir, keep, display, owned))
+
+    if not opts.per_client:
+        configs = [profile_config(c) for c in opts.clients]
+        manifest = checked([planned])[0]
+        scripts = scripts_for(manifest)
+        return Plan(scripts + configs + [manifest] if install else [manifest] + configs + scripts)
     if install:
-        return scripts + configs + [manifest]
-    return [manifest] + configs + scripts
+        # Shared scripts first: a refusal here concerns every client.
+        scripts = scripts_for(planned)
+        return plan_configs(opts, profile_config, lambda done: checked([manifest_for(done)]),
+                            scripts)
+
+    def uninstall_tail(done):
+        manifest = checked([manifest_for(done)])[0]
+        return [manifest] + scripts_for(manifest)
+    return plan_configs(opts, profile_config, uninstall_tail)
+
+
+def plan_configs(opts, make, finish, steps=()):
+    if not opts.per_client:
+        return Plan(list(steps) + [make(c) for c in opts.clients])
+    configs, errors = {}, {}
+    for client in opts.clients:
+        try:
+            configs[client] = make(client)
+        except (Refusal, OSError) as exc:
+            errors[client] = str(exc)
+    return Plan(list(steps), configs, errors, finish)
 
 
 def parse_args(argv):
@@ -580,6 +706,8 @@ def parse_args(argv):
                              str(DEFAULT_SCRIPTS_DIR) + ")")
     parser.add_argument("--dry-run", action="store_true", help="print managed changes only")
     parser.add_argument("--uninstall", action="store_true", help="remove managed entries")
+    parser.add_argument("--per-client", action="store_true",
+                        help="plan and publish each client independently (used by setup.sh)")
     parser.add_argument("--empty-claude-attribution", action="store_true",
                         help='set Claude Code attribution.commit/pr to "" unless already set')
     opts = parser.parse_args(argv)
@@ -603,39 +731,86 @@ def main(argv=None):
     opts = parse_args(sys.argv[1:] if argv is None else argv)
     try:
         plan = build_plan(opts)
-    except Refusal as exc:
+        # Nothing to publish when every client was refused.
+        preview = plan.preview() if plan.configs or not plan.errors else []
+    except (Refusal, OSError) as exc:
         print(f"refused: {exc}; nothing was changed", file=sys.stderr)
         return 2
+    for client, reason in plan.errors.items():
+        print(f"refused [{client}]: {reason}; nothing was changed for this client",
+              file=sys.stderr)
     prefix = "would " if opts.dry_run else ""
-    for target in plan:
+    for target in preview:
         verb = target.action if target.action == "unchanged" else prefix + target.action
         print(f"{target.display}: {verb} ({target.summary})")
-    if opts.dry_run:
-        return 0
+    if opts.dry_run or not preview:
+        return 2 if plan.errors else 0
     try:
-        publish_all(plan)
+        failed = publish_plan(plan)
+    except Interrupted as exc:
+        print(f"interrupted by signal {exc.signum} ({exc.state})", file=sys.stderr)
+        return 128 + exc.signum
     except Refusal as exc:
         print(f"refused: {exc}", file=sys.stderr)
         return 2
+    for client, reason in failed.items():
+        print(f"refused [{client}]: {reason}", file=sys.stderr)
     if opts.uninstall and not opts.project:
         remove_empty_dirs(opts.scripts_dir)
-    return 0
+    return 2 if plan.errors or failed else 0
+
+
+def rollback(touched):
+    problems = []
+    for target in reversed(touched):
+        problems += restore(target)
+    return ("could not restore " + "; ".join(problems)) if problems else "earlier changes rolled back"
 
 
 def publish_all(plan):
-    """Publish in plan order. On a failure, restore every target this run touched
-    (newest first, each independently), keeping later edits by others."""
-    touched = []
+    """Publish targets in order. On a failure or a termination signal, restore
+    every target this run touched (newest first, each independently), keeping
+    later edits by others. Signals are ignored while restoring."""
+    publish_plan(Plan(list(plan)))
+
+
+def publish_plan(plan):
+    """Publish plan.steps, then each client config on its own (a failure restores
+    only that client), then plan.finish(done). Returns {client: reason} for the
+    clients whose config failed. If no client succeeded, the steps are undone."""
+    touched, failed, done = [], {}, []
     try:
-        for target in plan:
-            touched.append(target)
-            publish(target)
+        with signals_as(raise_interrupted):
+            for target in plan.steps:
+                touched.append(target)
+                publish(target)
+            for client, target in plan.configs.items():
+                try:
+                    publish(target)
+                except (Refusal, OSError) as exc:
+                    with signals_as(signal.SIG_IGN):
+                        problems = restore(target)
+                    failed[client] = f"{exc}" + (f" ({'; '.join(problems)})" if problems else
+                                                 " (this client's changes rolled back)")
+                    continue
+                touched.append(target)
+                done.append(client)
+            if plan.configs and not done:
+                with signals_as(signal.SIG_IGN):
+                    rollback(touched)
+                return failed
+            for target in (plan.finish(done) if plan.finish else []):
+                touched.append(target)
+                publish(target)
     except (Refusal, OSError) as exc:
-        problems = []
-        for target in reversed(touched):
-            problems += restore(target)
-        state = ("could not restore " + "; ".join(problems)) if problems else "earlier changes rolled back"
+        with signals_as(signal.SIG_IGN):
+            state = rollback(touched)
         raise Refusal(f"{exc} ({state})") from None
+    except Interrupted as exc:
+        with signals_as(signal.SIG_IGN):
+            state = rollback(touched)
+        raise Interrupted(exc.signum, state) from None
+    return failed
 
 
 if __name__ == "__main__":
