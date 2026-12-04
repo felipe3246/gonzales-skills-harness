@@ -14,7 +14,7 @@ index; procedures live in skills, file-specific standards live in `rules/`.
 | `rules/<name>.md` | File-scoped project rules (`description` + `globs` frontmatter) |
 | `setup.sh` | The installer (user-scope copies + marked guidelines block) |
 | `hooks/` | Canonical hook scripts, `hook_io` library and `install_hooks.py` (see `hooks/README.md`) |
-| `agents/` | Planned canonical subagents (later phase) |
+| `agents/<name>.md` | Canonical subagents (neutral frontmatter + system prompt), projected by `scripts/sync_project_configs.py` |
 
 Note: `guidelines/AGENTS.md` is the *global* guidelines payload, not
 instructions for this repository.
@@ -28,13 +28,19 @@ instructions for this repository.
   `rules/` by `python3 scripts/sync_project_configs.py`. Files carrying the
   "Generated from rules/..." marker are overwritten or removed by the script;
   other files in those folders are left alone.
-- After changing `rules/`, run the script and commit the projections.
+- `.claude/agents/`, `.agents/agents/`, `.codex/agents/`, `.kiro/agents/`:
+  generated from `agents/` by the same script (marker on the first
+  frontmatter line, first TOML line, or start of the Kiro `prompt`). Other
+  agent files there are preserved; a foreign file declaring a generated
+  agent's name makes the script fail.
+- After changing `rules/` or `agents/`, run the script and commit the
+  projections.
 
 ## Verify before you claim done
 
 ```bash
 python3 -m unittest discover -s tests          # full suite (stdlib only)
-python3 scripts/sync_project_configs.py --check  # rule projections in sync
+python3 scripts/sync_project_configs.py --check  # rule and agent projections in sync
 /bin/bash -n setup.sh                           # macOS Bash 3.2 syntax
 ./setup.sh --all --dry-run                      # no mutations, no vendor CLIs
 ```

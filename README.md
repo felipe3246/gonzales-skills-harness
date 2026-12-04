@@ -20,6 +20,11 @@ catalog packages available for each client.
   principles, the `ub-mode` coding contract for implementation workflows,
   plus my additions), installed into each tool's global instruction file.
   Same rule: edit only here. See "Guidelines" below.
+- `agents/` — four canonical subagents (`researcher`, `coding-worker`,
+  `verifier`, `interface-designer`), projected into `.claude/agents/`,
+  `.agents/agents/`, `.codex/agents/` and `.kiro/agents/` by the same
+  script. Project scope only; `setup.sh` does not install them yet. See
+  "Subagents" below.
 - `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` point each client
   to the same project skills.
 - `hooks/` — deterministic hooks (git policy, canonical sources, diagram
@@ -105,6 +110,50 @@ over `~/.gemini/config/skills/`. In Kiro, check *Agent Skills*.
 
 `skills/reflect/` targets OpenCode and `oh-my-opencode-slim`. The project
 links and `setup.sh` cover the other 14 skills.
+
+## Subagents
+
+Each agent has one source, `agents/<name>.md`: a neutral frontmatter
+(`name`, `description`, `capabilities`) and a body that becomes the system
+prompt. `python3 scripts/sync_project_configs.py` writes the four native
+project files, and `--check` reports drift. Other agent files in those folders
+are preserved. If a file there declares one of these names, or a source uses a
+built-in agent name, the script fails.
+
+| Agent | Job | Capabilities | `ub-mode` |
+|---|---|---|---|
+| `researcher` | Primary-source research. Returns one cited Markdown report. The `research` skill saves it; without the agent, the skill keeps its old background-agent flow | `read`, `web` | No |
+| `coding-worker` | One scoped implementation change, with report and action log | `read`, `write`, `shell` | Contract and cleanup rule copied verbatim from `guidelines/AGENTS.md` |
+| `verifier` | Closes the `verification-planning` evidence path without editing the code under test | `read`, `shell` | Same as `coding-worker` |
+| `interface-designer` | One Design It Twice alternative (`codebase-design`) | `read` | No |
+
+All four inherit model and effort. Optional per-agent overrides are
+`claude-model`, `claude-effort`, `codex-model`, `codex-effort`, `kiro-model`
+and `antigravity-model`. None is set.
+
+| Client | Projection | Tools | Model and effort | Write limits |
+|---|---|---|---|---|
+| Claude Code | `.claude/agents/<name>.md` | `read`→`Read, Grep, Glob`, `web`→`WebFetch, WebSearch`, `write`→`Edit, Write`, `shell`→`Bash`. No `Agent`, so no nesting | `model: inherit`. No `effort`, so the session level applies | The tool list is enforced. `Bash` can still write |
+| Codex | `.codex/agents/<name>.toml` | No per-agent tool list. The child keeps the parent's tools | Omitted, so the parent's model and reasoning effort apply | Sandbox, approvals and MCP come from the parent, and an agent file cannot set `sandbox_mode`. Writes are blocked only when the parent session is read-only |
+| Kiro V3 | `.kiro/agents/<name>.json` | Tags `read`, `web`, `write`, `shell` | No documented inherit value, so an omitted `model` uses Kiro's default model. No effort field | Agents without `write` get a `fs_write` deny rule. As a subagent, the stricter of its own and the parent's policy applies (documented). The verifier's shell can still write |
+| Antigravity | `.agents/agents/<name>.md` | `read`→`read_file`, `web`→`search_web`, `write`→`edit_file, write_file`, `shell`→`run_command, manage_task` (mapping from the guide shipped in `agy` 1.5.13). `subagent: true`, `mainAgent: false` | `model` omitted, documented default `inherit`. No effort field | Documented allowlist. Subagents inherit the parent's command prefixes, directory scopes and sandbox. Not measured |
+
+[Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
+[Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) ·
+[Kiro agent configuration](https://kiro.dev/docs/custom-agents/configuration-reference/) ·
+[Antigravity subagents](https://antigravity.google/docs/subagents)
+
+Verification ran at commit `71eea18` in disposable profiles, on a scratch
+export of the commit. Local API mocks returned scripted replies, so these
+runs show discovery, the tools each subagent received, inheritance and the
+return channel. They do not show that a real model follows the prompts.
+
+| Client | Observed | Pending |
+|---|---|---|
+| Claude Code 2.1.334 | Headless `claude -p` with a Messages API mock. The `Agent` tool listed all four agents. `researcher` ran with `Read, WebFetch, WebSearch, Grep, Glob`, the parent's model and effort, and its body as the system prompt. Its Markdown reached the parent in the task notification, and no file was written. `verifier` received `Read, Bash` (this build offers no `Grep`/`Glob` alongside `Bash`) and ran `sync_project_configs.py --check`. Its `Write` call failed with "No such tool available". A `Bash` redirect wrote a scratch file because the parent allowed `Bash` | Interactive sessions and a real model |
+| Codex CLI 0.173.0 | `codex exec` with a Responses API mock. `spawn_agent` listed all four agents as `agent_type`, including the hyphenated names. Each child received its body as a developer message, plus the parent's model, sandbox and tools. The `researcher` report reached the parent in `subagent_notification`, and no file was written. `verifier` ran the sync check. Its shell write succeeded under `workspace-write` and failed under `-s read-only` with "operation not permitted" | A real model |
+| Kiro CLI 2.37.0 | Signed out, `kiro-cli agent upgrade --dry-run .kiro/agents` read the four files with 0 errors. It reported `coding-worker` as "already universal" and the other three as "v3-only", so the V2 engine skips them. `agent validate` and `agent list` require login | Discovery, activation and permissions in a signed-in V3 session |
+| Antigravity CLI 1.5.13 | Signed out, `agy agents` printed nothing, and the log reported "not logged into Antigravity" | Discovery, activation and tool limits |
 
 ## Guidelines
 

@@ -2,7 +2,7 @@
 """PreToolUse guard (project scope only): keep edits on the canonical sources.
 
 Denies write/edit tools that target generated rule projections
-(.claude/rules/, .agents/rules/, .kiro/steering/), the planned generated
+(.claude/rules/, .agents/rules/, .kiro/steering/), the generated
 subagent trees (.claude/agents/, .codex/agents/, .kiro/agents/,
 .agents/agents/) or anything under the skill symlink trees
 (.claude/skills/, .agents/skills/, .kiro/skills/). Paths are
