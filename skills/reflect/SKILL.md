@@ -13,8 +13,8 @@ proposes. **Nothing is written until the user approves each change.**
 
 Method based on Anthropic's [Steering Claude Code: when to use CLAUDE.md,
 skills, hooks, and subagents](https://claude.com/blog/steering-claude-code-skills-hooks-rules-subagents-and-more)
-(June 18, 2026), adapted here to `AGENTS.md` and the four clients this
-repository supports.
+(June 18, 2026), adapted for `AGENTS.md`, Claude Code, Codex, Kiro and
+Antigravity.
 
 ## Contract
 
@@ -60,8 +60,9 @@ Recommend a change only when confidence is high.
 ## 3. Choose the form (seven choices, plus no change)
 
 Choose **No change** (row 8) first for insufficient evidence or a workflow
-already covered by an effective mechanism. For a remaining gap, choose the
-smallest applicable form in rows 1–7.
+already covered by an effective mechanism. For a remaining gap, use rows 1–7
+to match the required trigger, scope and duration. When several forms fit,
+prefer the narrowest scope that delivers the required behavior.
 
 | # | Ask | Form | Holds |
 |---|---|---|---|
@@ -80,14 +81,15 @@ team policy goes in the project.
 **Check the target client.** In the repository that ships this skill, consult
 the support matrix in `README.md` and the definitions in `rules/`. In other
 projects, use capabilities observed in the active client and check its official
-documentation when support is uncertain. This repository uses a pointer in
-`AGENTS.md` for file-specific guidance in Codex. Output styles and
+documentation when support is uncertain. For example, `gonzales-skills-harness`
+uses a pointer in `AGENTS.md` for file-specific guidance in Codex. Output styles and
 `--append-system-prompt` are Claude Code options. Keep a one-off instruction
 in the task request when the client lacks an equivalent flag.
 
 ## 4. Check the five anti-patterns
 
-Each is a sign the form is wrong. The examples come from this repository.
+The examples illustrate choices made in `gonzales-skills-harness`, the
+repository that ships this skill. Check the active project for its own evidence.
 
 1. **Automation written as prose.** "Always run X after Y" in instructions
    relies on the model remembering. Example: `skills/drawio` tells the model
@@ -100,20 +102,22 @@ Each is a sign the form is wrong. The examples come from this repository.
    `AGENTS.md`; `hooks/scripts/guard_git_policy.py` is what blocks the
    trailer and stops the push once its hook is installed.
 3. **A long procedure in the root file.** A runbook in `AGENTS.md` is paid
-   for in every session. Example: this repository's root `AGENTS.md` stays a
+   for in every session. Example: the harness's root `AGENTS.md` stays a
    short index; procedures live in skills such as `verification-planning`
    and `ub-mode`.
 4. **A file-specific rule without a path scope.** Example: the Bash 3.2
    installer rules live in `rules/setup-installer.md` with `globs` for
    `setup.sh` and `tests/test_setup.py`, not in the always-loaded root file
    (Codex, without glob rules, gets a short pointer instead).
-5. **A personal preference committed as team policy.** Example: `CLAUDE.md`
-   is ignored by Git here because it holds personal instructions, and the
-   shared guidelines are installed in each user's own scope.
+5. **A personal preference committed as team policy.** Example: the harness
+   ignores `CLAUDE.md` in Git because it holds personal instructions. Its
+   installer puts the shared guidelines in each user's own scope.
 
 ## 5. Propose, then wait
 
-Unless the user already named a specific edit, present the proposal and stop:
+A named topic or file sets the focus of the review. Apply only changes the
+user explicitly asked you to apply. Present any other proposals and wait
+for approval.
 
 ```text
 Findings

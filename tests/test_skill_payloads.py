@@ -226,6 +226,15 @@ class SkillPayloadTests(unittest.TestCase):
         self.assertIn(validator.resolve(), targets)
         self.assertTrue(validator.is_file())
 
+    def test_encrypted_connector_style_survives_in_the_short_guide(self):
+        drawio = SKILLS / "drawio"
+        for path, row_start in ((drawio / "SKILL.md", "- **Connectors**"),
+                                (drawio / "references/aws-styles.md", "| Encrypted |")):
+            with self.subTest(path=path):
+                row = next(line for line in path.read_text(encoding="utf-8").splitlines()
+                           if line.startswith(row_start))
+                self.assertRegex(row.lower(), r"encrypted.*endarrow=classic;endfill=1")
+
     def test_ub_mode_keeps_gate_thresholds_and_links_the_tool_detail(self):
         body = (SKILLS / "ub-mode" / "SKILL.md").read_text(encoding="utf-8")
         reference = (SKILLS / "ub-mode" / "references" / "quality-gates.md").read_text(
@@ -296,6 +305,7 @@ class ReflectSkillTests(unittest.TestCase):
 
     def test_lists_five_anti_patterns_with_local_examples(self):
         section = self.body[self.body.index("## 4."):self.body.index("## 5.")]
+        self.assertIn("gonzales-skills-harness", section.split("\n1.", 1)[0])
         self.assertEqual(len(re.findall(r"^\d\. \*\*", section, flags=re.M)), 5)
         for example in ("validate-drawio.sh", "Co-Authored-By:", "`main`",
                         "rules/setup-installer.md", "`CLAUDE.md`"):
@@ -308,6 +318,7 @@ class ReflectSkillTests(unittest.TestCase):
         flat = " ".join(self.body.split())
         self.assertIn("Nothing is written until the user approves each change.", flat)
         self.assertIn("Apply which of the recommended changes?", flat)
+        self.assertIn("explicitly asked you to apply", flat)
 
 
 class GlobalGuidelinesTests(unittest.TestCase):
