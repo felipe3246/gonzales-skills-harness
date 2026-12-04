@@ -1,6 +1,6 @@
 ---
 # Generated from agents/researcher.md by scripts/sync_project_configs.py. Edit the source and re-run the script.
-name: researcher
+name: "researcher"
 description: "Read-only research subagent. Investigates one question against primary sources (official docs, source code, specs, first-party APIs) in an isolated context and returns one cited Markdown report for the caller to save. Use for docs or API fact-finding and reading legwork."
 tools: ["read_file", "search_web"]
 subagent: true

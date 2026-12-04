@@ -1,6 +1,6 @@
 ---
 # Generated from agents/verifier.md by scripts/sync_project_configs.py. Edit the source and re-run the script.
-name: verifier
+name: "verifier"
 description: "Verification subagent that closes an evidence path in a clean context. Runs the planned checks, audits for regressions and reports what was measured, without editing the code under test. Use after an implementation, or to confirm a claim before calling work done."
 tools: ["read_file", "run_command", "manage_task"]
 subagent: true

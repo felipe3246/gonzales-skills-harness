@@ -77,18 +77,21 @@ CAPABILITY_TOOLS = {
     "write": (("Edit", "Write"), ("edit_file", "write_file")),
     "shell": (("Bash",), ("run_command", "manage_task")),
 }
-# Optional per-client overrides. None = any non-empty model ID.
+# Optional per-client overrides. None = any non-empty string: model IDs, and
+# Codex reasoning effort, which 0.173.0 parses as an open non-empty string
+# (codex-rs/protocol/src/openai_models.rs, ReasoningEffort::Custom).
 OVERRIDES = {
     "claude-model": None,
     "claude-effort": ("low", "medium", "high", "xhigh", "max"),
     "codex-model": None,
-    "codex-effort": ("low", "medium", "high", "xhigh", "max", "ultra"),
+    "codex-effort": None,
     "kiro-model": None,
     "antigravity-model": ("flash", "pro"),
 }
 # Built-in agent names a project agent would shadow or be shadowed by.
 BUILTIN_AGENTS = {
-    "claude": ("general-purpose", "explore", "plan", "statusline-setup", "claude-code-guide"),
+    "claude": ("explore", "plan", "general-purpose", "claude", "statusline-setup",
+               "claude-code-guide", "web-fetch"),
     "codex": ("default", "worker", "explorer"),
     "antigravity": ("self", "browser", "research", "deepagent", "review-agent"),
 }
@@ -231,7 +234,7 @@ def render_agent(name, description, capabilities, overrides, body):
     marker = AGENT_MARKER.format(name=name)
     claude_tools = [tool for cap in capabilities for tool in CAPABILITY_TOOLS[cap][0]]
     agy_tools = [tool for cap in capabilities for tool in CAPABILITY_TOOLS[cap][1]]
-    head = [f"# {marker}", f"name: {name}", f"description: {quote(description)}"]
+    head = [f"# {marker}", f"name: {quote(name)}", f"description: {quote(description)}"]
 
     claude_model = quote(overrides["claude-model"]) if "claude-model" in overrides else "inherit"
     claude = head + [f"tools: {', '.join(claude_tools)}", f"model: {claude_model}"]
@@ -282,29 +285,120 @@ def agent_owned(path):
     return isinstance(prompt, str) and prompt.startswith(f"<!-- {marker} -->\n")
 
 
-def declared_agent_name(path):
-    """Agent name a client would read from a foreign file (lenient, never raises)."""
+TOML_STRING = re.compile(r""""((?:[^"\\]|\\.)*)"|'([^']*)'""")
+
+
+def flow_string(match):
+    """Decode a quoted-string match (double quotes keep their escapes)."""
+    if match.group(1) is None:
+        return match.group(2)
+    try:
+        return json.loads('"' + match.group(1) + '"')
+    except ValueError:
+        return match.group(1)
+
+
+def yaml_root_value(text, key):
+    """Root-level flow scalar `key` of a YAML frontmatter block, or None.
+
+    Indented keys are nested and block-scalar content is indented, so only a
+    line starting with `key:` counts. Plain values drop a trailing comment.
+    """
+    lines = text.split("\n")
+    if lines[0].rstrip("\r") != "---":
+        return None
+    for line in lines[1:]:
+        line = line.rstrip("\r")
+        if line in ("---", "..."):
+            return None
+        rest = line[len(key) + 1:]
+        if line.startswith(key + ":") and rest[:1] in ("", " ", "\t"):
+            rest = rest.strip()
+            if rest[:1] == "'":
+                match = re.match(r"'((?:[^']|'')*)'", rest)
+                return match.group(1).replace("''", "'") if match else None
+            if rest[:1] == '"':
+                match = TOML_STRING.match(rest)
+                return flow_string(match) if match else None
+            return re.split(r"\s#", rest, maxsplit=1)[0].strip() or None
+    return None
+
+
+def toml_root_value(text, key):
+    """Root-table string `key` of a TOML document, or None.
+
+    Stops at the first [table] header, skips multi-line strings and the lines
+    of multi-line arrays or inline tables, and accepts bare or quoted keys.
+    """
+    closing, depth = None, 0
+    for line in text.split("\n"):
+        if closing:
+            closing = None if closing in line else closing
+            continue
+        code = TOML_STRING.sub('""', line).split("#", 1)[0].strip()
+        if depth:
+            depth += code.count("[") + code.count("{") - code.count("]") - code.count("}")
+            continue
+        if code.startswith("["):
+            return None
+        name, equals, value = line.partition("=")
+        value = value.strip()
+        if not equals:
+            continue
+        triple = value[:3]
+        if triple in ('"""', "\'\'\'"):
+            closing = triple if value.count(triple) == 1 else None
+            continue
+        if value[:1] in "[{":
+            rhs = code.partition("=")[2]
+            depth = rhs.count("[") + rhs.count("{") - rhs.count("]") - rhs.count("}")
+            continue
+        match = TOML_STRING.match(value)
+        if name.strip() in (key, f'"{key}"', f"'{key}'") and match:
+            return flow_string(match)
+    return None
+
+
+def discovered_agent_files(root, target_dir):
+    """Agent files the client itself scans in target_dir.
+
+    Claude Code scans .claude/agents/ recursively for Markdown (docs); Codex
+    0.173.0 walks .codex/agents/ for *.toml (codex-rs/agent-roles/src/
+    discovery.rs); Antigravity documents <name>.md and <name>/agent.md; Kiro
+    documents JSON and Markdown agents in .kiro/agents/ (subfolders are not
+    documented, so they are not scanned).
+    """
+    base = root / target_dir
+    if target_dir in (".claude/agents", ".codex/agents"):
+        suffix = ".md" if target_dir == ".claude/agents" else ".toml"
+        found = [Path(folder) / name for folder, _, names in os.walk(base)
+                 for name in names if name.endswith(suffix)]
+    elif target_dir == ".agents/agents":
+        found = list(base.glob("*.md")) + list(base.glob("*/agent.md"))
+    else:
+        found = list(base.glob("*.json")) + list(base.glob("*.md"))
+    return sorted(path for path in found if path.is_file())
+
+
+def declared_agent_name(target_dir, path):
+    """Root-level agent name the client reads from a foreign file (never raises)."""
     try:
         text = path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return None
-    fallback = path.parent.name if path.name == "agent.md" else path.stem
+    if path.suffix == ".toml":
+        return toml_root_value(text, "name")
     if path.suffix == ".json":
         try:
             data = json.loads(text)
         except ValueError:
-            return fallback
+            return None
         name = data.get("name") if isinstance(data, dict) else None
-        return name if isinstance(name, str) and name else fallback
-    if path.suffix == ".toml":
-        match = re.search(r"""(?m)^name\s*=\s*["']([^"']*)["']""", text)
-        return match.group(1) if match else None
-    lines = text.split("\n")
-    if lines[0] == "---" and "---" in lines[1:]:
-        for line in lines[1:lines.index("---", 1)]:
-            if line.startswith("name:"):
-                return line[5:].strip().strip("\"'") or fallback
-    return fallback
+        return name if isinstance(name, str) and name else path.stem
+    name = yaml_root_value(text, "name")
+    if name or target_dir == ".claude/agents":
+        return name
+    return path.parent.name if path.name == "agent.md" else path.stem
 
 
 def is_owned(path):
@@ -401,16 +495,14 @@ def agent_name_collisions(root, expected):
     names = {Path(rel).stem for rel in expected if Path(rel).parent.as_posix() in AGENT_DIRS}
     errors = []
     for target_dir in AGENT_DIRS:
-        for dirpath, _, filenames in os.walk(root / target_dir):
-            for filename in sorted(filenames):
-                path = Path(dirpath) / filename
-                rel = path.relative_to(root).as_posix()
-                if rel in expected or path.suffix not in (".md", ".toml", ".json"):
-                    continue
-                declared = declared_agent_name(path)
-                if declared in names:
-                    errors.append(f"{rel}: declares agent '{declared}', which agents/{declared}.md"
-                                  " generates; rename or move it")
+        for path in discovered_agent_files(root, target_dir):
+            rel = path.relative_to(root).as_posix()
+            if rel in expected:
+                continue
+            declared = declared_agent_name(target_dir, path)
+            if declared in names:
+                errors.append(f"{rel}: declares agent '{declared}', which agents/{declared}.md"
+                              " generates; rename or move it")
     return errors
 
 

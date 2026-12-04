@@ -1,6 +1,6 @@
 ---
 # Generated from agents/interface-designer.md by scripts/sync_project_configs.py. Edit the source and re-run the script.
-name: interface-designer
+name: "interface-designer"
 description: "Read-only design subagent for Design It Twice. Proposes one radically different interface for a deepening candidate under the design constraint in its brief, using the codebase-design vocabulary, and returns the proposal without writing code. Use for the parallel alternatives in codebase-design."
 tools: Read, Grep, Glob
 model: inherit

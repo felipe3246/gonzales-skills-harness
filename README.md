@@ -117,8 +117,27 @@ Each agent has one source, `agents/<name>.md`: a neutral frontmatter
 (`name`, `description`, `capabilities`) and a body that becomes the system
 prompt. `python3 scripts/sync_project_configs.py` writes the four native
 project files, and `--check` reports drift. Other agent files in those folders
-are preserved. If a file there declares one of these names, or a source uses a
-built-in agent name, the script fails.
+are preserved. The script fails if a file there declares one of these names, or
+if a source uses a built-in agent name.
+
+- **Files scanned for names.** Only the files each client loads count:
+  - Claude Code: `**/*.md` in `.claude/agents/`, identified by `name` alone.
+  - Codex 0.173.0: `**/*.toml` in `.codex/agents/`, identified by the top-level
+    `name`. Its loader keeps the first file in sorted order and only warns about
+    the rest.
+  - Antigravity: `*.md` and `*/agent.md` in `.agents/agents/`.
+  - Kiro: `*.json` and `*.md` in `.kiro/agents/`.
+
+  Antigravity and Kiro fall back to the file or folder name. Kiro subfolders
+  are not scanned because none are documented. Only root-level `name` keys
+  count; a `name` nested in a table, mapping or string does not.
+- **Reserved built-in names.** Claude Code: `Explore`, `Plan`,
+  `general-purpose`, `claude`, `statusline-setup`, `claude-code-guide`,
+  `web-fetch`. Codex: `default`, `worker`, `explorer`. Antigravity: `self`,
+  `browser`, `research`, `deepagent`, `review-agent`. No Kiro built-ins are
+  reserved because none are documented.
+- **Not checked.** Roles declared in Codex `config.toml` under `[agents]`,
+  agents at user or managed scope, and the `--agents` flag.
 
 | Agent | Job | Capabilities | `ub-mode` |
 |---|---|---|---|
@@ -147,6 +166,9 @@ Verification ran at commit `71eea18` in disposable profiles, on a scratch
 export of the commit. Local API mocks returned scripted replies, so these
 runs show discovery, the tools each subagent received, inheritance and the
 return channel. They do not show that a real model follows the prompts.
+A later commit changed the Markdown projections to quote `name` as a string.
+The CLI runs were not repeated after that change. Ruby Psych, `tomllib` and
+`json` parsed all 16 files to the same definitions before and after it.
 
 | Client | Observed | Pending |
 |---|---|---|

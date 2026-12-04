@@ -7,6 +7,7 @@ from pathlib import Path
 import json
 import os
 import re
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -90,6 +91,22 @@ def frontmatter(text):
     return fields, "\n".join(lines[end + 1:])
 
 
+def native_yaml(front):
+    """Parse YAML with an installed native parser (PyYAML or Ruby's Psych), else None."""
+    try:
+        import yaml
+        return yaml.safe_load(front)
+    except ImportError:
+        pass
+    ruby = shutil.which("ruby")
+    if ruby is None:
+        return None
+    script = 'require "yaml"; require "json"; puts JSON.dump(YAML.safe_load(STDIN.read))'
+    result = subprocess.run([ruby, "-e", script], input=front, capture_output=True,
+                            text=True, check=True)
+    return json.loads(result.stdout)
+
+
 def paragraph(text, opening):
     blocks = [block for block in text.split("\n\n") if block.lstrip().startswith(opening)]
     assert len(blocks) == 1, opening
@@ -130,11 +147,11 @@ class ProjectionFormatTests(Fixture):
         self.generate()
         body = "# Alpha\n\nDo the alpha thing.\n"
         self.assertEqual(self.read(".claude/agents/alpha.md"),
-                         "---\n# " + MARKER.format("alpha") + "\nname: alpha\n"
+                         "---\n# " + MARKER.format("alpha") + '\nname: "alpha"\n'
                          'description: "Alpha agent: reads things."\n'
                          "tools: Read, Grep, Glob, Bash\nmodel: inherit\n---\n\n" + body)
         self.assertEqual(self.read(".agents/agents/alpha.md"),
-                         "---\n# " + MARKER.format("alpha") + "\nname: alpha\n"
+                         "---\n# " + MARKER.format("alpha") + '\nname: "alpha"\n'
                          'description: "Alpha agent: reads things."\n'
                          'tools: ["read_file", "run_command", "manage_task"]\n'
                          "subagent: true\nmainAgent: false\n---\n\n" + body)
@@ -152,6 +169,22 @@ class ProjectionFormatTests(Fixture):
         })
         self.assertTrue(self.read(".kiro/agents/alpha.json").endswith("}\n"))
         self.assertEqual(run(self.root, "--check").returncode, 0)
+
+    def test_yaml_ambiguous_names_stay_strings(self):
+        (self.root / "agents/alpha.md").unlink()
+        for name in ("true", "null", "yes", "off"):
+            self.write(f"agents/{name}.md", SOURCE.replace("name: alpha", f"name: {name}"))
+        self.generate()
+        for name in ("true", "null", "yes", "off"):
+            for client in ("claude", "antigravity"):
+                text = self.read(CLIENT_FILES[client].format(name))
+                with self.subTest(name=name, client=client):
+                    self.assertIn(f'\nname: "{name}"\n', text)
+                    parsed = native_yaml(text.split("\n---\n", 1)[0][4:])
+                    if parsed is None:
+                        self.skipTest("no native YAML parser (PyYAML or ruby) installed")
+                    self.assertEqual(parsed["name"], name)
+                    self.assertIsInstance(parsed["description"], str)
 
     def test_projections_parse_as_native_syntax(self):
         self.write("agents/alpha.md", SOURCE.replace(
@@ -211,10 +244,20 @@ class ModelAndEffortTests(Fixture):
         antigravity, _ = frontmatter(self.read(files["antigravity"]))
         self.assertEqual(antigravity["model"], "flash")
 
+    def test_codex_effort_accepts_any_non_empty_value(self):
+        for value in ("none", "minimal", "ultra", "model-defined-effort"):
+            with self.subTest(value=value):
+                self.write("agents/alpha.md", SOURCE.replace(
+                    "capabilities:", f"codex-effort: {value}\ncapabilities:"))
+                self.generate()
+                self.assertIn(f'\nmodel_reasoning_effort = "{value}"\n',
+                              self.read(".codex/agents/alpha.toml"))
+
     def test_invalid_overrides_are_rejected(self):
         cases = {
             "bad claude effort": "claude-effort: extreme\n",
-            "bad codex effort": "codex-effort: none\n",
+            "claude effort uses Codex values": "claude-effort: minimal\n",
+            "empty codex effort": 'codex-effort: ""\n',
             "effort unsupported by kiro": "kiro-effort: high\n",
             "effort unsupported by antigravity": "antigravity-effort: high\n",
             "bad antigravity tier": "antigravity-model: huge\n",
@@ -255,7 +298,8 @@ class SourceValidationTests(Fixture):
                 self.assertFalse((self.root / ".claude/agents/alpha.md").exists())
 
     def test_builtin_agent_names_are_refused(self):
-        for name in ("worker", "explorer", "default", "research", "general-purpose", "plan"):
+        for name in ("worker", "explorer", "default", "research", "general-purpose", "plan",
+                     "explore", "claude", "web-fetch", "statusline-setup", "claude-code-guide"):
             with self.subTest(name=name):
                 (self.root / "agents").joinpath("alpha.md").unlink(missing_ok=True)
                 for path in (self.root / "agents").glob("*.md"):
@@ -302,24 +346,68 @@ class PreservationTests(Fixture):
                 self.assertEqual(self.read(rel), "hand written\n")
                 (self.root / rel).unlink()
 
+    def snapshot(self):
+        return {path.relative_to(self.root).as_posix(): path.read_bytes()
+                for path in sorted(self.root.rglob("*")) if path.is_file()}
+
     def test_same_name_elsewhere_is_a_collision(self):
         cases = {
             ".claude/agents/team/other.md": "---\nname: alpha\ndescription: x\n---\nx\n",
+            ".claude/agents/commented.md": "---\nname: alpha # role\ndescription: x\n---\nx\n",
+            ".claude/agents/quoted.md": "---\nname: 'alpha'\ndescription: x\n---\nx\n",
             ".agents/agents/alpha/agent.md": "---\ndescription: x\n---\nx\n",
+            ".agents/agents/other.md": '---\nname: "alpha"\ndescription: x\n---\nx\n',
             ".codex/agents/other.toml": 'name = "alpha"\ndescription = "x"\n',
+            ".codex/agents/indented.toml": '  name = "alpha"  # role\ndescription = "x"\n',
+            ".codex/agents/deep/literal.toml": "# notes\n'name' = 'alpha'\n",
+            ".codex/agents/arrays.toml": 'list = [\n  ["x"],\n]\nname = "alpha"\n',
             ".kiro/agents/alpha.md": "---\ndescription: x\n---\nx\n",
             ".kiro/agents/other.json": '{"name": "alpha"}\n',
         }
+        self.generate()
+        self.write("agents/alpha.md", SOURCE.replace("Do the alpha thing.", "Changed."))
         for rel, text in cases.items():
             with self.subTest(rel=rel):
                 self.write(rel, text)
+                before = self.snapshot()
                 for args in ((), ("--check",)):
                     result = run(self.root, *args)
                     self.assertEqual(result.returncode, 2, result.stdout + result.stderr)
                     self.assertIn(rel, result.stderr)
                     self.assertIn("alpha", result.stderr)
-                self.assertFalse((self.root / ".claude/agents/alpha.md").exists())
+                    self.assertEqual(self.snapshot(), before)
                 (self.root / rel).unlink()
+
+    def test_names_inside_strings_tables_or_unscanned_paths_do_not_collide(self):
+        cases = {
+            ".codex/agents/other.toml": 'description = "x"\ndeveloper_instructions = """\n'
+                                        'intro\nname = "alpha"\n"""\nname = "other"\n',
+            ".codex/agents/literal.toml": "notes = \'\'\'\nname = 'alpha'\n\'\'\'\n",
+            ".codex/agents/table.toml": 'description = "x"\n[mcp_servers.alpha]\nname = "alpha"\n',
+            ".codex/agents/inline.toml": 'meta = { name = "alpha" }\nlist = [\n  "x",\n]\n'
+                                         'name = "inline"\n',
+            ".codex/agents/alpha.md": "# maintainer notes\n",
+            ".codex/agents/alpha.json": '{"name": "alpha"}\n',
+            ".claude/agents/nested.md": "---\nname: nested\ndescription: |\n  name: alpha\n"
+                                        "meta:\n  name: alpha\n---\nname: alpha\n",
+            ".claude/agents/team/alpha.md": "# notes without frontmatter\n",
+            ".claude/agents/body.md": "---\ndescription: x\n---\nname: alpha\n",
+            ".claude/agents/plain.md": "---\nname:alpha\n---\nx\n",
+            ".claude/agents/alpha.toml": 'name = "alpha"\n',
+            ".agents/agents/team/notes.md": "---\nname: alpha\n---\nx\n",
+            ".agents/agents/alpha.json": '{"name": "alpha"}\n',
+            ".kiro/agents/sub/alpha.json": '{"name": "alpha"}\n',
+            ".kiro/agents/other.json": '{"name": "other", "meta": {"name": "alpha"}}\n',
+            ".kiro/agents/alpha.toml": 'name = "alpha"\n',
+        }
+        for rel, text in cases.items():
+            self.write(rel, text)
+        for args in ((), ("--check",), ()):
+            result = run(self.root, *args)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+        for rel, text in cases.items():
+            with self.subTest(rel=rel):
+                self.assertEqual((self.root / rel).read_bytes(), text.encode("utf-8"))
 
     def test_marker_in_a_foreign_body_does_not_grant_ownership(self):
         rel = ".claude/agents/notes.md"

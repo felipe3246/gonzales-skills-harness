@@ -1,6 +1,6 @@
 ---
 # Generated from agents/coding-worker.md by scripts/sync_project_configs.py. Edit the source and re-run the script.
-name: coding-worker
+name: "coding-worker"
 description: "Implementation subagent that follows the ub-mode contract. Implements, fixes or refactors one scoped change with tests first, cleans up its scratch, and reports the diff, evidence and action log. Use when delegating a bounded coding task."
 tools: Read, Grep, Glob, Edit, Write, Bash
 model: inherit
