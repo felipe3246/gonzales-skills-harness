@@ -69,8 +69,13 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   `installed.json`, which only decides when the published scripts can be
   removed.
   A published script that differs from `hooks/` is replaced only when
-  `installed.json` already exists in that folder; otherwise the run refuses
-  before writing anything, so another tool's files are never overwritten.
+  `installed.json` in that folder has the exact shape every version of
+  this installer wrote: `{"clients": {...}}` with at least one known
+  client, each mapped to its own list of profile hook names. Otherwise the
+  run refuses before writing anything, so another tool's files are never
+  overwritten. An `installed.json` of any other shape (another tool's file,
+  an empty `clients`, an unknown client or hook list) is refused with its
+  path in install, uninstall and `--dry-run` alike, and keeps its bytes.
   Byte-identical copies are adopted. Uninstall without `installed.json`
   removes only byte-identical copies.
   To move a profile installation, uninstall its clients using the original
@@ -97,6 +102,10 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
     run refuses.
 - **Preservation:** an Antigravity or Kiro hook the user disabled
   (`"enabled": false`) stays disabled.
+- **Malformed entries:** a matcher that is not a string, a command handler
+  whose `command` is not a string, or a Kiro hook whose `name` is not a
+  string is refused for that file, with its path; the file keeps its bytes,
+  and with `--per-client` the other clients go ahead.
 - **Before writing:** every target is read and validated. The run refuses
   (exit code 2, nothing written) on any of these:
   - malformed JSON or duplicate keys;
@@ -124,7 +133,13 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
     that edits the same files at the same moment.
 - **Signals:** SIGINT, SIGTERM or SIGHUP while publishing removes the run's
   temporary file, rolls back like a failure (signals are ignored while
-  restoring) and exits with 128 + the signal number.
+  restoring) and exits with 128 + the signal number. Each `mkdir`, temp
+  file creation, `os.replace` and `unlink` is booked together with the
+  record rollback needs; a signal that arrives inside that short window is
+  raised right after it, so no change goes untracked. Anywhere else,
+  including while waiting before a publish, the signal is raised at once.
+  A file someone edited after this run published it is left as is and
+  reported.
 - **`--per-client`** (used by `setup.sh`): the shared scripts are planned and
   published once, first. Each client's file is planned and published on its
   own: a refused client is printed as `refused [<client>]: …` and skipped, a
@@ -231,6 +246,12 @@ python3 hooks/install_hooks.py --project . --client claude --client codex   # ba
   installer's own `guard_git_policy` entry is removed and the project-only
   hooks (`guard_canonical_sources`) stay. Third-party entries and the
   profile files are not touched.
+- Canonical vs. explicitly disabled entries: the canonical project files
+  carry an enabled Git guard, and the opt-in removes it. In Kiro and
+  Antigravity, a project guard you set to `"enabled": false` is a choice,
+  not part of the canonical file: the opt-in keeps it in place, still
+  disabled (inert), and the next portable run keeps it disabled. No other
+  file records that choice. Claude Code and Codex have no `enabled` field.
 - Before writing anything, including in `--dry-run`, the run refuses unless
   `$HOME`'s profile file for each selected client registers the Git guard
   exactly as the profile installer generates it at the default scripts
