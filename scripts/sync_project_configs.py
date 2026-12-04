@@ -271,11 +271,16 @@ def render_agent(name, description, capabilities, overrides, body):
 
 def agent_owned(path):
     """True when the file carries its own agent marker in the format's marker slot."""
-    marker = AGENT_MARKER.format(name=path.stem)
     text = path.read_text(encoding="utf-8", errors="replace")
-    if path.suffix == ".md":
+    return agent_text_owned(path.stem, path.suffix, text)
+
+
+def agent_text_owned(stem, suffix, text):
+    """agent_owned for text already read (the profile installer reads bytes once)."""
+    marker = AGENT_MARKER.format(name=stem)
+    if suffix == ".md":
         return text.startswith(f"---\n# {marker}\n")
-    if path.suffix == ".toml":
+    if suffix == ".toml":
         return text.startswith(f"# {marker}\n")
     try:
         data = json.loads(text)
@@ -462,8 +467,9 @@ def yaml_name_value(value, following, root):
     return stripped(re.split(r"\s#", value, maxsplit=1)[0])
 
 
-def discovered_agent_files(root, target_dir):
-    """Agent files the client itself scans in target_dir.
+def discovered_agent_files(root, target_dir, base=None):
+    """Agent files the client itself scans in target_dir (or in base, a profile
+    folder laid out like target_dir).
 
     Claude Code scans .claude/agents/ recursively for Markdown (docs); Codex
     0.173.0 walks .codex/agents/ for *.toml (codex-rs/agent-roles/src/
@@ -471,7 +477,7 @@ def discovered_agent_files(root, target_dir):
     documents JSON and Markdown agents in .kiro/agents/ (subfolders are not
     documented, so they are not scanned).
     """
-    base = root / target_dir
+    base = root / target_dir if base is None else base
     if target_dir in (".claude/agents", ".codex/agents"):
         suffix = ".md" if target_dir == ".claude/agents" else ".toml"
         found = [Path(folder) / name for folder, _, names in os.walk(base)

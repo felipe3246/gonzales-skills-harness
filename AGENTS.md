@@ -12,7 +12,7 @@ index; procedures live in skills, file-specific standards live in `rules/`.
 | `skills/<name>/SKILL.md` (+ `references/`, `scripts/`, `agents/openai.yaml`) | One folder per skill |
 | `guidelines/AGENTS.md` | Global guidelines installed into every client's user scope |
 | `rules/<name>.md` | File-scoped project rules (`description` + `globs` frontmatter) |
-| `setup.sh` | The installer (user-scope copies + marked guidelines block) |
+| `setup.sh` | The installer (user-scope skill copies, marked guidelines block, subagents via `scripts/install_agents.py`, hooks via `hooks/install_hooks.py`) |
 | `hooks/` | Canonical hook scripts, `hook_io` library and `install_hooks.py` (see `hooks/README.md`) |
 | `agents/<name>.md` | Canonical subagents (neutral frontmatter + system prompt), projected by `scripts/sync_project_configs.py` |
 

@@ -9,6 +9,7 @@ import os
 import re
 from pathlib import Path
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -651,6 +652,197 @@ class ShellParserContractTest(TempDirTest):
         ))
 
 
+class ProfileGitGuardProjectModeTest(TempDirTest):
+    """hooks/install_hooks.py --project DIR --use-profile-git-guard, through the CLI."""
+
+    def setUp(self):
+        super().setUp()
+        self.home = self.tmp / "home"
+        self.home.mkdir()
+        self.project = self.tmp / "project"
+        self.project.mkdir()
+        self.env = {"HOME": str(self.home), "PATH": os.defpath, "LC_ALL": "C"}
+
+    def cli(self, *args, env=None):
+        return subprocess.run([sys.executable, "-B", str(HOOKS / "install_hooks.py"), *args],
+                              env=env or self.env, capture_output=True, text=True, timeout=60)
+
+    def project_mode(self, *extra, clients=CLIENTS):
+        args = ["--project", str(self.project)]
+        for client in clients:
+            args += ["--client", client]
+        return self.cli(*args, *extra)
+
+    def names(self, client):
+        """Managed hook names registered in the project file of client."""
+        path = self.project / install_hooks.PROJECT_FILES[client]
+        doc = json.loads(path.read_text())
+        if client == "kiro":
+            return sorted(h["name"] for h in doc["hooks"])
+        if client == "antigravity":
+            return sorted(k for k in doc if k.startswith("gonzales-harness-"))
+        return sorted(re.search(r"scripts/(\w+)\.py", h["command"]).group(1)
+                      for groups in doc["hooks"].values() for g in groups for h in g["hooks"]
+                      if "/hooks/scripts/" in h["command"])
+
+    def install_profile(self, *clients):
+        args = []
+        for client in clients:
+            args += ["--client", client]
+        result = self.cli("--home", str(self.home), *args)
+        self.assertEqual(result.returncode, 0, result.stderr)
+
+    def test_refused_before_writing_without_a_profile_guard(self):
+        for extra in ((), ("--dry-run",)):
+            with self.subTest(extra=extra):
+                result = self.project_mode("--use-profile-git-guard", *extra)
+                self.assertEqual(result.returncode, 2)
+                self.assertIn("the profile git guard cannot replace the project copy", result.stderr)
+                self.assertEqual(list(self.project.iterdir()), [])
+        self.install_profile("claude")
+        result = self.project_mode("--use-profile-git-guard", clients=("claude", "codex"))
+        self.assertEqual(result.returncode, 2)
+        self.assertIn("codex: ", result.stderr)
+        self.assertNotIn("claude: ", result.stderr)
+        self.assertEqual(list(self.project.iterdir()), [])
+
+    def test_disabled_or_unread_profile_guards_are_not_recognized(self):
+        self.install_profile(*CLIENTS)
+        settings = self.home / ".claude/settings.json"
+        doc = json.loads(settings.read_text())
+        settings.write_text(json.dumps(dict(doc, disableAllHooks=True)))
+        agy = self.home / ".gemini/config/hooks.json"
+        doc = json.loads(agy.read_text())
+        doc["gonzales-harness-guard-git-policy"]["enabled"] = False
+        agy.write_text(json.dumps(doc))
+        kiro = self.home / ".kiro/hooks/gonzales-harness-profile.json"
+        doc = json.loads(kiro.read_text())
+        doc["hooks"][0]["enabled"] = False
+        kiro.write_text(json.dumps(doc))
+        env = dict(self.env, CODEX_HOME=str(self.tmp / "other-codex"))
+        result = self.cli("--project", str(self.project), "--client", "all",
+                          "--use-profile-git-guard", env=env)
+        self.assertEqual(result.returncode, 2)
+        for client, reason in (("claude", "disableAllHooks"), ("codex", "CODEX_HOME points away"),
+                               ("kiro", "does not register"), ("antigravity", "does not register")):
+            self.assertIn(f"{client}: ", result.stderr)
+            self.assertIn(reason, result.stderr)
+        self.assertEqual(list(self.project.iterdir()), [])
+        (self.home / ".local/share/gonzales-harness/hooks/lib/hook_io.py").chmod(0)
+        result = self.project_mode("--use-profile-git-guard", clients=("codex",))
+        self.assertEqual(result.returncode, 2)
+        if not os.access(self.home / ".local/share/gonzales-harness/hooks/lib/hook_io.py", os.R_OK):
+            self.assertIn("hook_io.py is not readable", result.stderr)
+
+    def test_invalid_kiro_profile_schema_preserves_portable_project_guard(self):
+        self.install_profile("kiro")
+        self.assertEqual(self.project_mode(clients=("kiro",)).returncode, 0)
+        project = self.project / install_hooks.PROJECT_FILES["kiro"]
+        portable = project.read_bytes()
+        path = self.home / install_hooks.PROFILE_FILES["kiro"]
+        valid = json.loads(path.read_text())
+        for change in ({"hooks": None}, {"hooks": 5}, {"version": "v2"}):
+            with self.subTest(change=change):
+                path.write_text(json.dumps(dict(valid, **change)))
+                for extra in ((), ("--dry-run",)):
+                    result = self.project_mode("--use-profile-git-guard", *extra, clients=("kiro",))
+                    self.assertEqual(result.returncode, 2, result.stderr)
+                    self.assertIn(str(path), result.stderr)
+                    self.assertNotIn("Traceback", result.stderr)
+                    self.assertEqual(project.read_bytes(), portable)
+
+    def test_opt_in_keeps_project_only_hooks_third_party_and_profile_then_reverts(self):
+        pristine = self.tmp / "pristine"
+        pristine.mkdir()
+        self.install_profile(*CLIENTS)
+        profile_before = tree_state(self.home)
+        for root in (self.project, pristine):
+            path = root / ".claude/settings.json"
+            path.parent.mkdir()
+            path.write_text(json.dumps({"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [THIRD_PARTY]}]}}))
+        default = self.cli("--project", str(pristine), "--client", "all")
+        self.assertEqual(default.returncode, 0, default.stderr)
+        self.assertEqual(self.project_mode().returncode, 0)
+        for client in CLIENTS:
+            self.assertEqual(len(self.names(client)), 2, client)
+
+        dry = self.project_mode("--use-profile-git-guard", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertIn("would update", dry.stdout)
+        self.assertIn("Review and trust it in /hooks", dry.stdout)
+        result = self.project_mode("--use-profile-git-guard")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("codex: the profile git guard alone decides in this project", result.stdout)
+        for client in ("claude", "codex"):
+            self.assertEqual(self.names(client), ["guard_canonical_sources"], client)
+        self.assertEqual(self.names("kiro"), ["gonzales-harness-guard-canonical-sources"])
+        self.assertEqual(self.names("antigravity"), ["gonzales-harness-guard-canonical-sources"])
+        claude = json.loads((self.project / ".claude/settings.json").read_text())
+        self.assertIn(THIRD_PARTY, [h for g in claude["hooks"]["PreToolUse"] for h in g["hooks"]])
+        self.assertEqual(tree_state(self.home), profile_before)
+
+        state = tree_state(self.project)
+        again = self.project_mode("--use-profile-git-guard")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertEqual(again.stdout.count(": unchanged ("), 4)
+        self.assertEqual(tree_state(self.project), state)
+
+        back = self.project_mode()
+        self.assertEqual(back.returncode, 0, back.stderr)
+        for client in CLIENTS:
+            rel = install_hooks.PROJECT_FILES[client]
+            self.assertEqual((self.project / rel).read_bytes(), (pristine / rel).read_bytes(), client)
+        self.assertEqual(tree_state(self.home), profile_before)
+
+    def test_disabled_project_guards_stay_disabled_through_the_round_trip(self):
+        self.install_profile(*CLIENTS)
+        self.assertEqual(self.project_mode().returncode, 0)
+        kiro = self.project / install_hooks.PROJECT_FILES["kiro"]
+        doc = json.loads(kiro.read_text())
+        for hook in doc["hooks"]:
+            if hook["name"] == "gonzales-harness-guard-git-policy":
+                hook["enabled"] = False
+        kiro.write_text(json.dumps(doc, indent=2) + "\n")
+        agy = self.project / install_hooks.PROJECT_FILES["antigravity"]
+        doc = json.loads(agy.read_text())
+        doc["gonzales-harness-guard-git-policy"] = dict(
+            {"enabled": False}, **doc["gonzales-harness-guard-git-policy"])
+        agy.write_text(json.dumps(doc, indent=2) + "\n")
+        disabled = {client: (self.project / install_hooks.PROJECT_FILES[client]).read_bytes()
+                    for client in ("kiro", "antigravity")}
+        # Normalized by one portable run, the files are what the round trip must give back.
+        self.assertEqual(self.project_mode().returncode, 0)
+        portable = {c: (self.project / install_hooks.PROJECT_FILES[c]).read_bytes() for c in CLIENTS}
+
+        result = self.project_mode("--use-profile-git-guard")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # The disabled guards stay, inert; the enabled ones of Claude and Codex go.
+        self.assertEqual(self.names("kiro"), ["gonzales-harness-guard-canonical-sources",
+                                              "gonzales-harness-guard-git-policy"])
+        kiro_guard = [h for h in json.loads(kiro.read_text())["hooks"]
+                      if h["name"] == "gonzales-harness-guard-git-policy"]
+        self.assertEqual([h.get("enabled") for h in kiro_guard], [False])
+        self.assertIs(json.loads(agy.read_text())["gonzales-harness-guard-git-policy"]["enabled"],
+                      False)
+        for client in ("claude", "codex"):
+            self.assertEqual(self.names(client), ["guard_canonical_sources"], client)
+
+        self.assertEqual(self.project_mode().returncode, 0)
+        for client in CLIENTS:
+            rel = install_hooks.PROJECT_FILES[client]
+            self.assertEqual((self.project / rel).read_bytes(), portable[client], client)
+        for client in ("kiro", "antigravity"):
+            self.assertEqual(json.loads(portable[client]), json.loads(disabled[client]), client)
+
+    def test_flag_needs_project_scope_and_install(self):
+        for args in (("--client", "claude", "--use-profile-git-guard"),
+                     ("--project", str(self.project), "--client", "claude", "--uninstall",
+                      "--use-profile-git-guard")):
+            result = self.cli(*args)
+            self.assertEqual(result.returncode, 2)
+            self.assertIn("--use-profile-git-guard needs --project", result.stderr)
+
+
 class InstallerTest(TempDirTest):
     def setUp(self):
         super().setUp()
@@ -899,6 +1091,10 @@ class InstallerTest(TempDirTest):
         stale = self.scripts / "scripts/guard_git_policy.py"
         stale.parent.mkdir(parents=True)
         stale.write_text("# older published version\n")
+        # An earlier install records itself; without it the old script is not ours.
+        (self.scripts / "installed.json").write_text(json.dumps({"clients": {"claude": [
+            "guard_git_policy", "validate_diagram_output", "precompact_snapshot",
+            "check_scratch_cleanup"]}}))
         before = self.contents()
         codex = self.home / CONFIG["codex"]
         for failure in (OSError("disk full"), install_hooks.Refusal("simulated refusal")):
@@ -911,6 +1107,319 @@ class InstallerTest(TempDirTest):
                 self.assertEqual(code, 2)
                 self.assertIn("rolled back", err)
                 self.assertEqual(self.contents(), before)
+
+    # -------------------------------------------- shared scripts, signals, modes
+
+    def test_hook_publication_honors_umask_and_preserves_existing_script_mode(self):
+        original = os.umask(0o077)
+        self.addCleanup(os.umask, original)
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        script = self.scripts / "scripts/guard_git_policy.py"
+        for path, mode in ((self.home / CONFIG["claude"], 0o600),
+                           (self.scripts / "lib/hook_io.py", 0o600),
+                           (self.scripts / "installed.json", 0o600), (script, 0o700)):
+            with self.subTest(path=path):
+                self.assertEqual(path.stat().st_mode & 0o777, mode)
+        script.write_text("# previous release\n")
+        script.chmod(0o700)
+        os.umask(0o022)
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(script.stat().st_mode & 0o777, 0o700)
+
+    def test_publication_keeps_an_inherited_ignored_hangup(self):
+        previous = signal.signal(signal.SIGHUP, signal.SIG_IGN)
+        self.addCleanup(signal.signal, signal.SIGHUP, previous)
+        install_hooks.BEFORE_PUBLISH = lambda _path: os.kill(os.getpid(), signal.SIGHUP)
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        self.assertTrue((self.home / CONFIG["claude"]).is_file())
+        self.assertEqual(signal.getsignal(signal.SIGHUP), signal.SIG_IGN)
+
+    def test_foreign_hook_scripts_without_a_manifest_are_refused_before_any_write(self):
+        foreign = self.scripts / "lib/hook_io.py"
+        foreign.parent.mkdir(parents=True)
+        foreign.write_bytes(b"# someone else's library\n")
+        before = tree_state(self.home)
+        for extra in ((), ("--per-client",), ("--dry-run",), ("--per-client", "--dry-run")):
+            with self.subTest(extra=extra):
+                code, _, err = self.install("--client", "all", *extra)
+                self.assertEqual(code, 2)
+                self.assertIn("lib/hook_io.py differs from hooks/lib/hook_io.py and no installed.json",
+                              err)
+                self.assertEqual(tree_state(self.home), before)
+        # Uninstall without evidence of ownership keeps the foreign file.
+        code, _, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(foreign.read_bytes(), b"# someone else's library\n")
+
+    def test_identical_copies_are_adopted_and_recorded_updates_still_apply(self):
+        for rel, source, _mode in install_hooks.script_sources():
+            path = self.scripts / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(source.read_bytes())
+        code, out, err = self.install("--client", "codex")
+        self.assertEqual(code, 0, err)
+        self.assertIn("lib/hook_io.py: unchanged (hook script)", out)
+        self.assertEqual(list(json.loads((self.scripts / "installed.json").read_text())["clients"]),
+                         ["codex"])
+        stale = self.scripts / "scripts/guard_git_policy.py"
+        stale.write_text("# older published version\n")
+        code, out, err = self.install("--client", "codex")
+        self.assertEqual(code, 0, err)
+        self.assertIn("scripts/guard_git_policy.py: update (hook script)", out)
+        self.assertEqual(stale.read_bytes(), (SCRIPTS / "guard_git_policy.py").read_bytes())
+
+    def test_uninstall_without_manifest_removes_only_identical_copies(self):
+        for rel, source, _mode in install_hooks.script_sources():
+            path = self.scripts / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(source.read_bytes())
+        edited = self.scripts / "scripts/precompact_snapshot.py"
+        edited.write_text("# local edit\n")
+        code, _, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual(code, 0, err)
+        remaining = sorted(str(p.relative_to(self.scripts)) for p in self.scripts.rglob("*.py"))
+        self.assertEqual(remaining, ["scripts/precompact_snapshot.py"])
+
+    def test_unwritable_folder_is_refused_in_dry_run_and_real_run(self):
+        locked = self.home / ".kiro"
+        locked.mkdir()
+        locked.chmod(0o555)
+        self.addCleanup(locked.chmod, 0o755)
+        if os.access(locked, os.W_OK):
+            self.skipTest("process privileges bypass folder permissions")
+        before = tree_state(self.home)
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra):
+                code, _, err = self.install("--client", "kiro", *extra)
+                self.assertEqual(code, 2)
+                self.assertIn(f"{locked} is not writable and searchable; cannot create", err)
+                self.assertEqual(tree_state(self.home), before)
+
+    def test_per_client_mode_plans_shared_files_once_and_isolates_failures(self):
+        bad = self.home / CONFIG["codex"]
+        bad.parent.mkdir(parents=True)
+        bad.write_text("{not json")
+        locked = self.home / ".kiro"
+        locked.mkdir()
+        locked.chmod(0o555)
+        self.addCleanup(locked.chmod, 0o755)
+        before = tree_state(self.home)
+        code, out, err = self.install("--client", "all", "--per-client", "--dry-run")
+        self.assertEqual(code, 2)
+        self.assertEqual(tree_state(self.home), before)
+        self.assertEqual(out.count("lib/hook_io.py: would create"), 1)
+        self.assertEqual(out.count("installed.json: would create"), 1)
+        self.assertIn("refused [codex]: ", err)
+        self.assertIn("malformed JSON", err)
+        if not os.access(locked, os.W_OK):
+            self.assertIn("refused [kiro]: ", err)
+        self.assertNotIn("refused [claude]", err)
+        dry = out
+
+        code, out, err = self.install("--client", "all", "--per-client")
+        self.assertEqual(code, 2)
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertEqual(bad.read_text(), "{not json")
+        manifest = json.loads((self.scripts / "installed.json").read_text())
+        expected = ["claude", "antigravity"] if not os.access(locked, os.W_OK) else \
+            ["claude", "kiro", "antigravity"]
+        self.assertEqual(list(manifest["clients"]), expected)
+        self.assertTrue(self.managed_commands("claude", "PreToolUse"))
+
+    def test_per_client_publish_failure_restores_only_that_client(self):
+        codex = self.home / CONFIG["codex"]
+
+        def explode(target):
+            if target == codex:
+                raise OSError("disk full")
+        install_hooks.BEFORE_PUBLISH = explode
+        code, _, err = self.install("--client", "claude", "--client", "codex", "--per-client")
+        self.assertEqual(code, 2)
+        self.assertIn("refused [codex]: disk full", err)
+        self.assertFalse(codex.exists())
+        self.assertEqual(list(json.loads((self.scripts / "installed.json").read_text())["clients"]),
+                         ["claude"])
+        install_hooks.BEFORE_PUBLISH = lambda target: (_ for _ in ()).throw(OSError("full"))
+        before = tree_state(self.home)
+        code, _, err = self.install("--client", "codex", "--client", "kiro", "--per-client")
+        self.assertEqual(code, 2)
+        self.assertIn("rolled back", err)
+        self.assertEqual({k: v[:2] for k, v in tree_state(self.home).items()},
+                         {k: v[:2] for k, v in before.items()})
+
+    def test_termination_signal_while_publishing_leaves_no_temp_and_rolls_back(self):
+        for client in ("claude", "codex"):
+            self.seed_third_party(client)
+        before = self.contents()
+        runner = self.tmp / "runner.py"
+        runner.write_text(
+            "import os, signal, sys\n"
+            "signal.signal(signal.SIGHUP, signal.SIG_DFL)\n"
+            f"sys.path.insert(0, {str(HOOKS)!r})\n"
+            "import install_hooks\n"
+            f"target = {str(self.home / CONFIG['codex'])!r}\n"
+            "def stop(path):\n"
+            "    if str(path) == target:\n"
+            "        assert any(p.endswith('.tmp') for p in os.listdir(os.path.dirname(target)))\n"
+            "        os.kill(os.getpid(), int(sys.argv[1]))\n"
+            "install_hooks.BEFORE_PUBLISH = stop\n"
+            "sys.exit(install_hooks.main(sys.argv[2:]))\n")
+        for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+            for extra in ((), ("--per-client",)):
+                with self.subTest(sig=sig.name, extra=extra):
+                    result = subprocess.run(
+                        [sys.executable, "-B", str(runner), str(int(sig)), "--home", str(self.home),
+                         "--client", "claude", "--client", "codex", *extra],
+                        capture_output=True, text=True, timeout=60)
+                    self.assertEqual(result.returncode, 128 + sig, result.stderr)
+                    self.assertIn(f"interrupted by signal {int(sig)} (earlier changes rolled back)",
+                                  result.stderr)
+                    self.assertEqual(self.contents(), before)
+                    self.assertEqual([p for p in self.home.rglob("*") if p.name.endswith(".tmp")], [])
+        code, _, err = self.install("--client", "claude", "--client", "codex")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(self.install("--client", "claude", "--client", "codex")[1].count("unchanged"),
+                         len(install_hooks.script_sources()) + 3)
+
+    # ------------------------------------------- signals at mutation boundaries
+
+    def boundary_runner(self):
+        """A real process: the AT_MUTATION seam sends SIGTERM to itself right after
+        the named mutation, optionally after editing the target first."""
+        runner = self.tmp / "boundary.py"
+        runner.write_text(
+            "import os, signal, sys\n"
+            f"sys.path.insert(0, {str(HOOKS)!r})\n"
+            f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
+            "import install_hooks, install_agents\n"
+            "kind, name, edit, module = sys.argv[1:5]\n"
+            "def seam(k, path):\n"
+            "    base = os.path.basename(str(path))\n"
+            "    if k == kind and (base == name or base.startswith('.' + name + '.')):\n"
+            "        if edit == 'edit':\n"
+            "            with open(path, 'a') as handle:\n"
+            "                handle.write('\\n')\n"
+            "        os.kill(os.getpid(), signal.SIGTERM)\n"
+            "install_hooks.AT_MUTATION = seam\n"
+            "main = install_agents.main if module == 'agents' else install_hooks.main\n"
+            "sys.exit(main(sys.argv[5:]))\n")
+        return runner
+
+    def run_boundary(self, kind, name, *args, edit="", module="hooks"):
+        return subprocess.run(
+            [sys.executable, "-B", str(self.boundary_runner()), kind, name, edit or "-", module,
+             "--home", str(self.home), *args], capture_output=True, text=True, timeout=60)
+
+    def temps(self):
+        return [p for p in self.home.rglob("*") if p.name.endswith(".tmp")]
+
+    def test_signal_right_after_each_mutation_is_rolled_back_exactly(self):
+        self.seed_third_party("claude")
+        cases = (
+            ("mkstemp", "settings.json", ("--client", "claude")),
+            ("replace", "settings.json", ("--client", "claude")),
+            ("replace", "hooks.json", ("--client", "claude", "--client", "codex", "--per-client")),
+            ("mkstemp", "hooks.json", ("--client", "claude", "--client", "codex", "--per-client")),
+            ("mkdir", ".local", ("--client", "kiro")),
+            ("replace", "installed.json", ("--client", "antigravity", "--per-client")),
+        )
+        for kind, name, args in cases:
+            with self.subTest(kind=kind, name=name, args=args):
+                before = self.contents()
+                result = self.run_boundary(kind, name, *args)
+                self.assertEqual(result.returncode, 143, result.stderr)
+                self.assertIn("interrupted by signal 15 (earlier changes rolled back)", result.stderr)
+                self.assertEqual(self.contents(), before)
+                self.assertEqual(self.temps(), [])
+
+    def test_signal_right_after_an_unlink_restores_the_file(self):
+        self.assertEqual(self.install("--client", "codex")[0], 0)
+        before = self.contents()
+        result = self.run_boundary("unlink", "guard_git_policy.py", "--client", "codex", "--uninstall")
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assertEqual(self.contents(), before)
+        self.assertEqual(self.temps(), [])
+
+    def test_a_later_edit_is_kept_and_reported_after_a_signal(self):
+        result = self.run_boundary("replace", "settings.json", "--client", "claude", edit="edit")
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assertIn("settings.json: changed after publish; left as is", result.stderr)
+        self.assertTrue((self.home / CONFIG["claude"]).read_text().endswith("\n\n"))
+        self.assertFalse((self.scripts / "lib/hook_io.py").exists())
+        self.assertEqual(self.temps(), [])
+
+    def test_signal_after_a_subagent_replace_rolls_back_the_agents(self):
+        for kind in ("mkstemp", "replace"):
+            with self.subTest(kind=kind):
+                result = self.run_boundary(kind, "researcher.md", "--client", "claude", module="agents")
+                self.assertEqual(result.returncode, 143, result.stderr)
+                self.assertEqual(sorted(self.home.rglob("*")), [])
+
+    # ------------------------------------------- manifest ownership and shapes
+
+    def test_foreign_or_invalid_manifests_never_authorize_a_change(self):
+        library = self.scripts / "lib/hook_io.py"
+        manifests = ('{"owner": "fixture"}', '{"clients": {}}', '{"clients": {"claude": []}}',
+                     '{"clients": {"claude": ["guard_git_policy"]}}',
+                     '{"clients": {"mystery": []}}', '{"clients": {"mystery": null}}',
+                     '{"clients": [], "x": 1}')
+        for manifest in manifests:
+            for args in (("--client", "claude"), ("--client", "claude", "--dry-run"),
+                         ("--client", "all", "--per-client"), ("--client", "claude", "--uninstall")):
+                with self.subTest(manifest=manifest, args=args):
+                    shutil.rmtree(self.home)
+                    library.parent.mkdir(parents=True)
+                    library.write_text("# another tool\n")
+                    (self.scripts / "installed.json").write_text(manifest)
+                    before = tree_state(self.home)
+                    code, _, err = self.install(*args)
+                    self.assertEqual(code, 2)
+                    self.assertIn("installed.json: not a manifest written by this installer", err)
+                    self.assertEqual(tree_state(self.home), before)
+
+    def test_manifests_this_installer_wrote_still_allow_upgrades(self):
+        self.assertEqual(self.install("--client", "claude", "--client", "kiro")[0], 0)
+        stale = self.scripts / "lib/hook_io.py"
+        stale.write_text("# older published version\n")
+        code, out, err = self.install("--client", "claude")
+        self.assertEqual(code, 0, err)
+        self.assertIn("lib/hook_io.py: update (hook script)", out)
+        self.assertEqual(self.install("--client", "all", "--uninstall")[0], 0)
+        self.assertFalse(self.scripts.exists())
+
+    def test_malformed_matcher_or_command_is_a_refusal_for_that_client_only(self):
+        handler = {"type": "command", "command": "x"}
+        cases = {
+            "codex": {"hooks": {"PreToolUse": [{"matcher": ["Bash"], "hooks": [handler]}]}},
+            "claude": {"hooks": {"PreToolUse": [{"matcher": "Bash", "hooks": [
+                {"type": "command", "command": ["python3", "x"]}]}]}},
+            "kiro": {"version": "v1", "hooks": [{"name": ["gonzales-harness-guard-git-policy"]}]},
+            "antigravity": {"gonzales-harness-guard-git-policy": {"PreToolUse": [
+                {"matcher": "run_command", "hooks": [{"type": "command", "command": {"x": 1}}]}]}},
+        }
+        for bad, doc in cases.items():
+            with self.subTest(bad=bad):
+                shutil.rmtree(self.home)
+                path = self.home / CONFIG[bad]
+                path.parent.mkdir(parents=True)
+                data = json.dumps(doc).encode()
+                path.write_bytes(data)
+                code, out, err = self.install("--client", bad)
+                self.assertEqual(code, 2)
+                self.assertIn(f"refused: ~/{CONFIG[bad]}: ", err)
+                others = [c for c in CLIENTS if c != bad]
+                for extra in (("--dry-run",), ()):
+                    args = ["--per-client"] + [a for c in CLIENTS for a in ("--client", c)]
+                    code, out, err = self.install(*args, *extra)
+                    self.assertEqual(code, 2)
+                    self.assertIn(f"refused [{bad}]: ~/{CONFIG[bad]}: ", err)
+                    self.assertNotIn("Traceback", err)
+                self.assertEqual(path.read_bytes(), data)
+                manifest = json.loads((self.scripts / "installed.json").read_text())
+                self.assertEqual(sorted(manifest["clients"]), sorted(others))
 
     def test_temp_file_is_written_before_the_final_check(self):
         path = self.seed_third_party("claude")
@@ -1961,6 +2470,7 @@ class ProjectHooksTest(TempDirTest):
         payload = shell_payload("claude", 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"',
                                 self.tmp)
         env = dict(os.environ, HOME=str(home), CLAUDE_PROJECT_DIR=str(ROOT))
+        env.pop("CLAUDE_CONFIG_DIR", None)  # This fixture uses each temporary HOME's default settings.
         result = subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), text=True,
                                 capture_output=True, env=env)
         self.assertEqual(decision_of("claude", result), "allow", "profile copy runs instead")
