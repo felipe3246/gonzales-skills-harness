@@ -665,3 +665,37 @@ nested `guidelines/AGENTS.md` behavior in Kiro and Claude Code.
   or user skill directories above.
 
 [Manual tool sources and licenses](docs/references.md#manual-options)
+
+## Contributing
+
+Report problems or propose changes in
+[GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
+When relevant, include the client and version and describe what you expected
+and what happened.
+
+Submit ready changes through
+[Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
+Opening an issue first is optional. Edit the
+[canonical source](AGENTS.md#edit-only-the-canonical-sources). For a skill,
+edit `skills/<name>/`. After changing `agents/` or `rules/`, run
+`python3 scripts/sync_project_configs.py` and include the affected projections
+in your PR.
+
+Describe the change in your PR. List the applicable
+[project checks](AGENTS.md#verify-before-you-claim-done) you ran or, for a
+docs-only PR, the links or commands you checked.
+
+License your original code and curation under the project's
+[MIT License](LICENSE). For adapted work, retain required notices. Credit
+the original authors, link to the upstream source, and record the applicable
+license and terms in [References and credits](docs/references.md).
+
+## License
+
+The [MIT License](LICENSE) covers Felipe Gonzales’s original code and
+curation, including the selection, organization, and original documentation
+of this collection. Third-party materials retain their original terms,
+including content used in adaptations. Recommended plugins and MCP servers
+are subject to their providers’ licenses and applicable terms of use,
+including when this harness helps install or configure them. See
+[References and credits](docs/references.md) for sources and notices.
