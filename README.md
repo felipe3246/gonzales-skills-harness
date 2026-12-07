@@ -1,61 +1,30 @@
-# Gonzales Skills and Harness
+# Gonzales Skills Harness
 
-My personal curation of Agent Skills and plugins for coding agents. This isn't
-a general-purpose skill store — it's the specific set I picked, adapted, and
-cross-wired to work the way I work, across whichever of **Claude Code**,
-**Codex**, **Kiro**, or **Google Antigravity** I happen to be using that day. Clone it, run
-`./setup.sh`, pick your tool(s), and install the shared skills and the
-catalog packages available for each client.
+Skills, guidelines, subagents, and hooks curated by Felipe Gonzales for Claude Code, Codex, Kiro, and Antigravity, with a shared installer.
 
-## What's in here
-
-- `AGENTS.md` — concise repository map for coding agents (Claude Code v2.1.277+,
-  Codex, Kiro, Antigravity).
-- `skills/` — the canonical copy of every skill, one directory per skill,
-  each with a `SKILL.md`. Edit skills only here.
-- `rules/` — canonical file-scoped rules for this repository, projected into
-  `.claude/rules/`, `.agents/rules/`, and `.kiro/steering/` by
-  `scripts/sync_project_configs.py`. Edit rules only here.
-- `guidelines/AGENTS.md` — always-on coding guidelines (Karpathy's four
-  principles, the `ub-mode` coding contract for implementation workflows,
-  plus my additions), installed into each tool's global instruction file.
-  Same rule: edit only here. See "Guidelines" below.
-- `agents/` — four canonical subagents (`researcher`, `coding-worker`,
-  `verifier`, `interface-designer`), projected into `.claude/agents/`,
-  `.agents/agents/`, `.codex/agents/` and `.kiro/agents/` by the same
-  script. `setup.sh` installs the same files in each client's user scope
-  with `scripts/install_agents.py`. See "Subagents" below.
-- `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` point each client
-  to the same project skills.
-- `hooks/` — deterministic hooks (git policy, canonical sources, diagram
-  validation, PreCompact snapshot, scratch cleanup) and
-  `hooks/install_hooks.py`. The installer merges managed entries into each
-  client's own hook file, and `setup.sh` calls it for each selected client. This repository
-  registers its project hooks in `.claude/settings.json`, `.codex/hooks.json`,
-  `.kiro/hooks/` and `.agents/hooks.json`. Tests with disposable profiles
-  and local model fixtures observed the Git guard in Claude Code and Codex,
-  plus the Stop reminder in Claude Code. In Codex the guard ran after its
-  `/hooks` trust review. Live Kiro and Antigravity checks are pending.
-  [Per-client verification](hooks/README.md#verification-status).
-- `setup.sh` installs, per client, user-scope copies of the skills, a marked
-  block of guidelines, the four subagents and the profile hooks. It can also
-  install each client's selected catalog packages.
-- `docs/steering-modes.md` — output styles, the per-run unattended append
-  (`guidelines/unattended-append.md`) and the model/effort dials per client.
+[Quick start](#quick-start) · [Supported tools](#supported-tools) ·
+[Contributing](#contributing) · [References](docs/references.md) ·
+[License](#license)
 
 ## Quick start
 
 ```bash
-git clone <this-repo> gonzales-skills-harness
+git clone https://github.com/felipe3246/gonzales-skills-harness.git
 cd gonzales-skills-harness
-./setup.sh                       # interactive menu
-./setup.sh --all                 # all four tools
-./setup.sh --claude --codex      # pick tools via flags
-./setup.sh --antigravity --no-plugins  # Antigravity skills and guidelines
-./setup.sh --all --with-plugins  # also install the curated plugins, no prompt
-./setup.sh --all --dry-run       # show what it would do, change nothing
-./setup.sh --all --no-agents     # skip the subagents
-./setup.sh --all --no-hooks      # skip the hooks
+./setup.sh --all --dry-run
+```
+
+The dry run previews the changes to your profile. Choose one of the install
+commands below.
+
+```bash
+./setup.sh                             # interactive menu
+./setup.sh --all                       # all four tools
+./setup.sh --claude --codex            # pick tools via flags
+./setup.sh --antigravity --no-plugins  # Antigravity skills, guidelines, subagents, and hooks
+./setup.sh --all --with-plugins        # also install the curated plugins, no prompt
+./setup.sh --all --no-agents           # skip the subagents
+./setup.sh --all --no-hooks            # skip the hooks
 ```
 
 **Requirements.**
@@ -180,6 +149,41 @@ tool's `lib/hook_io.py` is never overwritten. A byte-identical copy is
 adopted, for example after a first run stopped before writing
 `installed.json`. Uninstall without `installed.json` removes only
 byte-identical copies.
+
+## What's in here
+
+- `AGENTS.md` — concise repository map for coding agents (Claude Code v2.1.277+,
+  Codex, Kiro, Antigravity).
+- `skills/` — the canonical copy of every skill, one directory per skill,
+  each with a `SKILL.md`. Edit skills only here.
+- `rules/` — canonical file-scoped rules for this repository, projected into
+  `.claude/rules/`, `.agents/rules/`, and `.kiro/steering/` by
+  `scripts/sync_project_configs.py`. Edit rules only here.
+- `guidelines/AGENTS.md` — canonical coding guidelines and the `ub-mode`
+  contract, installed into each tool's global instruction file. Edit
+  guidelines only here. [Guidelines](#guidelines)
+- `agents/` — four canonical subagents (`researcher`, `coding-worker`,
+  `verifier`, `interface-designer`), projected into `.claude/agents/`,
+  `.agents/agents/`, `.codex/agents/` and `.kiro/agents/` by the same
+  script. `setup.sh` installs the same files in each client's user scope
+  with `scripts/install_agents.py`. See "Subagents" below.
+- `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` point each client
+  to the same project skills.
+- `hooks/` — deterministic hooks (git policy, canonical sources, diagram
+  validation, PreCompact snapshot, scratch cleanup) and
+  `hooks/install_hooks.py`. The installer merges managed entries into each
+  client's own hook file, and `setup.sh` calls it for each selected client. This repository
+  registers its project hooks in `.claude/settings.json`, `.codex/hooks.json`,
+  `.kiro/hooks/` and `.agents/hooks.json`. Tests with disposable profiles
+  and local model fixtures observed the Git guard in Claude Code and Codex,
+  plus the Stop reminder in Claude Code. In Codex the guard ran after its
+  `/hooks` trust review. Live Kiro and Antigravity checks are pending.
+  [Per-client verification](hooks/README.md#verification-status).
+- `setup.sh` installs, per client, user-scope copies of the skills, a marked
+  block of guidelines, the four subagents and the profile hooks. It can also
+  install each client's selected catalog packages.
+- `docs/steering-modes.md` — output styles, the per-run unattended append
+  (`guidelines/unattended-append.md`) and the model/effort dials per client.
 
 ## How it works
 
@@ -328,22 +332,19 @@ The CLI runs were not repeated after that change. Ruby Psych, `tomllib` and
 
 ## Guidelines
 
-Skills load on demand. `guidelines/AGENTS.md` is the opposite kind of
-content: short behavioral rules that should be in context in **every**
-session, whichever tool is running. It is Andrej Karpathy's four principles
-(think before coding, simplicity first, surgical changes, goal-driven
-execution), each with a one-line Wrong/Right example condensed from the
-upstream `EXAMPLES.md`,
-plus the short `ub-mode` coding contract and its sub-agent inheritance rule
-(see "From `unclebob/ub-mode`" below; the guidelines paragraph is the single
-source of that contract). Also included: a rule that a project's own
-instructions win over these guidelines when they contradict (Claude Code and
-Codex have no formal precedence between user-level and project files; only
-Kiro does), a rule for unattended runs, where the agent cannot stop to ask,
-a rule that skills never override the guidelines, and a fifth
-principle about deleting temporary work (scratch files, downloaded archives,
-throwaway clones, worktrees) before reporting done, and passing that
-instruction on to any sub-agent it spawns.
+`guidelines/AGENTS.md` contains coding rules intended for every session. It
+covers thinking before coding, simplicity, surgical changes, and goal-driven
+execution, with short Wrong/Right examples. It is the source of the short
+`ub-mode` contract and its inheritance rule for coding subagents.
+
+The guidelines give a project's own instructions precedence when they
+conflict. Kiro documents formal precedence between user and project files.
+Claude Code and Codex leave that precedence unspecified. The guidelines
+include a rule for unattended runs and say that skills cannot override
+the guidelines. They instruct agents to clean up temporary work before
+reporting completion and to pass that rule to any subagents they spawn.
+[Guidelines sources](docs/references.md#multicas-karpathy-inspired-guidelines) ·
+[`ub-mode` source](docs/references.md#robert-c-martins-ub-mode)
 
 `setup.sh` puts the guidelines between `<!-- project-guidelines:start -->`
 and `<!-- project-guidelines:end -->`. The first line inside the block
@@ -370,36 +371,41 @@ leaves the shared file intact.
 
 The file is deliberately small (110 lines and about 5 KiB, well under
 Codex's 32 KiB combined instruction-file cap): it costs tokens in every
-session. `tests/test_skill_payloads.py` keeps it within 95–110 lines. The full
-upstream `EXAMPLES.md` is ~500 lines and is not installed; the Wrong/Right
-pairs in the guidelines are condensed from it.
+session. `tests/test_skill_payloads.py` keeps it within 95–110 lines.
 
 In this repository, the root `AGENTS.md` is a project map. Kiro may also
 load the nested `guidelines/AGENTS.md` alongside its installed copy.
 
 ## Supported tools
 
+Use `drawio` for a `.drawio` file you can keep editing in diagrams.net or a
+diagram with AWS icons. Use `diagram-design` for HTML with inline SVG or a
+standalone SVG export. Select a skill in the table for its description and
+instructions.
+
 | Skill | Claude Code | Codex | Kiro | Antigravity | Runtime requirements |
 |---|---|---|---|---|---|
-| `grill-me` | Manual | Manual | Slash or description | Shares `/grill-me` with a built-in command | Project skill calls `grilling` |
-| `grill-with-docs` | Manual | Manual | Slash or description | Slash invocation documented for skills | Uses `grilling` and `domain-modeling` |
-| `grilling` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | User interaction |
-| `domain-modeling` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Workspace file access |
-| `handoff` | Manual | Manual | Slash or description | Slash invocation documented for skills | Workspace file access |
-| `teach` | Manual | Manual | Slash or description | Slash invocation documented for skills | Maintains learning files in the working directory |
-| `reflect` | `/reflect` | `$reflect` in `codex exec` | Chat activation pending | Chat activation pending for standalone and plugin skills | Reads project guidance and recent sessions; writes only the changes the user approves |
-| `codebase-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | `DESIGN-IT-TWICE.md` needs at least three parallel subagents |
-| `research` | Delegation | Delegation available. Skill run unverified | Delegation | Delegation | Uses a research subagent and access to primary sources |
-| `diagram-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Bundled checks use Python. PNG export uses Playwright and Chromium |
-| `drawio` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Produces native `.drawio` files. PNG/SVG/PDF export and Mermaid conversion need the draw.io Desktop CLI. The bundled validator needs Python 3 and can use `xmllint` |
-| `skill-creator` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Parallel evals need subagents. Packaging needs Python with PyYAML and the `present_files` tool. Description optimization requires `claude -p` |
-| `frontend-design` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Design guidance included in basic setup |
-| `verification-planning` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Uses `ub-mode` for implementation and delegates research when evidence is missing |
-| `ub-mode` | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Uses project checks or the optional quality-gate tools below |
+| [grill-me](skills/grill-me/SKILL.md) | Manual | Manual | Slash or description | Shares `/grill-me` with a built-in command | Project skill calls `grilling` |
+| [grill-with-docs](skills/grill-with-docs/SKILL.md) | Manual | Manual | Slash or description | Slash invocation documented for skills | Uses `grilling` and `domain-modeling` |
+| [grilling](skills/grilling/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | User interaction |
+| [domain-modeling](skills/domain-modeling/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Workspace file access |
+| [handoff](skills/handoff/SKILL.md) | Manual | Manual | Slash or description | Slash invocation documented for skills | Workspace file access |
+| [teach](skills/teach/SKILL.md) | Manual | Manual | Slash or description | Slash invocation documented for skills | Maintains learning files in the working directory |
+| [reflect](skills/reflect/SKILL.md) | `/reflect` | `$reflect` in `codex exec` | Chat activation pending | Chat activation pending for standalone and plugin skills | Reads project guidance and recent sessions; writes only the changes the user approves |
+| [codebase-design](skills/codebase-design/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | `DESIGN-IT-TWICE.md` needs at least three parallel subagents |
+| [research](skills/research/SKILL.md) | Delegation | Delegation available. Skill run unverified | Delegation | Delegation | Uses a research subagent and access to primary sources |
+| [diagram-design](skills/diagram-design/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Bundled checks use Python. PNG export uses Playwright and Chromium |
+| [drawio](skills/drawio/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Produces native `.drawio` files. PNG/SVG/PDF export and Mermaid conversion need the draw.io Desktop CLI. The bundled validator needs Python 3 and can use `xmllint` |
+| [skill-creator](skills/skill-creator/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Parallel evals need subagents. Packaging needs Python with PyYAML and the `present_files` tool. Description optimization requires `claude -p` |
+| [frontend-design](skills/frontend-design/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Design guidance included in basic setup |
+| [verification-planning](skills/verification-planning/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Uses `ub-mode` for implementation and delegates research when evidence is missing |
+| [ub-mode](skills/ub-mode/SKILL.md) | Agent Skill | Agent Skill | Agent Skill | Agent Skill | Uses project checks or the optional quality-gate tools below |
 
-Both `drawio` and `diagram-design` can trigger on architecture diagrams and
-flowcharts. Ask for an editable `.drawio` file or AWS icons to select
-`drawio`. Ask for HTML or SVG to select `diagram-design`.
+If your project used the earlier `domain-modeling` or `grill-with-docs`
+glossary convention, run `git mv CONTEXT.md GLOSSARY.md` in each directory
+where the skills created a `CONTEXT.md`. If you also used a context map,
+rename `CONTEXT-MAP.md` to `GLOSSARY-MAP.md` and update its links to the
+renamed glossaries.
 
 Claude Code uses `disable-model-invocation: true` for the five manual skills.
 Codex uses `policy.allow_implicit_invocation: false` in each skill's
@@ -413,108 +419,11 @@ active source in *Customizations* or `/skills` and confirm that the project
 version hands off to `grilling`.
 [Antigravity plugins](https://antigravity.google/docs/build-plugins/) · [Built-in `/grill-me`](https://antigravity.google/docs/commands/grill-me/)
 
-## Skills — sources and credits
+[Skill sources and licenses](docs/references.md#bundled-materials)
 
-### From `mattpocock/skills` (MIT)
-
-- `grill-me/` — a relentless interview to sharpen a plan or decision. Depends
-  on `grilling/`.
-- `grilling/` — the reusable interview skill behind grill-me.
-- `grill-with-docs/` — same as grill-me, but also maintains `GLOSSARY.md`/ADRs.
-  Depends on `grilling/` and `domain-modeling/`.
-- `domain-modeling/` — builds and sharpens a project's domain model (glossary
-  + ADRs).
-- `handoff/` — compacts the current conversation into a handoff document for
-  another agent to continue.
-- `teach/` — teaches the user a topic across multiple sessions, using the
-  current directory as a stateful learning workspace.
-- `codebase-design/` — shared vocabulary for deep modules, seams, adapters.
-- `research/` — spins up a background agent to investigate something against
-  primary sources.
-
-All eight ship an `agents/openai.yaml` for Codex (display name and short
-description; the four manual-only skills also set
-`policy.allow_implicit_invocation: false`). Last synced with upstream v1.3.1
-(2026-10-05), which renamed the `CONTEXT.md`/`CONTEXT-MAP.md` convention to
-`GLOSSARY.md`/`GLOSSARY-MAP.md`; a project that already has a `CONTEXT.md`
-written by these skills needs `git mv CONTEXT.md GLOSSARY.md`.
-
-### From `multica-ai/andrej-karpathy-skills` (MIT)
-
-- `guidelines/AGENTS.md` — the four principles and the condensed examples
-  come from that repo's `CLAUDE.md` and `EXAMPLES.md`; the project-precedence
-  clause, the unattended-run clause in principle 1, all of principle 5, the
-  ub-mode coding contract, and the coding-workflow-agent inheritance rule are
-  mine (ub-mode detail credited separately below). Upstream also ships the
-  same Karpathy text as a Claude Code plugin and a Cursor rule; neither is
-  used here. The block install covers all four tools.
-
-### From `anthropics/claude-code` (plugin `frontend-design`)
-
-- `frontend-design/` — guidance for distinctive, intentional visual design.
-
-### From `anthropics/skills`
-
-- `skill-creator/` — **Apache 2.0**, copied locally as `skill-creator/`.
-  Creates, edits, and benchmarks other skills.
-- `claude-api`, `docx`, `pdf`, `pptx`, `xlsx` — **built-in, not copied**. These
-  ship under Anthropic's own proprietary skill license, which forbids
-  retaining copies outside Claude/Claude Code. They're already bundled with
-  the product, so there's nothing to install.
-
-### From `cathrynlavery/diagram-design` (MIT)
-
-- `diagram-design/` — architecture, flowchart, sequence, ER, Gantt, Sankey,
-  and 40+ other diagram types as self-contained HTML/SVG, with its own
-  editorial design system (palette, typography, grid, complexity budget) and
-  `.drawio`/`.excalidraw`/Mermaid import. Only `skills/diagram-design/` was
-  copied — the repo's `commands/` and `scripts/verify-*.py` are that plugin's
-  own dev tooling (tests, lint, README screenshots), not part of the
-  installed skill.
-
-### From `akitaonrails/my-skills`
-
-- `verification-planning/` — verification planning for non-trivial coding
-  work: forces building an "evidence path" (what must become true, how the
-  system can reveal that, when to add a verification affordance, when to
-  research before committing to an approach) before implementing. Adapted
-  here to hand off execution to `ub-mode` once the path is set.
-- `reflect/` — rewritten as a manual, client-neutral review that proposes the
-  smallest steering change (seven forms plus no change, and five
-  anti-patterns with examples from this repository), following Anthropic's
-  [Steering Claude Code](https://claude.com/blog/steering-claude-code-skills-hooks-rules-subagents-and-more)
-  article. Installed like the other skills.
-
-This source has no explicit license file. Its own README says these are
-"Fabio Akita's personal skills... published for reference and inspiration"
-and explicitly asks people to avoid reusing them verbatim rather than adapting
-them. I'm keeping both anyway (`verification-planning` adapted, `reflect`
-rewritten), credited, in a private repo for my own
-use — not redistributing them further. If you're reading this from a public
-fork, don't assume that permission extends to you; go read the source and
-make your own call.
-
-### From `unclebob/ub-mode`
-
-- `ub-mode/` — default coding discipline (First Make it Work → Then Make it
-  Right → Practice), loosely based on poteto-mode/pstack principles and paired
-  upstream with deterministic quality-gate tools. Adapted for this harness:
-  soft gates (use [crapper](https://github.com/unclebob/crapper) /
-  [dryer](https://github.com/unclebob/dryer) /
-  [mutator](https://github.com/unclebob/mutator) when installed, otherwise
-  project equivalents); wired to `domain-modeling`, `verification-planning`,
-  and `codebase-design`; redesign and "Make it Right" refactors stay inside
-  the touched scope; commit/push only when asked; cleanup follows guideline
-  principle 5. A short contract
-  also lives in `guidelines/AGENTS.md` so coding workflow agents inherit it
-  even when the skill is not explicitly invoked. Companion CLIs and
-  [uml-viewer](https://github.com/unclebob/uml-viewer) are **not** installed
-  by `setup.sh` — see "Suggested, not installed" below.
-
-Upstream ships no license file. Copied and adapted here, credited, for my own
-use in this harness — not redistributed further as a verbatim fork.
-If you're reading this from a public fork, don't assume that permission
-extends to you; go read the source and make your own call.
+The `my-skills` material in `verification-planning` and `reflect` is kept
+for private use. Redistribution permission remains unconfirmed.
+[Source and reuse guidance](docs/references.md#fabio-akitas-my-skills)
 
 ## Plugins I pair with this
 
@@ -542,9 +451,8 @@ The `code-review` plugin provides `/code-review`. Claude Code bundles
 [Code review plugin](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-review) · [Claude Code skills](https://code.claude.com/docs/en/skills) · [Playwright MCP](https://github.com/microsoft/playwright-mcp)
 
 In `superdesign@superdesign`, the first name identifies the plugin and the
-second identifies its marketplace. The vendor publishes both as `superdesign`
-in the `superdesigndev/superdesign-skill` repository.
-[Plugin manifest](https://github.com/superdesigndev/superdesign-skill/blob/main/.claude-plugin/plugin.json) · [Marketplace manifest](https://github.com/superdesigndev/superdesign-skill/blob/main/.claude-plugin/marketplace.json)
+second identifies its marketplace.
+[Catalog sources, manifests, and licenses](docs/references.md#optional-installer-catalog)
 
 When using Superpowers with this harness, apply its TDD technique during
 `ub-mode`'s *First Make it Work* phase and its systematic debugging technique
@@ -725,8 +633,9 @@ nested `guidelines/AGENTS.md` behavior in Kiro and Claude Code.
 
 ## Suggested, not installed
 
-- **Uncle Bob quality gates** (companions to `ub-mode`) — install yourself if
-  you want the hard gates instead of project equivalents:
+- **`ub-mode` companion tools** add optional checks and views. The skill
+  uses project checks when these tools are unavailable.
+
   - [`crapper`](https://github.com/unclebob/crapper) — CRAP / complexity /
     coverage per function
   - [`dryer`](https://github.com/unclebob/dryer) — structural duplication
@@ -734,24 +643,25 @@ nested `guidelines/AGENTS.md` behavior in Kiro and Claude Code.
   - [`uml-viewer`](https://github.com/unclebob/uml-viewer) — live UML /
     coverage / CRAP / mutation view
 
-  `ub-mode` treats these as optional: same intent, soft fallback when missing.
+- **`humanizer`** revises AI-sounding prose while keeping its meaning.
+  [Skill and installation](https://github.com/blader/humanizer)
 
-- **[`humanizer`](https://github.com/blader/humanizer)** (MIT) — rewrites
-  AI-sounding text (not-X-but-Y contrasts, one-line closers, forced triads,
-  dashes everywhere, words like "crucial"/"delve"/"robust", everything bolded
-  in a list) so it reads like a person wrote it, without changing what it
-  says. Based on Wikipedia's "Signs of AI writing."
+  In Claude Code
 
-  Claude Code:
   ```
   /plugin marketplace add blader/humanizer
   /plugin install humanizer@humanizer
   ```
-  Codex (verified):
+
+  In Codex (verified)
+
   ```
   codex plugin marketplace add blader/humanizer
   codex plugin add humanizer@humanizer
   ```
+
   Antigravity and Kiro can use the repository's `SKILL.md` as a standalone
   skill. Place it in `humanizer/` under one of the corresponding project
   or user skill directories above.
+
+[Manual tool sources and licenses](docs/references.md#manual-options)
