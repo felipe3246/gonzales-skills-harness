@@ -1,8 +1,9 @@
 # Deterministic hooks (Phase 2)
 
 Canonical hook scripts for Claude Code, Codex, Kiro and Google Antigravity.
-Python 3.9+ standard library only. `setup.sh` does not install them yet; the
-Phase 5 work will call `hooks/install_hooks.py`.
+Python 3.9+ standard library only. After skills, guidelines and subagents,
+`setup.sh` calls `hooks/install_hooks.py --per-client` once for all selected
+clients in profile scope. Use `--no-hooks` to skip this layer.
 
 | Path | Role |
 |---|---|
@@ -32,6 +33,16 @@ launcher-created scratch registry. In a headless session, the local mock
 received the registered file's path once. The client invoked Stop a second
 time and finished the turn.
 
+At `e2ee96a`, `setup.sh` installed the profile guards in a temporary home.
+In an empty Git project, each client denied a `git commit --dry-run` carrying
+an AI trailer. In a second project with both registrations, Claude Code
+reported two `PreToolUse:Bash` invocations and delivered one denial. In
+Codex, `hooks/list` confirmed trust for both Git guards. A temporary
+`python3` launcher recorded each guard's path before executing it, and the
+local Responses API received one denial. When only the profile Git guard
+was trusted, the same probe recorded only the profile script and received
+the same denial.
+
 Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
@@ -54,9 +65,19 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
 
 - **Order:** profile scope publishes `lib/` and `scripts/` to
   `~/.local/share/gonzales-harness/hooks/` (`--scripts-dir` overrides it)
-  **before** registering them. It then lists the registered clients in
-  `installed.json`, which only decides when the published scripts can be
-  removed.
+  **before** registering them. It lists the registered clients in `installed.json`
+  to recognize an earlier installation and remove shared scripts when the last
+  client is uninstalled.
+  A published script that differs from `hooks/` is replaced only when
+  `installed.json` in that folder has the exact shape every version of
+  this installer wrote: `{"clients": {...}}` with at least one known
+  client, each mapped to its own list of profile hook names. Otherwise the
+  run refuses before writing anything, so another tool's files are never
+  overwritten. An `installed.json` of any other shape (another tool's file,
+  an empty `clients`, an unknown client or hook list) is refused with its
+  path in install, uninstall and `--dry-run` alike, and keeps its bytes.
+  Byte-identical copies are adopted. Uninstall without `installed.json`
+  removes only byte-identical copies.
   To move a profile installation, uninstall its clients using the original
   `--scripts-dir` before installing them in the new directory. Shared client
   settings files can remain as empty JSON objects after uninstall.
@@ -81,17 +102,26 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
     run refuses.
 - **Preservation:** an Antigravity or Kiro hook the user disabled
   (`"enabled": false`) stays disabled.
+- **Malformed entries.** Claude and Codex groups accept an omitted, `null`
+  or string `matcher`. A command handler requires a string `command`, and a
+  Kiro hook requires a string `name`. For an invalid entry, the installer
+  reports the file path and preserves its bytes. With `--per-client` it
+  continues with the other clients.
 - **Before writing:** every target is read and validated. The run refuses
   (exit code 2, nothing written) on any of these:
   - malformed JSON or duplicate keys;
   - a symlink in any existing folder above a target, including everything
     above `--home` and `--scripts-dir`, or a symlinked target;
-  - a hard link or a non-regular file.
+  - a hard link or a non-regular file;
+  - a change in a folder that is not writable and searchable, or below an
+    ancestor that cannot be traversed (checked in `--dry-run` as well).
 - **Publishing:** each changed file is written to a temporary file in the
   same folder and synced. Its stat and bytes are then compared with what
   was read, and only after that does `os.replace` run. Unchanged targets
   are checked again in the same pass, so a file edited during the run
-  stops it. Unchanged files keep their `mtime`.
+  stops it. Unchanged files keep their `mtime`. Updates keep the existing
+  mode. New configurations and libraries use `0644` and hook scripts use
+  `0755`, both restricted by the process umask.
 - **Rollback, best effort:** when publishing fails (a refusal or an
   `OSError`), every target this run touched is rolled back independently,
   newest first.
@@ -104,6 +134,23 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   - Every conflict is listed in the error, and the exit code is 2.
   - This narrows the window but cannot exclude every race with a process
     that edits the same files at the same moment.
+- **Signals.** An inherited ignored SIGHUP stays ignored, including under
+  `nohup`. A handled SIGINT, SIGTERM or SIGHUP while publishing removes the run's
+  temporary file, rolls back like a failure (signals are ignored while
+  restoring) and exits with 128 + the signal number. Each `mkdir`, temp
+  file creation, `os.replace` and `unlink` is booked together with the
+  record rollback needs; a signal that arrives inside that short window is
+  raised right after it, so no change goes untracked. Anywhere else,
+  including while waiting before a publish, the signal is raised at once.
+  A file someone edited after this run published it is left as is and
+  reported.
+- **`--per-client`** (used by `setup.sh`): the shared scripts are planned and
+  published once, first. Each client's file is planned and published on its
+  own: a refused client is printed as `refused [<client>]: …` and skipped, a
+  publish failure restores only that client, and `installed.json` lists only
+  the clients that succeeded. If none succeeds, the scripts are rolled back
+  too. Exit code 2 when any client failed. Without the flag, the run stays
+  all or nothing.
 - **`--dry-run`:** prints one line per managed file and never the file
   contents.
 - **`--empty-claude-attribution`:** sets `attribution.commit` and
@@ -147,8 +194,8 @@ Changing these commands needs a new `/hooks` trust review in Codex.
 ### Project hooks and the "one decision" rule
 
 The project files register `guard_canonical_sources` and `guard_git_policy`.
-When the profile install is also present, the client invokes **both**
-`guard_git_policy` copies. The project copy runs with `--defer-to-profile`.
+With a profile install, both scopes register `guard_git_policy`. The project
+copy runs with `--defer-to-profile`. In Codex, trust is reviewed per entry.
 
 **Claude Code** is the only client where the project copy steps aside. A
 real headless session showed both copies invoked and exactly one effective
@@ -172,12 +219,59 @@ no hook can prove that the profile copy is active:
 - Codex needs a `/hooks` trust review that cannot be checked from a hook;
 - Kiro and Antigravity have no observed activation.
 
-With both installs present, these clients can therefore report two
-decisions for the same command, for example two denials. How each client
-combines two decisions has not been measured.
+With both guards trusted, the Codex headless probe above executed both and
+returned one denial to the model for the tested command. Kiro and
+Antigravity still need a session measurement of execution and combined
+feedback with both registrations.
 
 The deferral check reads the default scripts folder only. With a custom
 `--scripts-dir`, the project copy keeps deciding.
+
+#### Opt-in: leave the Git guard to the profile (`--use-profile-git-guard`)
+
+The files committed in this repository are the **portable** configuration:
+they carry their own Git guard, so a checkout works for someone who never
+ran the profile installer. Keep them that way in version control.
+
+For a project whose every user has the profile hooks installed, a local
+re-provisioning removes the duplicate guard, so each selected client
+registers the Git guard only once. At `3ba15c3`, headless Claude Code
+2.1.334 and Codex CLI 0.173.0 each ran the installed profile Git guard
+once and delivered one denial for the test commit. Codex used a trusted
+profile entry. Kiro and Antigravity still need a session measurement.
+
+```bash
+python3 hooks/install_hooks.py --client claude --client codex   # profile, first
+python3 hooks/install_hooks.py --project . --client claude --client codex --use-profile-git-guard
+python3 hooks/install_hooks.py --project . --client claude --client codex   # back to portable
+```
+
+- Only the selected clients change. In their project file, this
+  installer's own `guard_git_policy` entry is removed and the project-only
+  hooks (`guard_canonical_sources`) stay. Third-party entries and the
+  profile files are not touched.
+- Canonical vs. explicitly disabled entries: the canonical project files
+  carry an enabled Git guard, and the opt-in removes it. In Kiro and
+  Antigravity, a project guard you set to `"enabled": false` is a choice,
+  not part of the canonical file: the opt-in keeps it in place, still
+  disabled (inert), and the next portable run keeps it disabled. No other
+  file records that choice. Claude Code and Codex have no `enabled` field.
+- Before writing anything, including in `--dry-run`, the run refuses unless
+  `$HOME`'s profile file for each selected client registers the Git guard
+  exactly as the profile installer generates it at the default scripts
+  folder, not disabled (`disableAllHooks` in Claude Code, `"enabled": false`
+  in Kiro and Antigravity), in the file the client reads (`CLAUDE_CONFIG_DIR`
+  and `CODEX_HOME`, when set, must point at `~/.claude` and `~/.codex`), with
+  the script and `lib/hook_io.py` readable.
+- Codex still runs a profile hook only after its own `/hooks` trust review.
+  The installer prints that reminder and never trusts anything.
+- The mode rewrites the project files in place. Committing them makes the
+  profile install a requirement for everyone who uses the checkout; a user
+  without it has no Git guard in that project. A `--project` run without
+  the flag restores the portable files byte for byte.
+- `setup.sh` never edits project files; this step is always explicit.
+- Kiro and Antigravity accept the flag, and the files are checked offline;
+  their session behavior is not measured.
 
 ## Decisions per client
 

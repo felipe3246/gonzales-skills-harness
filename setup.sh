@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
 # Setup script for gonzales-skills-hardness.
 #
-# Installs the skills in skills/ and the guidelines in guidelines/AGENTS.md
-# into the user-scope config of Claude Code, Codex, Kiro and Antigravity.
-# Each client has its own optional catalog packages.
+# Installs, into the user-scope config of Claude Code, Codex, Kiro and
+# Antigravity, in this order: the skills in skills/, the guidelines in
+# guidelines/AGENTS.md, the subagents in agents/ (scripts/install_agents.py)
+# and the hooks in hooks/ (hooks/install_hooks.py). Each client has its own
+# optional catalog packages.
 #
 # Usage:
 #   ./setup.sh                          interactive menu
@@ -13,12 +15,19 @@
 #   ./setup.sh --all --with-plugins     also install plugins, no prompt
 #   ./setup.sh --all --no-plugins       skip the plugins prompt entirely
 #   ./setup.sh --all --dry-run          print what would happen, change nothing
+#   ./setup.sh --all --no-agents        skip the subagents
+#   ./setup.sh --all --no-hooks         skip the hooks
+#   Subagents and hooks need Python 3.9+ (python3); skills and guidelines do not.
+#   A real run locks the profile with python3, perl or util-linux flock.
+#
 #
 # Re-running is safe. Every copy this script makes carries a marker file
 # (.installed-from) so it can tell its own installs apart from anything else:
 # its own copies are refreshed when the source changed and left alone when it
 # didn't; symlinks left behind by older versions of this script are replaced
 # by copies; anything else at the destination is moved to a .bak- path.
+# Subagents and hooks are merged by their own installers, which keep
+# third-party entries and refuse ambiguous destinations instead.
 
 set -euo pipefail
 
@@ -47,6 +56,10 @@ DO_KIRO=false
 DO_ANTIGRAVITY=false
 PLUGINS_MODE="ask"   # ask | yes | no
 DRY_RUN=false
+DO_AGENTS=true
+DO_HOOKS=true
+PYTHON_MIN_MAJOR=3
+PYTHON_MIN_MINOR=9
 ANY_FLAG=false
 
 usage() { sed -n '/^# Usage:/,/^#$/p' "$0" | sed 's/^# //; s/^#//'; }
@@ -68,6 +81,8 @@ for arg in "$@"; do
     --with-plugins) PLUGINS_MODE="yes" ;;
     --no-plugins) PLUGINS_MODE="no" ;;
     --dry-run) DRY_RUN=true ;;
+    --no-agents) DO_AGENTS=false ;;
+    --no-hooks) DO_HOOKS=false ;;
     -h|--help) usage; exit 0 ;;
     *) echo "Argumento desconhecido: $arg" >&2; usage; exit 1 ;;
   esac
@@ -77,7 +92,7 @@ run() {
   if $DRY_RUN; then
     printf '  [dry-run] %s\n' "$*"
   else
-    "$@"
+    "$@" 9<&-
   fi
 }
 
@@ -115,8 +130,24 @@ $DO_CODEX && printf ' Codex'
 $DO_KIRO && printf ' Kiro'
 $DO_ANTIGRAVITY && printf ' Antigravity'
 printf '\n'
+printf 'Camadas: skills, guidelines'
+$DO_AGENTS && printf ', subagentes'
+$DO_HOOKS && printf ', hooks'
+printf '\n'
 $DRY_RUN && echo "(modo dry-run: nada será alterado de fato)"
 echo
+
+# Setup writes to ~/.claude and ~/.codex. A client started with another
+# config folder would not read these copies.
+warn_config_dir() {
+  local name="$1" value="$2" expected="$3"
+  if [ -n "$value" ] && [ "${value%/}" != "$expected" ]; then
+    printf 'Aviso: %s=%s, mas o setup grava em %s; com essa variável, o cliente lê outro diretório.\n\n' \
+      "$name" "$value" "$expected" >&2
+  fi
+}
+$DO_CLAUDE && warn_config_dir CLAUDE_CONFIG_DIR "${CLAUDE_CONFIG_DIR:-}" "$HOME/.claude"
+$DO_CODEX && warn_config_dir CODEX_HOME "${CODEX_HOME:-}" "$HOME/.codex"
 
 if [ "$PLUGINS_MODE" = ask ]; then
   PLUGINS_MODE=no
@@ -183,6 +214,70 @@ exit_on_signal() {
   trap 'exit 130' INT
   trap 'exit 143' TERM
 }
+
+# Python 3.9+ runs the subagent and hook installers only. Without it, those
+# two layers fail for each selected client; skills and guidelines still run.
+python_problem=''
+if $DO_AGENTS || $DO_HOOKS; then
+  if ! command -v python3 >/dev/null 2>&1; then
+    python_problem="python3 não encontrado no PATH; subagentes e hooks precisam de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ (ou use --no-agents --no-hooks)"
+  elif ! python3 -I -B -c "import sys; sys.exit(sys.version_info[:2] < ($PYTHON_MIN_MAJOR, $PYTHON_MIN_MINOR))" >/dev/null 2>&1; then
+    python_problem="$(python3 -I -B -c 'import sys; print("python3 " + sys.version.split()[0])' 2>/dev/null || echo python3) é anterior a $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR; subagentes e hooks precisam de Python $PYTHON_MIN_MAJOR.$PYTHON_MIN_MINOR+ (ou use --no-agents --no-hooks)"
+  fi
+fi
+
+# One real run per profile. File descriptor 9 holds the profile folder open
+# and a helper takes flock() on it: python3 (any version), Perl's core Fcntl,
+# or util-linux flock, whichever works first. All three lock the same open
+# file description, so they exclude each other. The lock belongs to the
+# physical folder (any path or TMPDIR reaches the same one), writes nothing
+# and is released by the kernel when this shell exits, even after kill -9.
+# Each helper exits 75 when the lock is busy. Vendor CLIs and the installers
+# start without descriptor 9 (see run), so a background process they leave
+# cannot keep the lock.
+LOCK_PY='import errno, fcntl, sys
+try:
+    fcntl.flock(9, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except OSError as exc:
+    sys.exit(75 if exc.errno in (errno.EWOULDBLOCK, errno.EAGAIN) else 1)'
+LOCK_PL='use Fcntl qw(:flock); open(my $fh, "<&=", 9) or exit 1;
+flock($fh, LOCK_EX | LOCK_NB) and exit 0; exit($!{EWOULDBLOCK} ? 75 : 1)'
+
+# 0 locked, 75 busy, 1 no helper could lock. A helper that fails any other
+# way (missing module, unsupported option) hands over to the next one.
+lock_profile() {
+  local helper status
+  for helper in python3 perl flock; do
+    command -v "$helper" >/dev/null 2>&1 || continue
+    status=0
+    case "$helper" in
+      python3) python3 -I -B -c "$LOCK_PY" 2>/dev/null || status=$? ;;
+      perl) perl -e "$LOCK_PL" 2>/dev/null || status=$? ;;
+      flock) flock -n -E 75 9 2>/dev/null || status=$? ;;
+    esac
+    if [ "$status" -eq 0 ] || [ "$status" -eq 75 ]; then
+      return "$status"
+    fi
+  done
+  return 1
+}
+
+if ! $DRY_RUN; then
+  lock_status=0
+  if [ ! -d "$HOME" ] || [ ! -r "$HOME" ]; then
+    printf 'Trava do perfil indisponível, nada foi alterado: HOME não é um diretório legível (%s).\n' "$HOME" >&2
+    exit 1
+  fi
+  exec 9<"$HOME"
+  lock_profile || lock_status=$?
+  if [ "$lock_status" -eq 75 ]; then
+    printf 'Outra execução do setup.sh está usando este perfil (%s), nada foi alterado. Rode de novo quando ela terminar.\n' "$HOME" >&2
+    exit 1
+  elif [ "$lock_status" -ne 0 ]; then
+    printf 'Trava do perfil indisponível, nada foi alterado: nenhum de python3, perl ou flock conseguiu travar %s.\n' "$HOME" >&2
+    exit 1
+  fi
+fi
 
 # --- skills: one real copy per tool's user-scope skill directory ---
 
@@ -427,8 +522,30 @@ guidelines_metadata() {
   stat -c '%h %a %u:%g' "$1" 2>/dev/null || stat -f '%l %Mp%Lp %u:%g' "$1"
 }
 
+guidelines_identity() {
+  stat -c '%d:%i' "$1" 2>/dev/null || stat -f '%d:%i' "$1"
+}
+
+# Refuse to publish over a file that changed since setup read it ($2 is the
+# private snapshot the new content was built from, empty for a new file).
+check_guidelines_unchanged() {
+  local target="$1" snapshot="$2" identity="$3"
+  if [ -z "$snapshot" ]; then
+    if [ -e "$target" ] || [ -L "$target" ]; then
+      printf 'o arquivo foi criado por outro processo durante a execução, nada foi gravado: %s\n' "$target" >&2
+      return 1
+    fi
+    return 0
+  fi
+  if [ ! -f "$target" ] || [ "$(guidelines_identity "$target")" != "$identity" ] ||
+     ! cmp -s "$snapshot" "$target"; then
+    printf 'o arquivo mudou durante a execução, nada foi gravado: %s\n' "$target" >&2
+    return 1
+  fi
+}
+
 publish_guidelines() (
-  local target="$1" content="$2" metadata="$3"
+  local target="$1" content="$2" metadata="$3" snapshot="$4" identity="$5"
   local parent="${target%/*}/" mode prepared_metadata
   mkdir -p "$parent"
   guidelines_staging="$(umask 077 && mktemp -d "${parent}.guidelines.XXXXXXXX")"
@@ -453,6 +570,7 @@ publish_guidelines() (
       return 1
     fi
   fi
+  check_guidelines_unchanged "$target" "$snapshot" "$identity"
   mv -f "$guidelines_candidate" "$parent"
 )
 
@@ -505,10 +623,21 @@ update_guidelines() (
     printf '  [dry-run] guidelines -> %s (%s)\n' "$dest" "$action"
   else
     guidelines_tmp="$(umask 077 && mktemp "${TMPDIR:-/tmp}/project-guidelines.XXXXXXXX")"
-    trap 'rm -f "$guidelines_tmp"' EXIT
+    guidelines_snapshot=''
+    trap 'rm -f "$guidelines_tmp" ${guidelines_snapshot:+"$guidelines_snapshot"}' EXIT
     exit_on_signal
-    guidelines_content "$dest" "$bounds" > "$guidelines_tmp"
-    publish_guidelines "$target" "$guidelines_tmp" "$metadata"
+    local source="$dest" identity=''
+    if [ "$bounds" != criar ]; then
+      # Build the update from one private copy, so a concurrent edit is
+      # detected before publishing instead of being merged halfway.
+      guidelines_snapshot="$(umask 077 && mktemp "${TMPDIR:-/tmp}/project-guidelines.XXXXXXXX")"
+      identity="$(guidelines_identity "$target")"
+      cat "$target" > "$guidelines_snapshot"
+      bounds="$(guidelines_bounds "$guidelines_snapshot")"
+      source="$guidelines_snapshot"
+    fi
+    guidelines_content "$source" "$bounds" > "$guidelines_tmp"
+    publish_guidelines "$target" "$guidelines_tmp" "$metadata" "$guidelines_snapshot" "$identity"
     echo "  + guidelines: $verb (de $GUIDELINES_SRC)"
   fi
 )
@@ -524,6 +653,107 @@ $DO_CLAUDE && install_guidelines "Claude Code" "$HOME/.claude/rules/project-guid
 $DO_CODEX  && install_guidelines "Codex"       "$HOME/.codex/AGENTS.md"
 $DO_KIRO   && install_guidelines "Kiro"        "$HOME/.kiro/steering/project-guidelines.md"
 $DO_ANTIGRAVITY && install_guidelines "Antigravity" "$HOME/.gemini/AGENTS.md"
+
+# --- subagents and hooks: Python installers that merge managed entries ---
+
+# -I: no PYTHON* variables, user site or current folder on sys.path.
+# -B: no __pycache__ in this checkout, so --dry-run writes nothing.
+run_python_installer() {
+  local script="$1"
+  shift
+  if $DRY_RUN; then
+    set -- "$@" --dry-run
+  fi
+  python3 -I -B "$REPO_ROOT/$script" --home "$HOME" "$@" 9<&- | sed 's/^/  /'
+}
+
+install_agents_for() {
+  local label="$1" client="$2" dest="$HOME/$3"
+  echo "== Subagentes: $label ($dest) =="
+  if [ -n "$python_problem" ]; then
+    record_failure "$label" "$dest" "$python_problem"
+  else
+    attempt_install "$label" "$dest" run_python_installer scripts/install_agents.py --client "$client"
+  fi
+  echo
+}
+
+if $DO_AGENTS; then
+  $DO_CLAUDE && install_agents_for "Claude Code" claude .claude/agents
+  $DO_CODEX  && install_agents_for "Codex"       codex  .codex/agents
+  $DO_KIRO   && install_agents_for "Kiro"        kiro   .kiro/agents
+  $DO_ANTIGRAVITY && install_agents_for "Antigravity" antigravity .gemini/config/agents
+fi
+
+# Hooks: one install_hooks.py --per-client call for every selected client.
+# The shared scripts in ~/.local/share/gonzales-harness/hooks and their
+# installed.json are planned and published once, before any registration;
+# each client's hook file is planned and published on its own, so a refused
+# client is reported as "refused [client]: ..." and the others go ahead.
+hook_label() {
+  case "$1" in
+    claude) printf 'Claude Code' ;;
+    codex) printf 'Codex' ;;
+    kiro) printf 'Kiro' ;;
+    antigravity) printf 'Antigravity' ;;
+  esac
+}
+
+hook_file() {
+  case "$1" in
+    claude) printf '%s' "$HOME/.claude/settings.json" ;;
+    codex) printf '%s' "$HOME/.codex/hooks.json" ;;
+    kiro) printf '%s' "$HOME/.kiro/hooks/gonzales-harness-profile.json" ;;
+    antigravity) printf '%s' "$HOME/.gemini/config/hooks.json" ;;
+  esac
+}
+
+install_hooks_selected() {
+  local clients='' args=(--per-client) client line other='' diagnostic status
+  local shared="$HOME/.local/share/gonzales-harness/hooks"
+  $DO_CLAUDE && clients="$clients claude"
+  $DO_CODEX && clients="$clients codex"
+  $DO_KIRO && clients="$clients kiro"
+  $DO_ANTIGRAVITY && clients="$clients antigravity"
+  echo "== Hooks:$clients ($shared) =="
+  for client in $clients; do
+    if [ -n "$python_problem" ]; then
+      record_failure "$(hook_label "$client")" "$(hook_file "$client")" "$python_problem"
+    fi
+    args+=(--client "$client")
+  done
+  if [ -n "$python_problem" ]; then
+    echo
+    return
+  fi
+
+  set +e
+  {
+    diagnostic="$({ set -e; run_python_installer hooks/install_hooks.py "${args[@]}"; } 2>&1 >&3)"
+    status=$?
+  } 3>&1
+  set -e
+  while IFS= read -r line; do
+    case "$line" in
+      'refused ['*']: '*)
+        client="${line#refused [}"
+        client="${client%%]*}"
+        record_failure "$(hook_label "$client")" "$(hook_file "$client")" "status $status — ${line#*]: }"
+        ;;
+      ?*) other="$other$line"$'\n' ;;
+    esac
+  done <<< "$diagnostic"
+  if [ "$status" -ne 0 ] && { [ -n "$other" ] || [ -z "$diagnostic" ]; }; then
+    record_failure "Hooks" "$shared" "status $status${other:+ — ${other%$'\n'}}"
+  elif [ "$status" -eq 0 ] && [ -n "$other" ]; then
+    printf '%s' "$other" >&2
+  fi
+  echo
+}
+
+if $DO_HOOKS; then
+  install_hooks_selected
+fi
 
 # --- optional catalog packages ---
 antigravity_install_failed=false
@@ -583,7 +813,7 @@ install_antigravity_plugins() {
   local id unavailable=''
   echo "== Plugins: Antigravity =="
   if ! $DRY_RUN && ! { command -v agy >/dev/null &&
-    agy plugin --help 2>&1 | grep -E '^[[:space:]]*install[[:space:]]' >/dev/null; }; then
+    agy plugin --help 2>&1 9<&- | grep -E '^[[:space:]]*install[[:space:]]' >/dev/null; }; then
     unavailable="agy plugin install indisponível. Consulte o catálogo do Antigravity."
   fi
   for id in context7 superpowers; do
@@ -600,7 +830,7 @@ install_kiro_plugins() {
   local id unavailable=''
   echo "== Powers: Kiro =="
   if ! $DRY_RUN && ! { command -v kiro-cli >/dev/null &&
-    kiro-cli powers install --help >/dev/null 2>&1; }; then
+    kiro-cli powers install --help >/dev/null 2>&1 9<&-; }; then
     unavailable="kiro-cli powers install indisponível. Abra Powers na IDE."
   fi
   for id in context7 terraform; do
@@ -632,6 +862,9 @@ if [ -n "$setup_failures" ]; then
 fi
 
 echo "Pronto."
-echo "Lembrete: skills e guidelines globais são cópias. Depois de editar skills/ ou guidelines/, rode ./setup.sh de novo para atualizá-las."
+echo "Lembrete: skills, guidelines, subagentes e hooks globais são cópias. Depois de editar skills/, guidelines/, agents/ ou hooks/, rode ./setup.sh de novo para atualizá-los."
+if $DO_HOOKS && $DO_CODEX && ! $DRY_RUN; then
+  echo "Codex: revise e confie nos hooks em /hooks; cada mudança de definição pede nova revisão."
+fi
 echo "Sugestão não instalada automaticamente: o plugin 'humanizer' (blader/humanizer)."
 echo "Comandos em README.md, seção 'Sugeridos, não instalados'."
