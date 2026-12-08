@@ -46,7 +46,7 @@ PROTECTED = {
 
 
 def doc_files() -> list[Path]:
-    paths = [ROOT / "README.md", ROOT / "CONTRIBUTING.md",
+    paths = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "AGENTS.md",
              *sorted((ROOT / "docs").glob("*.md")), ROOT / "hooks/README.md"]
     return [path for path in paths if path.is_file()]
 
