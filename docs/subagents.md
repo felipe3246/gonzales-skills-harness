@@ -2,6 +2,8 @@
 
 This page describes the four subagents, the files each client receives, and how name collisions are handled.
 
+Subagent discovery and activation were Observed with a mock API in Claude Code and Codex. Profile subagents are Installed in Kiro and Antigravity (installer tests), with session checks Pending. [Verification status](verification.md#subagents)
+
 ## The four subagents
 
 | Agent | Job | Capabilities | `ub-mode` |
@@ -14,8 +16,6 @@ This page describes the four subagents, the files each client receives, and how 
 On Claude Code, `coding-worker` and `verifier` use the `ub-mode` contract
 embedded in their prompts. Their tool lists omit `Skill`, and their project
 definitions do not preload `ub-mode`.
-
-Subagent discovery and activation were Observed with a mock API in Claude Code and Codex. Profile subagents are Installed in Kiro and Antigravity (installer tests), with session checks Pending. [Verification status](verification.md#subagents)
 
 ## Source format
 

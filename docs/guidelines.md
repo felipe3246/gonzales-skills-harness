@@ -7,8 +7,9 @@ Discovery and activation of the profile guidelines were Observed with a mock API
 ## What the guidelines say
 
 `guidelines/AGENTS.md` contains coding principles intended for every session. It
-covers thinking before coding, simplicity, surgical changes, and goal-driven
-execution, with short Wrong/Right examples. It is the source of the short
+covers five principles: thinking before coding, simplicity, surgical changes
+and goal-driven execution, each with a short Wrong/Right example, and
+cleaning up temporary work. It is the source of the short
 `ub-mode` contract and its inheritance requirement for coding subagents.
 
 The guidelines give a project's own instructions precedence when they
@@ -24,7 +25,7 @@ subagents they spawn.
 | Client | Destination | Why there |
 |---|---|---|
 | Claude Code | `~/.claude/rules/project-guidelines.md` | User-level rules apply to every project and load before project rules. A file of our own, so a `~/.claude/CLAUDE.md` you write by hand is never touched |
-| Codex | `~/.codex/AGENTS.md` | Codex's profile instruction file, loaded before the project's own `AGENTS.md` (`codex-rs/codex-home/src/instructions/mod.rs`). The block coexists with whatever is already there (the context7 plugin writes its own `<!-- context7 -->` block into this file). Caveat: Codex checks `~/.codex/AGENTS.override.md` first and, if that exists and is non-empty, ignores `AGENTS.md` entirely, so don't create one, or move the block there |
+| Codex | `~/.codex/AGENTS.md` | The instruction file Codex reads from your profile, loaded before the project's own `AGENTS.md` (`codex-rs/codex-home/src/instructions/mod.rs`). The block coexists with whatever is already there (the context7 plugin writes its own `<!-- context7 -->` block into this file). Caveat: Codex checks `~/.codex/AGENTS.override.md` first and, if that exists and is non-empty, ignores `AGENTS.md` entirely, so don't create one, or move the block there |
 | Kiro | `~/.kiro/steering/project-guidelines.md` | Global steering; files without frontmatter are "always included", which is what we want |
 | Antigravity | `~/.gemini/AGENTS.md` | Global rules for Antigravity App, CLI, and IDE. The block uses plain Markdown and is always active. [Antigravity rules](https://antigravity.google/docs/rules/) |
 

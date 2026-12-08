@@ -109,13 +109,13 @@ See the references page for [license terms that still need confirmation](referen
   name with a mock API. [Skill checks](#skills-and-guidelines)
 - **Skills.** Pending. Run `research` with a subagent.
   [Subagent checks](#subagents)
-- **Subagents.** Pending. Repeat the CLI checks after the Markdown generated
-  copies began quoting `name` as a string. [Parser and CLI checks](#subagents)
 - **Subagents.** Pending. Check whether a real model follows the subagent prompts.
   [Discovery, tools, inheritance and return channel](#subagents)
+- **Subagents.** Pending. Run them in an interactive session.
 - **Subagents.** Pending. Check which copy is picked when a project subagent and a
   profile subagent have the same name. The copies in this repository are identical
   until one of them changes.
+- **Hooks.** Pending. Run the hooks in an interactive session.
 - **Hooks.** Pending. Run the diagram validator, scratch reminder and
   `guard_canonical_sources`. The run at `b6adab6` recorded “the remaining four
   hooks” after the profile Git guard ran. The project Git guard ran later at
@@ -159,8 +159,6 @@ See the references page for [license terms that still need confirmation](referen
 - **Skills.** Pending. In signed-in chat, start `grill-me`, `grill-with-docs`,
   `handoff` and `teach` by name and by request. Also exercise a skill that reads a
   bundled reference and `research` with a subagent.
-- **Subagents.** Pending. Repeat the CLI checks after the Markdown generated
-  copies began quoting `name` as a string. [Parser and CLI checks](#subagents)
 - **Subagents.** Pending. Check which copy is picked when a project subagent and a
   profile subagent have the same name. The copies in this repository are identical
   until one of them changes.

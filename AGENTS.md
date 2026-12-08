@@ -45,11 +45,12 @@ instructions for this repository.
 python3 -m unittest discover -s tests          # full suite (stdlib only)
 python3 scripts/sync_project_configs.py --check  # rule and agent projections in sync
 /bin/bash -n setup.sh                           # macOS Bash 3.2 syntax
-./setup.sh --all --dry-run                      # no mutations, no vendor CLIs
+./setup.sh --all --dry-run                      # in a test profile: no mutations, no vendor CLIs
 ```
 
 Never test the installer against your real profile; the tests use a
-temporary `HOME`.
+temporary `HOME`, and the dry run above runs in a test profile too, as
+[CONTRIBUTING.md](CONTRIBUTING.md#run-the-checks) describes.
 
 ## Root-file rules (pointers for clients without glob rules)
 

@@ -13,8 +13,8 @@ Pass `--no-plugins` to skip the catalog. Either option, `--with-plugins` or
 `--with-plugins` installs the catalog plugins below. Claude Code registers
 `anthropics/claude-plugins-official` with `--scope user` and uses
 `claude plugin install ... --scope user -y`. Codex registers the Anthropic
-marketplace and the separate Superdesign marketplace when needed by its
-selection. For manual setup, register the repository with
+marketplace and the separate Superdesign marketplace. For manual setup,
+register the repository with
 `/plugin marketplace add anthropics/claude-plugins-official` in Claude Code or
 `codex plugin marketplace add anthropics/claude-plugins-official` in Codex.
 
@@ -83,7 +83,7 @@ using names such as `mcp/docs::pdf-forms`.
   /plugin install humanizer@humanizer
   ```
 
-  In Codex. Installed: the Codex CLI registered the marketplace and listed the plugin outside a session. Running the install and repeating the check are Pending. [Verification status](verification.md#plugins)
+  In Codex. Checked with the Codex CLI outside a session: the marketplace was registered and the plugin listed. Running the install and repeating the check are Pending. [Verification status](verification.md#plugins)
 
   ```
   codex plugin marketplace add blader/humanizer

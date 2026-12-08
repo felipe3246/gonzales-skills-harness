@@ -183,4 +183,5 @@ Use `--with-plugins` in a dry run to see the plugin commands without signing in.
 
 ## Update and uninstall
 
-[Follow the steps in the README](../README.md#update)
+Follow the steps in the README:
+[Update](../README.md#update) · [Uninstall](../README.md#uninstall)

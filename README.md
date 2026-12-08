@@ -97,10 +97,11 @@ for `drawio` exports.
 | `verifier` | Runs the planned checks in a clean context and reports what it found. Its instructions forbid editing the code under test | Read, shell | The `verification-planning` skill |
 | `interface-designer` | Proposes one alternative interface for a module, without writing code | Read | The `codebase-design` skill |
 
-The Can column was observed being enforced in Claude Code for `researcher`
-and `verifier`, where shell access can still write files. Kiro and
-Antigravity document it, and no session has confirmed it yet. Codex does not
-enforce it: there a subagent has every tool of the session that called it.
+In Claude Code, `researcher` and `verifier` were observed receiving only the
+tools in the Can column, and a write by `verifier` outside it was refused;
+shell access can still write files. Kiro and Antigravity document the column,
+and no session has confirmed it yet. Codex does not enforce it: there a
+subagent has every tool of the session that called it.
 [Subagents](docs/subagents.md) · [Support status](#support-status)
 
 ## Hooks
@@ -138,7 +139,8 @@ cd gonzales-skills-harness
 ./setup.sh --claude
 ```
 
-The dry run previews the changes to your profile.
+The dry run previews the changes to your profile. Setup prints its messages
+in Portuguese.
 
 Select other clients with `--codex`, `--kiro`, `--antigravity` or `--all`,
 skip parts with `--no-agents` or `--no-hooks`, and include plugins with
@@ -149,7 +151,8 @@ terminal asks once in Portuguese whether to install plugins for your
 selected clients, treating only `y` or `Y` as yes and Enter or any other
 answer as no.
 
-In Codex a hook runs only after you review and trust it in `/hooks`, and again whenever its definition changes.
+In Codex a hook runs only after you review and trust it in `/hooks`, and
+again whenever its definition changes.
 
 ### What a run changes in your profile
 
@@ -197,6 +200,9 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    The command removes managed entries and removes the scripts when the last client
    is uninstalled. It keeps third-party entries and may leave the configuration file
    as `{}`. Leave the scripts folder in place while hook entries are still registered.
+   The hooks also leave their own files in the system temporary folder, under
+   `gonzales-harness-<uid>/` (PreCompact snapshots and scratch registries);
+   delete that folder too.
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.
 3. **Guidelines.** Delete from `<!-- project-guidelines:start -->` through
@@ -218,7 +224,7 @@ Keep `.bak-*` folders. They contain your earlier content.
 | Client | Observed | Still pending |
 |---|---|---|
 | Claude Code | Guidelines, `reflect`, the four subagents listed and `researcher` started, the Git guard and the scratch reminder | A real model following them, including a skill starting by request. Interactive sessions. The other hooks in a session |
-| Codex | Guidelines, `reflect`, the four subagents listed and `researcher` started, and the Git guard after it was trusted in `/hooks` | A real model following them, including a skill starting by request. The other hooks in a session |
+| Codex | Guidelines, `reflect`, the four subagents listed and `researcher` started, and the Git guard after it was trusted in `/hooks` | A real model following them, including a skill starting by request. Interactive sessions. The other hooks in a session |
 | Kiro | Nothing in a session. Tests check the files setup writes | Everything that needs a signed-in session |
 | Antigravity | Nothing in a session. Tests check the files setup writes | Everything that needs a signed-in session |
 
