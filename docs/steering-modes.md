@@ -1,23 +1,28 @@
 # Steering modes: output styles, per-run appends, model and effort
 
-`setup.sh` installs skills, global guidelines, subagents and hooks in the
-user profile. File-scoped rules live in the project. Two additional choices
+This page explains how to set instructions for every session or one run and
+how to choose a model and reasoning effort.
+
+`setup.sh` installs skills, coding guidelines, subagents and hooks in the
+profile. File-scoped rules live in the project. Two additional choices
 control how the agent responds:
 
-- a **persistent posture** that changes how the agent responds in every
-  session until you switch it off (an output style in Claude Code);
-- a **per-invocation addition**: text appended to one run only, for example
-  an unattended CI job (`--append-system-prompt` in Claude Code).
+- **instructions for every session** that change how the agent responds until
+  you switch them off (an output style in Claude Code)
+- **instructions for one run**: text appended to one run only, for example
+  an unattended CI job (`--append-system-prompt` in Claude Code)
 
 Neither is enforced. The model follows both as instructions. A rule that must
 hold every time belongs in a hook or a permission, as in the
 [`reflect`](../skills/reflect/SKILL.md) decision tree.
 
-This document records what each client documents and what was observed.
-Unless a section says *observed*, the behavior is documented by the vendor
-and has not been exercised in a session of this repository.
+This page says what each client documents. Where a line says Observed, the
+behavior was seen in a session of this repository; a fact read in a client's
+source code cites the file path; everywhere else it is Documented by the
+vendor and was not tried here. Evidence, tested versions and what is still
+Pending: [Verification status](verification.md#steering-modes).
 
-## Persistent posture: output styles (Claude Code)
+## Output styles: instructions for every session (Claude Code)
 
 An output style replaces or extends Claude Code's system prompt for every
 message until you pick another one.
@@ -39,24 +44,24 @@ message until you pick another one.
 - **Learning style or `/teach`?** `Learning` changes the current session:
   Claude explains its choices and leaves small pieces of code for you to
   write while the task gets done. The [`teach`](../skills/teach/SKILL.md)
-  skill is a manual procedure that keeps learning files in the working
+  skill starts by name and keeps learning files in the working
   directory across sessions. Use the style for practice inside real work, and
   the skill for a topic you study over several sessions.
 
 `setup.sh` installs no output style and never sets `outputStyle`.
 
 The other three clients document no output-style equivalent. Their
-persistent instructions are the layers above: global guidelines, rules or
-steering, and custom agents.
+persistent instructions come from the guidelines, rules or steering, and
+custom agents.
 
-| Client | Persistent posture | Notes |
+| Client | For every session | Notes |
 |---|---|---|
-| Claude Code | Output style (built-in or custom) | A headless run included the selected custom style's text in the request |
-| Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | `codex exec -p <name>` included the selected profile's instructions in the request |
+| Claude Code | Output style (built-in or custom) | A custom style was Observed with a mock API. [Verification status](verification.md) |
+| Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | Observed with a mock API. [Verification status](verification.md) |
 | Kiro | A custom agent (`kiro-cli chat --agent <name>`) or manual steering (`inclusion: manual`) | [Headless flags](https://kiro.dev/docs/cli/headless/) · [Steering](https://kiro.dev/docs/steering/) |
 | Antigravity | A custom agent (`agy --agent <name>`) | [CLI reference](https://antigravity.google/docs/cli/reference) |
 
-## Per-invocation addition: the unattended append
+## The unattended append: instructions for one run
 
 [`guidelines/unattended-append.md`](../guidelines/unattended-append.md) holds
 short rules for a run nobody watches: do not stop to ask, stay inside the
@@ -81,11 +86,9 @@ claude -p --append-system-prompt-file guidelines/unattended-append.md "<task>"
   (v2.1.261 and later; the text form needs v2.1.205). A forked subagent
   reuses the conversation's own prompt instead.
 - For a loop such as the `ralph-loop` plugin, start the session that runs
-  the loop with the flag; the loop continues in that same session. This
-  combination has not been exercised here.
-- *Observed in Claude Code 2.1.334:* the local Messages API received the
-  complete unattended appendix alongside the installed guidelines and the
-  `/reflect` skill. The fixture returned a fixed answer.
+  the loop with the flag; the loop continues in that same session.
+  Pending. [Verification status](verification.md)
+- This flag was Observed with a mock API. [Verification status](verification.md)
 
 ### Codex
 
@@ -101,9 +104,7 @@ codex exec -c developer_instructions="$(cat guidelines/unattended-append.md)" "<
 - Subagents spawned from custom agent files use the `developer_instructions`
   of their own TOML file, applied verbatim
   (`codex-rs/core/src/agent/role.rs`).
-- *Observed in Codex CLI 0.173.0:* the local Responses API received the
-  complete appendix from `-c developer_instructions`, the installed
-  guidelines and the `$reflect` skill. The fixture returned a fixed answer.
+- This override was Observed with a mock API. [Verification status](verification.md)
 
 ### Kiro CLI
 
@@ -120,8 +121,8 @@ kiro-cli chat --v3 --no-interactive --agent unattended "<task>"
 ```
 
 The first route puts the rules in the user turn, not the system prompt.
-[Headless mode](https://kiro.dev/docs/cli/headless/) — reserved for a manual
-check; not exercised here.
+[Headless mode](https://kiro.dev/docs/cli/headless/). Documented. Pending: a
+signed-in session. [Verification status](verification.md)
 
 ### Antigravity CLI
 
@@ -132,12 +133,12 @@ agy -p "$(cat guidelines/unattended-append.md; printf '\n\n%s' "<task>")"
 agy -p "<task>" --agent unattended      # a custom agent holding the rules
 ```
 
-[Headless mode](https://antigravity.google/docs/cli/headless/) — reserved for
-a manual check; not exercised here.
+[Headless mode](https://antigravity.google/docs/cli/headless/). Documented.
+Pending: a signed-in session. [Verification status](verification.md)
 
-## The two dials: model and effort
+## Model and effort
 
-Model and reasoning effort are independent. The four canonical agents leave
+Model and reasoning effort are independent. The four agent sources leave
 both choices to the client. Claude Code inherits the session settings.
 Codex resolves its spawn and agent defaults before falling back to the
 parent. Kiro uses its default model. Antigravity documents model inheritance.
@@ -149,7 +150,7 @@ parent. Kiro uses its default model. Antigravity documents model inheritance.
 | Kiro | `--model <id>`, `--effort <level>` (`--model` wins over the agent's model) | `kiro-model` → `model` (omitted = Kiro's default model; no documented inherit value); no effort field |
 | Antigravity | `--model <slug>` (see `agy models`), `--effort <level>` | `antigravity-model` → `model` (`flash` or `pro`; omitted = documented default `inherit`); no effort field |
 
-No override is set in the four canonical agents. To change one, edit the
+None of the four agent sources sets an override. To change one, edit the
 source in `agents/`, run `python3 scripts/sync_project_configs.py` for the
 project copies, and re-run `./setup.sh` for the profile copies.
 Sources: [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
@@ -159,9 +160,6 @@ Sources: [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
 
 ## Verification status
 
-| Client | Observed | Pending |
-|---|---|---|
-| Claude Code 2.1.334 | With the full system prompt enabled, the `Doing tasks` section appeared with `Default`, `Learning` and a custom style setting `keep-coding-instructions: true`. An otherwise identical custom style omitting that field dropped the section. Both custom styles supplied their own text. A separate run included the complete unattended appendix. | Behavior with a live model |
-| Codex CLI 0.173.0 | In a disposable `CODEX_HOME`, separate runs included the instructions selected by `-p` and the complete appendix supplied through `-c`. | Behavior with a live model |
-| Kiro CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
-| Antigravity CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
+Claude Code and Codex: Observed with a mock API. Pending: a real model.
+Kiro and Antigravity: Documented. Pending: a signed-in session.
+[Verification status](verification.md)

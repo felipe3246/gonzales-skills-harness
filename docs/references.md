@@ -1,16 +1,37 @@
 # References and credits
 
+This page lists the sources and license terms for bundled material and
+recommended plugins and programs, including terms still unconfirmed.
+
 The project MIT license covers Felipe Gonzales's original code and curation.
 Third-party material retains its upstream terms, including material used in
 adaptations. [Project MIT license](../LICENSE)
 
 ## Bundled materials
 
-This checkout includes 15 skills and the adapted coding guidelines. The
+This clone includes 15 skills and the adapted coding guidelines. The
 installer copies each skill directory and installs the guidelines separately.
 Only `skill-creator` includes a license file in its directory. The notices
-on this page stay in the checkout. Include the applicable notices when
+on this page stay in the clone. Include the applicable notices when
 redistributing a standalone copy. [Installer](../setup.sh)
+
+| Skill | Source | License | Open doubt |
+| --- | --- | --- | --- |
+| [`codebase-design`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
+| [`diagram-design`](#cathryn-laverys-diagram-design) | Cathryn Lavery, `cathrynlavery/diagram-design` plugin 2.6.33 | MIT for the skill and for icons from Tabler Icons, Devicon and log-Z's Logos. CC0 1.0 for Simple Icons. Wikimedia Commons marks the source SAS logo as public domain. Brand marks remain subject to their owners' trademark terms. | Redistribution terms for the Apache Hop, Pentaho, Dagster and Stata SVGs remain unverified. |
+| [`domain-modeling`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
+| [`drawio`](#felipe-gonzaless-drawio-skill) | Felipe Gonzales, with supporting material from JGraph's `drawio-mcp` | Project MIT for Felipe Gonzales's original instructions and code. Apache 2.0 for the JGraph material. The examples use draw.io's AWS stencils, and AWS publishes separate guidelines for its marks. | The local skill directory lacks a copy of the Apache 2.0 license text. |
+| [`frontend-design`](#anthropic-frontend-design) | Anthropic, `anthropics/claude-code` (`plugins/frontend-design`, September 2026) | The `claude-code` tree's notice reads “© Anthropic PBC. All rights reserved. Use is subject to Anthropic's Commercial Terms of Service.” Anthropic published the identical skill with a skill-specific Apache 2.0 license in its official marketplace and separate skills repository. | The `LICENSE.txt` named in the frontmatter is absent from the `claude-code` tree and the bundled copy. This page does not state which notice governs the bundled copy. |
+| [`grill-me`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
+| [`grill-with-docs`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
+| [`grilling`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
+| [`handoff`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
+| [`reflect`](#fabio-akitas-my-skills) | Fabio Akita, `akitaonrails/my-skills`. Rewritten as a client-neutral review that starts by name, using Anthropic's steering article. | The import-era and current source trees provide no explicit license. Akita publishes the skills “for reference and inspiration” and asks readers to avoid verbatim reuse. Felipe Gonzales's MIT license covers only his original contributions. | Redistribution permission for Akita's material remains unconfirmed. |
+| [`research`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
+| [`skill-creator`](#anthropic-skill-creator) | Anthropic, `anthropics/skills` (`skills/skill-creator`, September 24, 2026) | Apache 2.0. The bundled license file matches upstream. | Seven files lack individual change notices called for by Section 4(b) of Apache 2.0. |
+| [`teach`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
+| [`ub-mode`](#robert-c-martins-ub-mode) | Robert C. Martin, `unclebob/ub-mode` | MIT, added upstream on November 2, 2026. That revision retains the import-era `SKILL.md` byte for byte. | The upstream README credits parts of `poteto-mode` / `pstack` without identifying their revision or separate terms. |
+| [`verification-planning`](#fabio-akitas-my-skills) | Fabio Akita, `akitaonrails/my-skills`. Retains most of Akita's wording verbatim. | The import-era and current source trees provide no explicit license. Akita publishes the skills “for reference and inspiration” and asks readers to avoid verbatim reuse. Felipe Gonzales's MIT license covers only his original contributions. | Redistribution permission for Akita's material remains unconfirmed. |
 
 ### Matt Pocock's skills
 
@@ -118,9 +139,9 @@ Dagster and Stata SVGs remain unverified.
 
 `verification-planning` retains most of Akita's wording verbatim. The local
 additions hand implementation to `ub-mode` and the closing checks to the
-repository's verifier when available. `reflect` was
-rewritten as a manual, client-neutral review using Anthropic's steering
-article below. Fabio Akita publishes his personal skills “for reference and
+repository's verifier when available. `reflect` was rewritten as a
+client-neutral review that starts by name, using Anthropic's steering article
+below. Fabio Akita publishes his personal skills “for reference and
 inspiration” and asks readers to avoid verbatim reuse. The import-era and
 current source trees provide no explicit license for either skill.
 Redistribution permission for Akita's material remains unconfirmed. Felipe
@@ -133,7 +154,7 @@ Gonzales's MIT license covers only his original contributions.
 
 ### Robert C. Martin's ub-mode
 
-The local workflow uses project quality checks with optional companion tools
+The local workflow uses project quality checks with optional companion programs
 and connects `ub-mode` to `domain-modeling`, `verification-planning`, and
 `codebase-design`. Refactors stay within the touched scope, cleanup follows
 the guidelines, and commits and pushes require a request. The guidelines
@@ -262,11 +283,11 @@ the version you use.
 [xlsx license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/xlsx/LICENSE.txt) ·
 [Earlier document skill terms](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/docx/LICENSE.txt)
 
-## Recommended third-party tools
+## Recommended third-party plugins and programs
 
 ### Optional installer catalog
 
-With `--with-plugins`, the installer requests these packages from the
+With `--with-plugins`, the installer requests these plugins from the
 selected clients' catalogs. All eight Claude Code entries use Anthropic's
 official marketplace. Codex uses the same marketplace except for
 `superpowers@openai-api-curated` and `superdesign@superdesign`. Antigravity
@@ -278,7 +299,7 @@ license or terms for the package and any hosted service you use.
 [Antigravity marketplace](https://antigravity.google/docs/marketplace/) ·
 [Kiro Powers catalog](https://kiro.dev/powers/)
 
-| Package | Installer catalog selection | Publisher sources and terms |
+| Plugin | Installer catalog selection | Publisher sources and terms |
 | --- | --- | --- |
 | `code-review` | Claude Code, Codex | [Anthropic plugin](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-review) · [Apache 2.0 license](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-review/LICENSE) |
 | `context7` | Claude Code, Codex, Antigravity, Kiro | [Upstash MCP server](https://github.com/upstash/context7) · [MIT license](https://github.com/upstash/context7/blob/master/LICENSE) · [Upstash service terms](https://upstash.com/docs/common/help/legal) · [Kiro Power](https://github.com/upstash/context7/tree/master/plugins/context7-power) |
@@ -297,18 +318,18 @@ for HCP Terraform and the Terraform Registry also remain unverified.
 
 ### Manual options
 
-- The README points to manual Playwright MCP setup for Antigravity and Kiro,
-  manual Terraform MCP setup for Antigravity, and the Superdesign skill
+- The plugins page points to manual Playwright MCP setup for Antigravity and
+  Kiro, manual Terraform MCP setup for Antigravity, and the Superdesign skill
   and CLI for both clients. It also points to adapting Superpowers for Kiro
   and adapting `code-review` and `ralph-loop` for Antigravity and Kiro.
-  [README setup options](../README.md) ·
+  [Plugin setup options](plugins.md) ·
   [Playwright MCP setup](https://github.com/microsoft/playwright-mcp#getting-started) ·
   [Kiro MCP directory](https://kiro.dev/mcp/#mcp-playwright) ·
   [Kiro hook triggers](https://kiro.dev/docs/hooks/types/#agent-stop)
 - Siqi Chen's `humanizer` is a manual plugin or standalone skill.
   [Humanizer source](https://github.com/blader/humanizer) ·
   [MIT license](https://github.com/blader/humanizer/blob/main/LICENSE)
-- Robert C. Martin's companion tools are optional for `ub-mode`.
+- Robert C. Martin's companion programs are optional for `ub-mode`.
   `crapper` measures complexity and coverage, `dryer` checks for structural
   duplication, `mutator` runs mutation tests, and `uml-viewer` visualizes
   these measurements. The first three publish BSD Zero Clause licenses.
@@ -320,5 +341,21 @@ for HCP Terraform and the Terraform Registry also remain unverified.
   [mutator](https://github.com/unclebob/mutator) ·
   [mutator license](https://github.com/unclebob/mutator/blob/main/LICENSE) ·
   [uml-viewer](https://github.com/unclebob/uml-viewer)
+
+## Terms still unconfirmed
+
+- Redistribution terms for the Apache Hop, Pentaho, Dagster and Stata SVGs
+  in the `diagram-design` icon catalog and gallery remain unverified.
+  [Cathryn Lavery's diagram-design](#cathryn-laverys-diagram-design)
+- Permission to redistribute Fabio Akita's material in `verification-planning`
+  and `reflect` remains unconfirmed, and neither the import-era nor the current
+  source tree provides an explicit license.
+  [Fabio Akita's my-skills](#fabio-akitas-my-skills)
+- Superdesign's MIT notice covers its skill repository, and the terms of its
+  hosted service remain unconfirmed.
+  [Optional installer catalog](#optional-installer-catalog)
+- The applicable HashiCorp service terms for HCP Terraform and the
+  Terraform Registry remain unverified.
+  [Optional installer catalog](#optional-installer-catalog)
 
 [Back to README](../README.md)

@@ -1,0 +1,110 @@
+# Contributing
+
+This guide explains how to report a problem, send a pull request and add a
+skill, which words the documentation uses and how to run the checks.
+
+## Issues and pull requests
+
+Report problems or propose changes in
+[GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
+When relevant, include the client and version and describe what you expected
+and what happened.
+
+Submit ready changes through
+[Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
+Opening an issue first is optional.
+
+Describe the change in your PR. List the applicable
+[project checks](AGENTS.md#verify-before-you-claim-done) you ran or, for a
+docs-only PR, the links or commands you checked.
+
+## Where to edit
+
+[AGENTS.md](AGENTS.md#edit-only-the-canonical-sources) is the repository map
+for coding agents in Claude Code, Codex, Kiro and Google Antigravity.
+
+| Edit only this source | What it contains |
+|---|---|
+| `skills/` | One directory per skill, each with a `SKILL.md`. |
+| `rules/` | File-scoped rules for this repository. The sync script writes generated copies to `.claude/rules/`, `.agents/rules/` and `.kiro/steering/`. |
+| `guidelines/AGENTS.md` | The coding guidelines and `ub-mode` contract. Setup installs them in each client's instruction file in your profile. [Guidelines](docs/guidelines.md) |
+| `agents/` | The four subagents (`researcher`, `coding-worker`, `verifier` and `interface-designer`). The sync script writes generated copies to `.claude/agents/`, `.agents/agents/`, `.codex/agents/` and `.kiro/agents/`. Setup installs copies in your profile for each client with `scripts/install_agents.py`. [Subagents](docs/subagents.md) |
+| `hooks/` | Hook scripts and their installer, `hooks/install_hooks.py`. [Hooks](docs/hooks.md) |
+
+After changing `agents/` or `rules/`, run `python3 scripts/sync_project_configs.py`
+and include the affected generated copies in your PR.
+Follow the [documentation parity rule](rules/docs-parity.md) for docs
+changes; it says how the documentation is organized.
+
+Old records, kept as history and not maintained, are in the
+[archive](docs/archive/).
+
+## Add a skill
+
+1. Create `skills/<name>/SKILL.md` with a matching `name` and a `description`
+   that says what it does and when to use it. For a skill that starts by name
+   only, set `disable-model-invocation: true` in `SKILL.md` and add
+   `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; change
+   both together. [Skill authoring rules](rules/skill-authoring.md)
+2. Add `<name>` as a symbolic link to `../../skills/<name>` in each of
+   `.claude/skills/`, `.agents/skills/` and `.kiro/skills/`. Include all three in your PR.
+3. Update the skill count in [What you get](README.md#what-you-get) and add a
+   row to the [README catalog](README.md#skills). If the skill starts by name
+   only, update the list and count of those skills there too.
+4. Add a row to [How a skill starts](docs/skills.md#how-a-skill-starts) and to
+   [What each skill needs](docs/skills.md#what-each-skill-needs). Update the
+   count and record the source and license in [Bundled materials](docs/references.md#bundled-materials).
+5. Update the fixed skill counts in `tests/test_setup.py` (per client and
+   across all four clients) and `tests/test_skill_payloads.py` (project skills).
+6. Run the [checks](#run-the-checks).
+   Update the skill count in the list of what the installer tests check.
+   [Automated installer test summary](docs/verification.md#installer)
+
+To remove a skill, undo each step. Installed copies stay in your profile
+until you delete their folders. [Update](README.md#update)
+
+## Vocabulary
+
+| Word | Meaning |
+|---|---|
+| client | One of Claude Code, Codex, Kiro and Google Antigravity. |
+| profile | The folders clients read in a user's home directory, including `~/.claude`, `~/.codex`, `~/.agents`, `~/.kiro`, `~/.gemini` and `~/.local/share/gonzales-harness/hooks/`. There is one profile per user, not one per client. The opposite of project. |
+| project | A repository open in a client. |
+| clone | Your local copy of this repository. |
+| part | One of skills, guidelines, subagents, hooks or optional plugins. |
+| starts by name / by request | The two ways a skill starts. You call it by name, or the model matches your request to its description. |
+| guidelines | The always-on coding principles. Their content is called "principles", never "rules". |
+| rule | A file in `rules/` that stays in the project and guides work on this repository. |
+| plugin | A third-party package installed by a client's CLI. Kiro calls it a Power. |
+| source / generated copy | The file you edit / the file a script writes from it. |
+| managed / not managed | A file the installer wrote and recognizes by its marker / any other file. |
+| mock API | A local substitute for the model API with prepared responses. |
+| test profile | A temporary home directory used as the profile for a test. |
+
+For the meanings of Observed, Installed, Documented and Pending, see
+[State words](docs/verification.md#state-words).
+
+## Run the checks
+
+Run `python3 -m unittest discover -s tests` for the full suite.
+Run the suite with `/usr/bin/python3` on macOS to cover Python 3.9.
+The suite depends on Python's `pty` module and POSIX symbolic links, so a
+passing run says nothing about Windows (native, Git Bash or WSL); Windows
+support has to be stated separately. Run the other
+[project checks](AGENTS.md#verify-before-you-claim-done) too.
+
+Never test a change to `setup.sh`, `hooks/install_hooks.py` or
+`scripts/install_agents.py` against your own profile. For a manual installer
+check, including a dry run, create a test profile with `mktemp -d`. Run
+`pwd -P` inside it to get the physical path for `HOME`: on macOS `/var` and
+`/tmp` are symbolic links, and the installers refuse a link above `HOME`.
+From the clone root, run the check with only that `HOME` and your `PATH` in
+the environment (`env -i`) and with input from `/dev/null`. Remove the test
+profile afterward.
+
+## License contributions
+
+License your original code and curation under the project's
+[MIT License](LICENSE). For adapted work, retain required notices. Credit
+the original authors, link to the upstream source, and record the applicable
+license and terms in [References and credits](docs/references.md).

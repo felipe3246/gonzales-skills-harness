@@ -1,0 +1,533 @@
+# Verification
+
+This page records what each client has loaded or run, what the installer
+checks cover, and which checks are still pending.
+
+## State words
+
+- **Observed.** Seen in a session of the client. The cell or sentence says
+  whether the model API was a mock or real.
+- **Installed.** The automated tests checked the files the installer
+  writes, or a vendor CLI checked them outside a session; the cell says
+  which. It says nothing about a client reading them.
+- **Documented.** The vendor documents it; it was not tried here.
+- **Pending.** Needs a session, or another run, that nobody has run.
+
+A cell or sentence uses the strongest of Observed, Installed and
+Documented that holds, in that order. `Pending` says what is still missing
+and may follow it ("Installed. Activation Pending"). `Pending` stands
+alone when none of the three holds. A cell about a feature the client
+does not have carries the sentence and no state word. A fact read in a
+client's source code carries the file path and no state word.
+
+## Support matrix
+
+Each cell separates three claims: the client **finds** the file
+(discovery), **loads** it when expected (activation) and **changes behavior**
+(effect). Session evidence comes from the tables below and the [hook checks](#hooks).
+
+| Area | Claude Code | Codex | Kiro | Antigravity |
+|---|---|---|---|---|
+| Root `AGENTS.md` (project) | Documented. Root file discovery in a clean clone. Interactive discovery Pending. | Pending. Root file discovery in an interactive session. | Pending. Root file discovery in an interactive session. | Pending. Root file discovery in an interactive session. |
+| Guidelines (profile) | Observed with a mock API. Discovery and activation put the full installed body in the request. Effect Pending. | Observed with a mock API. Discovery and activation put the full installed body in the request. Effect Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
+| Rules (project) | Observed once during development. Activation of `docs-parity` when reading `README.md`. The record does not say whether the API was a mock or real. Interactive activation on matching and non-matching files Pending. | No glob rules: root pointers only | Documented. Glob-scoped activation on matching files. Interactive activation Pending. | Documented. Glob-scoped activation on matching files. Interactive activation Pending. |
+| Skills (profile) | Observed with a mock API. Discovery and activation by name put the full [`/reflect` body](#skills-and-guidelines) in the request. Activation by request and effect Pending. | Observed with a mock API. Discovery and activation by name put the full [`$reflect` body](#skills-and-guidelines) in the request. Activation by request and effect Pending. | Installed (installer tests). Chat stopped at sign-in. Discovery, activation and effect Pending in chat. | Installed (`agy plugin validate --strict` counted 15 skills). Chat stopped at sign-in. Discovery, activation and effect Pending in chat. |
+| Subagents (project) | Observed with a mock API. Discovery, activation and tool scope were recorded. Effect with a real model Pending. | Observed with a mock API. Discovery and spawn (activation). Effect with a real model Pending. | Installed (`kiro-cli agent upgrade --dry-run` read the files). Discovery, activation and effect on permissions Pending in a signed-in V3 session. | Documented. Project subagent discovery. Discovery, activation and effect on tool limits Pending in a session. |
+| Subagents (profile) | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
+| Hooks (profile and project) | Observed with a mock API. The portable registration invoked both Git guards and the profile-only registration invoked one (activation). The Git guard delivered one denial per run (effect). At `Stop`, the scratch reminder sent the registered path once (activation and effect). Interactive hook checks and execution of the diagram validator, `guard_canonical_sources` and PreCompact snapshot are Pending. | Observed with a mock API. Both trusted portable Git guards ran and the profile-only Git guard ran once after trust review (activation). The Git guard delivered one denial per run (effect). Execution of the diagram validator, scratch reminder and `guard_canonical_sources` is Pending. | Installed (installer tests). A signed-out session exposed no hook. Discovery, activation and effect Pending in a session that exposes hooks. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
+| Output styles and per-run append | Observed with a mock API. The selected custom style and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Observed with a mock API. The selected config profile and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Kiro documents no output-style equivalent. Documented (activation): per-run instructions prepended on stdin or supplied in a custom agent. Activation and effect Pending in a signed-in session. | Antigravity documents no output-style equivalent. Documented (activation): per-run instructions supplied in the `-p` prompt or in a custom agent. Activation and effect Pending in a signed-in session. |
+
+## Pending checks
+
+Kiro and Antigravity sessions are reserved for manual checks by the repository
+owner.
+
+See the references page for [license terms that still need confirmation](references.md#terms-still-unconfirmed).
+
+### Claude Code
+
+- **Project instructions.** Pending. Check root `AGENTS.md` discovery in an
+  interactive session in a clean clone and one with a local `CLAUDE.md`, starting
+  at the root and in a subdirectory. The documented clean-clone case excludes
+  `CLAUDE.md`, `.claude/CLAUDE.md` and `CLAUDE.local.md` in the working directory
+  and its ancestors. [Project map](../AGENTS.md#claudemd-coexistence)
+- **Rules.** Pending. Check glob-scoped rule activation in an interactive session
+  on matching and non-matching files.
+  [Development observation](#project-instructions-and-rules)
+- **Guidelines.** Documented. In a clean clone that reads `AGENTS.md`, Claude Code
+  loads nested files on demand when it reads files under their directory. Pending.
+  Check when `guidelines/AGENTS.md` loads in a session.
+- **Guidelines, skills, steering and subagents.** Pending. Check whether a real
+  model follows the guidelines, the `reflect` body started by name, the unattended
+  appendix and the installed `researcher` prompt.
+  [Profile acceptance](#skills-and-guidelines)
+- **Skills.** Pending. Check the reflection and approval workflow of `reflect`
+  with a real model.
+- **Skills.** Pending. Observe a skill starting by request when the model selects
+  it from its description. All recorded skill starts used a mock API and were
+  by name. Several runs started `reflect`. One of the `963c788` sessions also
+  started `diagram-design`, `drawio`, `skill-creator` and `ub-mode`, and the next
+  request contained all five full bodies. [Skill checks](#skills-and-guidelines)
+- **Subagents.** Pending. Repeat the CLI checks after the Markdown generated
+  copies began quoting `name` as a string. [Parser and CLI checks](#subagents)
+- **Subagents.** Pending. Check whether a real model follows the subagent prompts.
+  [Discovery, tools, inheritance and return channel](#subagents)
+- **Subagents.** Pending. Run them in an interactive session.
+- **Subagents.** Pending. Check discovery when Markdown frontmatter starts with a
+  UTF-8 BOM before the opening `---` or has trailing spaces on a delimiter. The
+  name check skips both forms.
+- **Hooks.** Pending. Run the hooks in an interactive session.
+- **Hooks.** Pending. Run hooks beyond the two Observed cases, the Git guard
+  denial for `git commit --dry-run` with an AI trailer and the scratch reminder.
+  [Hook checks](#hooks)
+- **Steering modes.** Pending. Start the session for a loop such as `ralph-loop`
+  with the unattended append flag and exercise the loop in that session.
+- **Steering modes.** Pending. Check how a real model follows the steering
+  instructions.
+- **Plugins.** Pending. Run the two Claude Code humanizer commands.
+  [Command record](#plugins)
+- **Plugins.** Pending. Run `--with-plugins` against the real catalog and
+  repeat the run. No recorded run installed the catalog plugins with the real
+  CLI: the tests use fake vendor CLIs, and an earlier run installed a local
+  test plugin. [Earlier runs](#earlier-runs)
+
+### Codex
+
+- **Project instructions.** Pending. Check root `AGENTS.md` discovery in an
+  interactive session in a clean clone and one with a local `CLAUDE.md`, starting
+  at the root and in a subdirectory.
+- **Rules.** Pending. Check discovery of the rule pointers in the root `AGENTS.md`
+  in an interactive session.
+- **Guidelines, skills, steering and subagents.** Pending. Check whether a real
+  model follows the guidelines, the `reflect` body started by name, the unattended
+  appendix and the installed `researcher` prompt.
+  [Profile acceptance](#skills-and-guidelines)
+- **Skills.** Pending. Check the reflection and approval workflow of `reflect`
+  with a real model.
+- **Skills.** Pending. Observe a skill starting by request when the model selects
+  it from its description. The only skill with a recorded start is `reflect`, by
+  name with a mock API. [Skill checks](#skills-and-guidelines)
+- **Skills.** Pending. Run `research` with a subagent.
+  [Subagent checks](#subagents)
+- **Subagents.** Pending. Check whether a real model follows the subagent prompts.
+  [Discovery, tools, inheritance and return channel](#subagents)
+- **Subagents.** Pending. Run them in an interactive session.
+- **Subagents.** Pending. Check which copy is picked when a project subagent and a
+  profile subagent have the same name. The copies in this repository are identical
+  until one of them changes.
+- **Hooks.** Pending. Run the hooks in an interactive session.
+- **Hooks.** Pending. Run the diagram validator, scratch reminder and
+  `guard_canonical_sources`. The run at `b6adab6` recorded “the remaining four
+  hooks” after the profile Git guard ran. The project Git guard ran later at
+  `e2ee96a`. [Hook checks](#hooks)
+- **Steering modes.** Pending. Check how a real model follows the steering
+  instructions.
+- **Plugins.** Pending. Repeat the check of the two humanizer commands and
+  record the Codex version, and run the install itself, which the recorded
+  check did not do. [Command record](#plugins)
+- **Plugins.** Pending. Run `--with-plugins` against the real catalogs and
+  repeat the run. No recorded run installed the catalog plugins with the real
+  CLI: the tests use fake vendor CLIs, an earlier check registered
+  marketplaces and listed their plugins, and an earlier run installed a local
+  test plugin. [Command record](#plugins) · [Earlier runs](#earlier-runs)
+
+### Kiro
+
+- **Project instructions.** Pending. Check root `AGENTS.md` discovery in an
+  interactive session in a clean clone and one with a local `CLAUDE.md`, starting
+  at the root and in a subdirectory.
+- **Rules.** Glob-scoped rule activation on matching files is Documented.
+  Interactive checks on matching and non-matching files are Pending.
+- **Guidelines.** Installed by the automated tests. Discovery, activation and
+  effect in a session are Pending.
+- **Guidelines.** Documented. Kiro includes nested `AGENTS.md` files as
+  always-included steering, so opening the project may also load
+  `guidelines/AGENTS.md` alongside the profile copy. Pending. Check this in a
+  session.
+- **Skills.** Pending. In signed-in V3 chat, check discovery, activation and
+  whether `reflect` starts only by name. [Skill checks](#skills-and-guidelines)
+- **Skills and rules.** Pending. In signed-in V3 chat, confirm the project and
+  profile skill sources in this clone and an empty project, and check which rules
+  load.
+- **Skills, rules and plugins.** Pending. In a reserved IDE session, check
+  discovery, rule loading and whether the installed Power appears in the panel.
+- **Skills.** Pending. Place a third-party skill with the same `name` as an
+  installed skill at the destination and run setup. The review confirmed that its
+  backup keeps `SKILL.md` under the skills folder as
+  `<name>.bak-<timestamp>/SKILL.md`. Record which source the client shows and
+  whether it discovers both copies.
+- **Skills.** Pending. In signed-in chat, start `grill-me`, `grill-with-docs`,
+  `handoff` and `teach` by name and by request. Also exercise a skill that reads a
+  bundled reference and `research` with a subagent.
+- **Subagents.** Pending. Check which copy is picked when a project subagent and a
+  profile subagent have the same name. The copies in this repository are identical
+  until one of them changes.
+- **Subagents.** Pending. Check discovery, activation and permissions of project
+  and profile subagents in a signed-in V3 session. [Subagent checks](#subagents)
+- **Hooks.** Pending. Check discovery, activation and effect in a session that
+  exposes hooks. [Signed-out check](#hooks)
+- **Hooks.** Pending. Check in a session that `"enabled": false` on an installed
+  hook turns that hook off. The field is Documented.
+- **Hooks.** Pending. Measure execution and combined feedback with both project
+  and profile Git guards registered.
+- **Hooks.** Pending. Check the profile Git guard in a session after using
+  `--use-profile-git-guard`. [Offline check](#hooks)
+- **Hooks.** Pending. Check whether the scratch reminder starts another turn in a
+  Kiro session. [Stop behavior](../hooks/README.md#known-limitations)
+- **Steering modes.** Pending. Exercise both per-run routes in signed-in chat,
+  with the unattended instructions prepended on stdin and with those instructions
+  in a custom agent. [Steering modes](steering-modes.md)
+- **Plugins.** Pending. Run a signed-in catalog install and check whether the
+  installed Powers activate in V3 chat. [Catalog checks](#plugins)
+- **Plugins.** Pending. Record whether the CLI asks for interaction during the
+  first signed-in install.
+- **Plugins.** Pending. Run a Context7 library lookup in a session.
+- **Plugins.** Pending. Run a public Terraform provider lookup through Docker in a
+  session.
+
+### Antigravity
+
+- **Project instructions.** Pending. Check root `AGENTS.md` discovery in an
+  interactive session in a clean clone and one with a local `CLAUDE.md`, starting
+  at the root and in a subdirectory.
+- **Rules.** Glob-scoped rule activation on matching files is Documented.
+  Interactive checks on matching and non-matching files are Pending.
+- **Guidelines.** Installed by the automated tests. Discovery, activation and
+  effect in a session are Pending.
+- **Skills.** Pending. Check chat activation and whether `reflect` starts only by
+  name for both standalone and plugin skills.
+  [Skill checks](#skills-and-guidelines)
+- **Skills.** `disable-model-invocation` is Documented for plugin skills. Its
+  effect on standalone skills is Pending.
+- **Skills and rules.** Pending. In a signed-in CLI session, confirm the project
+  and profile skill sources in this clone and an empty project, and check which
+  rules load.
+- **Skills and rules.** Pending. In reserved sessions in both the App and IDE,
+  check discovery, rule loading and chat activation.
+- **Skills.** Pending. Place a third-party skill with the same `name` as an
+  installed skill at the destination and run setup. The review confirmed that its
+  backup keeps `SKILL.md` under the skills folder as
+  `<name>.bak-<timestamp>/SKILL.md`. Record which source the client shows and
+  whether it discovers both copies.
+- **Skills.** Pending. In signed-in chat, start `grill-me`, `grill-with-docs`,
+  `handoff` and `teach` by name and by request. Also exercise a skill that reads a
+  bundled reference and `research` with a subagent. For `/grill-me`, confirm which
+  copy answers and that it delegates to `grilling`.
+- **Subagents.** Pending. Repeat the CLI checks after the Markdown generated
+  copies began quoting `name` as a string. [Parser and CLI checks](#subagents)
+- **Subagents.** Pending. Check which copy is picked when a project subagent and a
+  profile subagent have the same name. The copies in this repository are identical
+  until one of them changes.
+- **Subagents.** Pending. Check discovery and activation of project and profile
+  subagents and the effect of tool limits in a session. Check the documented write
+  allowlist and inheritance of the parent's command prefixes, directory scopes and
+  sandbox. [Signed-out check](#subagents)
+- **Hooks.** Pending. Check discovery, activation and effect in a session,
+  including whether `PostToolUse` output reaches the model.
+- **Hooks.** Pending. Check in a session that `"enabled": false` on an installed
+  hook turns that hook off. The field is Documented.
+- **Hooks.** Pending. Measure execution and combined feedback with both project
+  and profile Git guards registered.
+- **Hooks.** Pending. Check the profile Git guard in a session after using
+  `--use-profile-git-guard`. [Offline check](#hooks)
+- **Steering modes.** Pending. In a signed-in session, exercise both per-run
+  routes, with the unattended instructions in the `-p` prompt and with those
+  instructions in a custom agent. [Steering modes](steering-modes.md)
+- **Plugins.** Pending. Install the catalog plugins while signed in and repeat the
+  install. [Signed-out check](#plugins)
+- **Plugins.** Pending. Record whether the CLI asks for interaction during the
+  first signed-in install.
+- **Plugins.** Pending. Run a Context7 library lookup in a session.
+- **Plugins.** Pending. Run a Superpowers skill in a session.
+
+### No specific client
+
+- **Installer.** Pending. Run setup with the real util-linux `flock` program.
+  [Lock helper checks](#installer)
+
+## Evidence
+
+### Skills and guidelines
+
+**Headless acceptance at `e2ee96a`.** `setup.sh --claude --codex
+--no-plugins` installed into a disposable profile. The exported checkout
+was deleted before Claude Code 2.1.334 and Codex CLI 0.173.0 opened an empty
+Git project. Both clients sent the full guidelines, explicitly invoked
+`reflect` body and unattended appendix to local API fixtures. Both listed
+the four profile agents and sent the installed `researcher` prompt in a
+child request. Responses were scripted. Model adherence is Pending.
+[Steering modes](steering-modes.md)
+
+The following checks used the skill definitions at `963c788` and
+fresh profiles. Claude Code and Codex sent requests to a local API fixture
+that returned a fixed acknowledgment. The observations cover the text sent
+to the model. A model's execution of the reflection and approval workflow
+is Pending.
+
+| Client | Evidence |
+|---|---|
+| Claude Code 2.1.334 | In headless chat, `/reflect` loaded the full skill. A fresh session given only a matching description omitted `reflect` from the model's skill list and request body. With all five invocations and manual `/compact` in one continuous CLI process, the next request contained the full bodies of `reflect`, `diagram-design`, `drawio`, `skill-creator`, and `ub-mode`. The previous `diagram-design` at `46a52f0` retained only 19,922 of its 22,451 UTF-8 body bytes in the control session (outer whitespace excluded). |
+| Codex CLI 0.173.0 | `$reflect` in `codex exec` included the full body. The literal `/reflect` and a description-matching prompt each omitted it in separate runs. |
+| Kiro CLI 2.37.0, V3 chat | Both the explicit `/reflect` and the description-matching prompt stopped at sign-in. Discovery, activation and manual exclusivity in chat still need an authenticated session. |
+| Antigravity CLI 1.5.23 | `agy plugin validate --strict --json` counted 15 skills with zero warnings or errors. Installing the local fixture produced one enabled plugin listing `reflect`. Both prompts stopped at sign-in with the standalone project skill and with the plugin. Chat activation and manual exclusivity still need a session for both layouts. |
+
+The profile-only Git guard run also checked installed instructions. [Hook checks](#hooks)
+
+The offline run checked the installed files. [Installer checks](#installer)
+
+### Subagents
+
+Verification ran at commit `71eea18` in disposable profiles, on a scratch
+export of the commit. Local API mocks returned scripted replies, so these
+runs show discovery, the tools each subagent received, inheritance and the
+return channel. They do not show that a real model follows the prompts.
+A later commit changed the Markdown projections to quote `name` as a string.
+The CLI runs were not repeated after that change. Ruby Psych, `tomllib` and
+`json` parsed all 16 files to the same definitions before and after it.
+
+| Client | Evidence | Pending |
+|---|---|---|
+| Claude Code 2.1.334 | Headless `claude -p` with a Messages API mock. The `Agent` tool listed all four agents. `researcher` ran with `Read, WebFetch, WebSearch, Grep, Glob`, the parent's model and effort, and its body as the system prompt. Its Markdown reached the parent in the task notification, and no file was written. `verifier` received `Read, Bash` (this build offers no `Grep`/`Glob` alongside `Bash`) and ran `sync_project_configs.py --check`. Its `Write` call failed with "No such tool available". A `Bash` redirect wrote a scratch file because the parent allowed `Bash` | Interactive sessions and a real model |
+| Codex CLI 0.173.0 | `codex exec` with a Responses API mock. `spawn_agent` listed all four agents as `agent_type`, including the hyphenated names. Each child received its body as a developer message, plus the parent's model, sandbox and tools. The `researcher` report reached the parent in `subagent_notification`, and no file was written. `verifier` ran the sync check. Its shell write succeeded under `workspace-write` and failed under `-s read-only` with "operation not permitted" | A real model |
+| Kiro CLI 2.37.0 | Signed out, `kiro-cli agent upgrade --dry-run .kiro/agents` read the four files with 0 errors. It reported `coding-worker` as "already universal" and the other three as "v3-only", so the V2 engine skips them. `agent validate` and `agent list` require login | Discovery, activation and permissions in a signed-in V3 session |
+| Antigravity CLI 1.5.13 | Signed out, `agy agents` printed nothing, and the log reported "not logged into Antigravity" | Discovery, activation and tool limits |
+
+The profile acceptance and profile-only Git guard runs checked the installed
+subagents in sessions. [Profile acceptance](#skills-and-guidelines) · [Hook checks](#hooks)
+
+The offline run checked the installed files. [Installer checks](#installer)
+
+### Hooks
+
+Each client separates three claims: discovery, activation and effect.
+Anything not listed as Observed is Pending.
+
+| Client | Evidence | Pending |
+|---|---|---|
+| Claude Code 2.1.334 | At `b6adab6`, a headless session loaded the installed profile hooks and the project's `.claude/settings.json` in a temporary `HOME`. For a `git commit --dry-run` with an AI trailer, `--include-hook-events` showed two `PreToolUse:Bash` invocations. The project copy deferred to the profile, and the local Messages API mock received the reason for one denial. The scratch reminder check is described below. | Interactive sessions and hooks beyond these two cases. |
+| Codex CLI 0.173.0 | At `b6adab6`, app-server `hooks/list` reported 5 enabled hooks (3 profile, 2 project) awaiting trust in a disposable profile and project. Reviewing the profile's Git guard in `/hooks` changed it to `trusted`. The other four kept their `untrusted` status. In `codex exec`, the trusted guard denied a `git commit --dry-run` with an AI trailer and the local Responses API mock received its reason. | Execution of the remaining four hooks. |
+| Kiro CLI V3 | At `469a03f`, `kiro-cli 2.37.0` started a V3 ACP session with the hooks installed in a disposable profile and project. The client requested an access token. Without credentials, the server advertised no `_kiro/hooks/list` method and the session updates did not identify any managed hook. | Discovery, activation and effect in a session that exposes hooks. |
+| Antigravity | No session has been run. | Discovery, activation and effect, including whether `PostToolUse` output reaches the model. |
+
+At `81a4646`, Claude Code 2.1.334 also ran the profile's scratch reminder with a
+launcher-created scratch registry. In a headless session, the local mock
+received the registered file's path once. The client invoked Stop a second
+time and finished the turn.
+
+**Claude Code project guard.** A headless session showed both copies
+invoked and exactly one effective decision (see the [status table above](#hooks)).
+
+The next two accounts describe the run at `e2ee96a` in Claude Code 2.1.334
+and Codex CLI 0.173.0.
+
+At `e2ee96a`, `setup.sh` installed the profile guards in a temporary home.
+In an empty Git project, each client denied a `git commit --dry-run` carrying
+an AI trailer. In a second project with both registrations, Claude Code
+reported two `PreToolUse:Bash` invocations and delivered one denial. In
+Codex, `hooks/list` confirmed trust for both Git guards. A temporary
+`python3` launcher recorded each guard's path before executing it, and the
+local Responses API received one denial. When only the profile Git guard
+was trusted, the same probe recorded only the profile script and received
+the same denial.
+
+In a second project with both hook registrations, the same harmless
+`git commit --dry-run` produced one denial visible to the model in both
+clients. Claude's hook events showed two invocations. A transparent Python
+launcher recorded both Codex script paths when both Git guards were trusted.
+Trusting only the profile Git guard in the disposable Codex profile produced
+one invocation and the same denial.
+
+With both guards trusted, the [Codex headless probe above](#hooks) executed
+both and returned one denial to the model for the tested command.
+
+The next two accounts describe the run at `3ba15c3` in Claude Code 2.1.334
+and Codex CLI 0.173.0.
+
+At `3ba15c3`, headless Claude Code 2.1.334 and Codex CLI 0.173.0 each ran
+the installed profile Git guard once and delivered one denial for the test
+commit. Codex used a trusted profile entry. Kiro and Antigravity still need
+a session measurement.
+
+**Profile-only Git guard at `3ba15c3`.** A fresh disposable installation
+used `--project` with `--use-profile-git-guard` for Claude Code and Codex.
+Each client retained its project source guard. After the source export was
+removed, the launcher recorded one execution of the installed profile Git
+guard per client. Each client returned one denial to its local API fixture.
+The separate empty-project runs also confirmed the four profile roles and
+the complete `researcher`, `reflect` and unattended instructions.
+[Project hook configuration](../hooks/README.md#opt-in-leave-the-git-guard-to-the-profile---use-profile-git-guard)
+
+At `714c859`, a fresh installation repeated those checks and then restored
+the portable configuration in the same disposable project. With all Codex
+hook registrations trusted in each mode, its launcher recorded one Git
+guard invocation in profile-only mode and two in portable mode. Claude Code
+recorded the same counts. Each run returned one denial to the model fixture.
+
+Tests with disposable profiles and local model fixtures observed the Git
+guard in Claude Code and Codex, plus the scratch reminder in Claude Code. In
+Codex the guard ran after its `/hooks` trust review.
+[Per-client verification](#hooks).
+
+Automated tests (`tests/test_hooks.py`) check the following, in temporary
+profiles and repositories:
+
+- the stdin and stdout shapes that each vendor's documentation describes;
+- the installer.
+
+Where the documentation is silent, the tests encode the shape adopted here,
+and the [known limitations](../hooks/README.md#known-limitations) of the hooks reference say so.
+
+For Kiro and Antigravity, the files for `--use-profile-git-guard` are checked offline.
+
+The [profile acceptance run](#skills-and-guidelines) checked the installed
+instructions in the same session series. The [offline installer checks](#installer)
+also cover the hook files and their commands.
+
+### Plugins
+
+Earlier catalog and client checks used separate disposable profiles.
+
+| Surface | Evidence | Pending |
+|---|---|---|
+| Antigravity CLI 1.5.13 | A local fixture reinstalled as one enabled plugin. The partner installs returned `unknown marketplace` with an empty plugin list in the signed-out profile. `/skills` requested sign-in in both the checkout and an empty project. | Authenticated catalog install and repetition. Confirm project and global discovery and rule loading. |
+| Kiro CLI 2.37.0, V3 chat | Context7 and Terraform installed from the catalog and updated on the second run. One of each remained on disk. V3 chat required login in both projects. | Confirm project and global discovery, rules, and Power activation in an authenticated V3 session. |
+| Antigravity App 2.36.0 and Antigravity IDE | App bundle version inspected. | Discovery, rules, and chat activation in reserved sessions on both surfaces. |
+| Kiro IDE 1.4.121 | IDE bundle version inspected. | Discovery, rules, and the installed Power panel in a reserved session. |
+
+**Kiro V3 chat.** On CLI 2.37.0, start that engine with `kiro-cli chat --v3`.
+The test profile reached the sign-in prompt.
+
+The Codex CLI checked the two humanizer commands outside a session, so their
+status is Installed in the sense of [State words](#state-words): a check by
+a vendor CLI, not an install of the plugin. The README at `9923c3e` labeled
+them “Codex (verified):” and recorded the procedure.
+
+> Every command below was verified by actually running it (`codex plugin
+> marketplace add` + `codex plugin list`, then removed again) — not just read
+> off documentation.
+
+The quote introduced the catalog plugin table in that README. The Codex
+column listed the catalog commands. The procedure it
+names registers a marketplace and lists its plugins; it does not install
+one. The record gives no Codex version. The run was never repeated, and
+there is no record for the Claude Code commands.
+
+### Steering modes
+
+Steering behavior beyond the Observed cases below is Documented by the
+vendor and Pending in a session of this repository.
+
+- Claude Code. A headless run included the selected custom style's text in the request.
+- Codex. `codex exec -p <name>` included the selected profile's instructions in the request.
+
+- *Observed in Claude Code 2.1.334:* the local Messages API received the
+  complete unattended appendix alongside the installed guidelines and the
+  `/reflect` skill. The fixture returned a fixed answer.
+- *Observed in Codex CLI 0.173.0:* the local Responses API received the
+  complete appendix from `-c developer_instructions`, the installed
+  guidelines and the `$reflect` skill. The fixture returned a fixed answer.
+
+| Client | Evidence | Pending |
+|---|---|---|
+| Claude Code 2.1.334 | With the full system prompt enabled, the `Doing tasks` section appeared with `Default`, `Learning` and a custom style setting `keep-coding-instructions: true`. An otherwise identical custom style omitting that field dropped the section. Both custom styles supplied their own text. A separate run included the complete unattended appendix. | Behavior with a live model |
+| Codex CLI 0.173.0 | In a disposable `CODEX_HOME`, separate runs included the instructions selected by `-p` and the complete appendix supplied through `-c`. | Behavior with a live model |
+| Kiro CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
+| Antigravity CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
+
+The headless output style and config profile runs recorded in `33693c3` used
+mock APIs. The comparison of styles in the Claude Code row was recorded in
+`0c0ed1d` from captured requests; that record does not say whether the API
+was a mock or real. The profile acceptance and profile-only Git guard runs also covered
+the unattended appendix. [Profile acceptance](#skills-and-guidelines) · [Hook checks](#hooks)
+
+### Installer
+
+The setup tests install into disposable profiles with a restricted `PATH`
+and fake vendor CLIs. The headless client checks above also redirected `HOME`,
+`TMPDIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the XDG folders to private
+temporary directories.
+`tests/test_setup.py` and `tests/test_install_agents.py` check:
+
+- `--all --no-plugins` installs, in each of the four clients, 15 skills, the
+  guidelines block, four subagents byte-identical to the committed project
+  projections, and the profile hooks. The hook scripts match `hooks/`. A
+  second run leaves every file's content, mode and `mtime` unchanged.
+- `--dry-run` changes nothing in the profile, writes no `__pycache__` in the
+  checkout and calls no vendor CLI, even with `--with-plugins`. It reports
+  the same per-file decisions and refusals as a real run.
+- `--no-agents --no-hooks` works without `python3`. A missing or pre-3.9
+  `python3` is reported for the two layers of each selected client, and
+  skills and guidelines still install.
+- Third-party entries in `settings.json` and `hooks.json` survive with their
+  mode. A corrupt `~/.codex/hooks.json` fails only that step and stays
+  byte-identical, and the next run completes once it is fixed.
+- A hard-linked hook file and a symlinked `~/.gemini/config` are refused
+  with a diagnostic, and nothing is written through the link.
+- A run stopped with SIGINT or `kill -9` while installing the Codex
+  subagents leaves no temporary file, and the next run converges to the
+  state a single run produces. A handled SIGTERM, SIGINT or SIGHUP inside the
+  Python publishing step removes that run's temporary file and rolls back.
+- While a run, or another process, holds the profile lock, a second real run
+  with another `TMPDIR`, through a symlinked path to the same profile,
+  exits before writing. Two real runs with different `TMPDIR` values are
+  serialized and leave no nested skill copy.
+- A foreign `lib/hook_io.py` without `installed.json` blocks only the hook
+  layer and keeps its bytes. With a corrupt hook file in one client and an
+  unwritable folder in another, `--dry-run` and the real run print the same
+  per-file lines, list the shared scripts and `installed.json` once and
+  report the same failed clients.
+- A guidelines file edited while setup runs is not overwritten.
+- From an exported copy of the repository that is deleted after setup, the
+  registered commands of each client run from the profile in an empty Git
+  project. The Git guard denies an AI co-author trailer and allows
+  `git status`, and the diagram validator resolves `validate-drawio.sh` from
+  the installed skill copy.
+- With the profile installed, this repository's project guard defers to the
+  profile copy in Claude Code (one decision), while both copies decide in
+  Codex, as documented in `hooks/README.md`.
+
+These are file and command-level checks. They do not show that a client
+loads the files in a session.
+
+**Offline acceptance at `323bed8`.** The commit was exported with
+`git archive` to a scratch folder. `HOME`, `TMPDIR`, `CLAUDE_CONFIG_DIR`,
+`CODEX_HOME` and the XDG folders pointed into one private temporary folder,
+with `PATH=/usr/bin:/bin` (Python 3.9.6). From the export:
+
+| Step | Result |
+|---|---|
+| `./setup.sh --all --dry-run` | Exit 0. Nothing created in the profile. 16 subagent files listed as "would create" |
+| `./setup.sh --all --no-plugins` | Exit 0. 60 skill copies, 4 guidelines blocks, 16 subagent files, 5 hook scripts, `installed.json` listing the 4 clients |
+| Same command again | Exit 0. Every path, mode, size and `mtime` unchanged (same listing hash), no write reported |
+| Export deleted; each client's registered command run with its own payload in an empty Git project | Git guard: AI co-author trailer denied in all four (Claude Code JSON deny, Codex and Kiro exit 2, Antigravity `deny`). `git status` allowed. Broken `.drawio`: `block` with the validator report in Claude Code and Codex, exit 1 with the report in Kiro, `{}` with the report on stderr only in Antigravity |
+
+These runs show that the files are installed and that their commands work
+without the clone. Whether each client loads and runs them in a session is
+what the support matrix above tracks.
+
+The `python3` and Perl helpers were tested on macOS. The util-linux `flock`
+call (`flock -n -E 75 9`) was tested only with a stand-in,
+because macOS does not ship it.
+
+### Project instructions and rules
+
+Claude Code loaded `.claude/rules/docs-parity.md` when reading `README.md`
+during development.
+
+## Earlier runs
+
+The December 1, 2026 implementation plan for Antigravity and Kiro records
+these runs from before subagents and hooks. The counts are from that date.
+
+- All 38 tests passed as an unprivileged user on macOS with Bash 3.2.57
+  and on Debian 13.6 with Bash 5.2.37. `agy` validated the 14 installed
+  copies again with zero warnings or errors.
+- A review approved the fix after comparing dry and real runs across 28
+  combinations of permissions, content and subfolder placement on the two
+  systems. In the macOS permission test, a file with `uchg` survived. The next
+  run saved the remainder in `.bak-*` and reinstalled the skill.
+- Stub vendor CLIs checked 24 install commands, three marketplace
+  registrations and two subcommand probes for `--all --with-plugins`.
+  Claude Code 2.1.330 and Codex 0.171.0 each registered and installed a
+  local test plugin twice in test profiles, leaving one enabled entry in each
+  test catalog.

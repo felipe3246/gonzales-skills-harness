@@ -1,9 +1,12 @@
-# AGENTS.md — gonzales-skills-hardness
+# AGENTS.md — gonzales-skills-harness
 
 Project map for coding agents (Claude Code v2.1.277+, Codex, Kiro, Google
-Antigravity). This repository curates Agent Skills and always-on guidelines
-and installs them into each client with `setup.sh`. Keep this file a short
-index; procedures live in skills, file-specific standards live in `rules/`.
+Antigravity). This repository curates Agent Skills, always-on guidelines,
+subagents and hooks, and installs them into each client with `setup.sh`.
+Keep this file a short index; procedures live in skills, file-specific
+standards live in `rules/`.
+
+People contributing to this repository: read [CONTRIBUTING.md](CONTRIBUTING.md).
 
 ## Edit only the canonical sources
 
@@ -42,11 +45,12 @@ instructions for this repository.
 python3 -m unittest discover -s tests          # full suite (stdlib only)
 python3 scripts/sync_project_configs.py --check  # rule and agent projections in sync
 /bin/bash -n setup.sh                           # macOS Bash 3.2 syntax
-./setup.sh --all --dry-run                      # no mutations, no vendor CLIs
+./setup.sh --all --dry-run                      # in a test profile: no mutations, no vendor CLIs
 ```
 
 Never test the installer against your real profile; the tests use a
-temporary `HOME`.
+temporary `HOME`, and the dry run above runs in a test profile too, as
+[CONTRIBUTING.md](CONTRIBUTING.md#run-the-checks) describes.
 
 ## Root-file rules (pointers for clients without glob rules)
 
@@ -56,16 +60,19 @@ session starts in that folder. Before editing these files, read the rule:
 - `setup.sh`, `tests/test_setup.py` → `rules/setup-installer.md`
   (Bash 3.2.57 + `set -euo pipefail`, atomic writes, `--dry-run` /
   `--no-plugins` semantics, byte-for-byte preservation).
-- `README.md`, `docs/**` → `rules/docs-parity.md` (per-client discovery /
-  activation / verified effect; no unproven parity claims).
+- `README.md`, `CONTRIBUTING.md`, `docs/**`, `hooks/README.md` →
+  `rules/docs-parity.md` (where each fact lives; per-client discovery /
+  activation / effect; evidence only in `docs/verification.md`).
 - `skills/*/SKILL.md` → `rules/skill-authoring.md` (24,000-byte body cap,
-  essentials first, invocation policy in sync with `agents/openai.yaml`).
-- `guidelines/AGENTS.md` → `rules/guidelines-budget.md` (< 120 lines,
+  essentials first, invocation policy in sync with `agents/openai.yaml`,
+  docs to update when a skill is added, removed or renamed).
+- `guidelines/AGENTS.md` → `rules/guidelines-budget.md` (95-110 lines,
   client-neutral).
 
 Claude Code (`.claude/rules`, `paths:`), Antigravity (`.agents/rules`,
-`trigger: glob`) and Kiro (`.kiro/steering`, `inclusion: fileMatch`) load
-these rules natively when a matching file is touched.
+`trigger: glob`) and Kiro (`.kiro/steering`, `inclusion: fileMatch`)
+document loading these rules when a matching file is touched. What was
+observed and what is Pending: [docs/verification.md](docs/verification.md).
 
 ## Commits and pull requests
 
@@ -80,7 +87,9 @@ these rules natively when a matching file is touched.
 `.gitignore` keeps `CLAUDE.md` untracked on purpose (it holds personal,
 local instructions). In a clean clone with no `CLAUDE.md`,
 `.claude/CLAUDE.md` or `CLAUDE.local.md` in the working directory or an
-ancestor directory, Claude Code v2.1.277+ reads this `AGENTS.md` directly.
+ancestor directory, Claude Code v2.1.277+ documents that it reads this
+`AGENTS.md` directly. Pending in a session:
+[docs/verification.md](docs/verification.md).
 If you keep any of those local files, import this map from it (Claude Code
 resolves imports relative to the importing file): `@AGENTS.md` in a root
 `CLAUDE.md` or `CLAUDE.local.md`, and `@../AGENTS.md` in `.claude/CLAUDE.md`.
@@ -94,4 +103,5 @@ resolves imports relative to the importing file): `@AGENTS.md` in a root
 - Claude Code (in a clean clone reading `AGENTS.md`) documents loading nested
   `AGENTS.md` files on demand when reading files under that subdirectory, which
   also applies to `guidelines/AGENTS.md`.
-- Both behaviors are documented; real-session verification is still pending.
+- Both behaviors are Documented. A session that confirms them is Pending:
+  [docs/verification.md](docs/verification.md).

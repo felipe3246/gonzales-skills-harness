@@ -1,8 +1,6 @@
 # Coding Guidelines
 
-Behavioral guidelines for coding agents. Adapted from Andrej Karpathy's
-observations on LLM coding pitfalls, via multica-ai/andrej-karpathy-skills
-(MIT), with additions.
+Behavioral guidelines for coding agents.
 
 **Tradeoff:** these guidelines bias toward caution over speed. For trivial
 tasks such as a typo fix, use judgment. **Project instructions win:** when a

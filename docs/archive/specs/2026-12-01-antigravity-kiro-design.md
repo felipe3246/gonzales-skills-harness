@@ -1,6 +1,8 @@
+> Archived record, not maintained. It describes the repository as it was on its date; links and line numbers may no longer match.
+
 # Suporte ao Google Antigravity e plugins do Kiro
 
-Proposta para revisão, baseada no commit `a94144f` e na documentação consultada em 1º de dezembro de 2026. [Revisão do código e das distribuições oficiais](../../revisao-antigravity-kiro.md)
+Proposta para revisão, baseada no commit `a94144f` e na documentação consultada em 1º de dezembro de 2026. [Revisão do código e das distribuições oficiais](../revisao-antigravity-kiro.md)
 
 ## Resultado esperado
 
@@ -62,7 +64,7 @@ Para o Antigravity, instalar cada ID de catálogo com `agy plugin install <id>@a
 | `code-review` | Portabilidade depende de agentes, acesso ao PR e comentários inline | Portabilidade depende das mesmas capacidades. Conferir a atribuição de `/simplify` no README. |
 | `ralph-loop` | Portabilidade depende do hook `Stop`, do estado local e da transcrição | Portabilidade depende de `Agent Stop`, continuação e cancelamento do loop |
 
-Os três itens marcados “Instalar” em cada coluna compõem a instalação opcional daquele aplicativo. Para as alternativas manuais, o README deve identificar os componentes necessários e onde configurá-los. Os arquivos globais de MCP são `~/.gemini/config/mcp_config.json` e `~/.kiro/settings/mcp.json`. Orientar quem já configurou um servidor equivalente a conferir a origem para evitar duplicatas, inclusive quando o servidor expõe suas próprias skills no Kiro CLI 3.7.0+. A sugestão de `humanizer` continua opcional. A tabela no README deve cobrir os quatro aplicativos e distinguir instalação disponível de fluxo verificado. [Pareamento e fontes por pacote](../../revisao-antigravity-kiro.md#pareamento-dos-nove-plugins-do-instalador)
+Os três itens marcados “Instalar” em cada coluna compõem a instalação opcional daquele aplicativo. Para as alternativas manuais, o README deve identificar os componentes necessários e onde configurá-los. Os arquivos globais de MCP são `~/.gemini/config/mcp_config.json` e `~/.kiro/settings/mcp.json`. Orientar quem já configurou um servidor equivalente a conferir a origem para evitar duplicatas, inclusive quando o servidor expõe suas próprias skills no Kiro CLI 3.7.0+. A sugestão de `humanizer` continua opcional. A tabela no README deve cobrir os quatro aplicativos e distinguir instalação disponível de fluxo verificado. [Pareamento e fontes por pacote](../revisao-antigravity-kiro.md#pareamento-dos-nove-plugins-do-instalador)
 
 **Falhas e repetição.** Uma CLI ausente, um subcomando indisponível, autenticação pendente ou erro de catálogo deve identificar o aplicativo e os pacotes afetados. Quando houver outros pacotes ou aplicativos independentes, concluir suas tentativas e resumir os resultados. O processo retorna status diferente de zero se alguma instalação solicitada falhar. As skills e guidelines já instaladas continuam utilizáveis. Para quem usa apenas a IDE, indicar o catálogo do Antigravity ou o painel *Powers* do Kiro. Repetir o comando após resolver a falha deve resultar em uma instalação por pacote e aplicativo. O resumo deve identificar também falhas parciais nos fluxos existentes de Claude Code e Codex.
 
@@ -78,4 +80,4 @@ Os três itens marcados “Instalar” em cada coluna compõem a instalação op
 | Descoberta e uso | Abrir o clone e um projeto vazio no Antigravity e no Kiro. Conferir origem de projeto no clone, origem global no projeto vazio e carregamento das guidelines. Exercitar `/grill-me`, uma skill com referência e `research` com delegação. Registrar versão, superfície, motor Kiro e limitações observadas. |
 | Catálogos reais | Em perfis de teste autenticados, instalar e reinstalar cada um dos três pacotes de cada cliente. Inspecionar os componentes no `agy plugin list --json` e no painel *Powers* ou sessão V3 do Kiro. Para cada pacote, registrar uma operação de leitura ou uma invocação de skill que comprove ativação. |
 
-A revisão anterior já verificou a reinstalação de **um pacote local de exemplo** nos dois CLIs. Os cenários acima são o aceite da futura implementação. Os testes com catálogos autenticados e a ativação em chat continuam pendentes. [Evidência local da revisão](../../revisao-antigravity-kiro.md#ordem-de-implementação-e-aceite)
+A revisão anterior já verificou a reinstalação de **um pacote local de exemplo** nos dois CLIs. Os cenários acima são o aceite da futura implementação. Os testes com catálogos autenticados e a ativação em chat continuam pendentes. [Evidência local da revisão](../revisao-antigravity-kiro.md#ordem-de-implementação-e-aceite)
