@@ -1,3 +1,5 @@
+> Archived record, not maintained. It describes the repository as it was on its date; links and line numbers may no longer match.
+
 # Documentação: README como porta de entrada
 
 Data: 2026-12-07. Estado: aguardando aprovação do Felipe.

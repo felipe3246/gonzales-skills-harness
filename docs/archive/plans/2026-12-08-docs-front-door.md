@@ -1,3 +1,5 @@
+> Archived record, not maintained. It describes the repository as it was on its date; links and line numbers may no longer match.
+
 # Documentation Front Door Implementation Plan
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
