@@ -32,7 +32,8 @@ Google Antigravity. [AGENTS.md](AGENTS.md#edit-only-the-canonical-sources)
 
 After changing `agents/` or `rules/`, run `python3 scripts/sync_project_configs.py`
 and include the affected generated copies in your PR.
-Follow the [documentation rules](rules/docs-parity.md) for docs changes.
+See how the documentation is organized in the
+[documentation parity rule](rules/docs-parity.md).
 
 For project history, see the [archive](docs/archive/).
 
@@ -50,8 +51,9 @@ For project history, see the [archive](docs/archive/).
    count and record the source and license in [Bundled materials](docs/references.md#bundled-materials).
 5. Update the fixed skill counts in `tests/test_setup.py` (per client and
    across all four clients) and `tests/test_skill_payloads.py` (project skills).
-6. Run the [checks](#run-the-checks). Update the skill count for the new run in
-   the [automated installer test summary](docs/verification.md#installer).
+6. Run the [checks](#run-the-checks).
+   Update the `15 skills` count in the list of what the installer tests check.
+   [Automated installer test summary](docs/verification.md#installer)
 
 ## Vocabulary
 

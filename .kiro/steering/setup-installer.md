@@ -19,5 +19,8 @@ fileMatchPattern: ["setup.sh", "tests/test_setup.py"]
 - `--no-plugins`: install all selected local content, skip every catalog CLI.
 - User scope gets copies, not symlinks. Validate in a temporary `HOME`, never
   against the real profile.
+- When you change an option, a destination path or a printed section name,
+  update the options table in `docs/installer.md`, the destinations table in
+  `README.md` and the page of the part that cites that path.
 - Verify with `/bin/bash -n setup.sh`, `./setup.sh --all --dry-run` and
   `python3 -m unittest tests.test_setup`.

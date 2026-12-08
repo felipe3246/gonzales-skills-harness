@@ -10,7 +10,7 @@ fileMatchPattern: "guidelines/AGENTS.md"
 - This file is installed into every client's user scope (Claude rules, Codex
   `~/.codex/AGENTS.md`, Kiro steering, Antigravity `~/.gemini/AGENTS.md`), so it
   is paid for in every session of every project.
-- Target under 120 lines and far below Codex's 32 KiB `AGENTS.md` limit. Move
+- Target 95-110 lines and far below Codex's 32 KiB `AGENTS.md` limit. Move
   procedures into skills; keep only always-on behavior here.
 - Stay client-neutral: no tool names, paths or syntax that only one harness
   understands, unless the line says which client it applies to.

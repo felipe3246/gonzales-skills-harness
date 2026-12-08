@@ -26,3 +26,9 @@ fileMatchPattern: ["skills/*/SKILL.md", "skills/*/agents/openai.yaml"]
   keys (such as `hooks`), check and align that validator explicitly.
 - Edit only `skills/`; `.claude/skills/`, `.agents/skills/` and `.kiro/skills/`
   are symlinks. Verify with `python3 -m unittest tests.test_skill_payloads`.
+- When you add, remove or rename a skill, or change what its description
+  says, update its row in the `## Skills` catalog and the count in
+  `## What you get` in `README.md`, its rows in `docs/skills.md`, and its
+  entry and the count in `docs/references.md`. Update the `15 skills` count
+  in the list of what the installer tests check in `docs/verification.md`.
+  To add or remove a skill, follow the checklist in `CONTRIBUTING.md`.

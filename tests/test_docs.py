@@ -15,6 +15,35 @@ LINK = re.compile(
 )
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
+PROTECTED = {
+    "docs/references.md": (
+        "## Bundled materials",
+        "### Multica's Karpathy-inspired guidelines",
+        "### Anthropic frontend-design",
+        "### Robert C. Martin's ub-mode",
+        "### Fabio Akita's my-skills",
+        "### Optional installer catalog",
+        "### Manual options",
+    ),
+    "AGENTS.md": (
+        "## Edit only the canonical sources",
+        "## Verify before you claim done",
+    ),
+    "hooks/README.md": (
+        "## Installer",
+        "## Verification status",
+        "#### Opt-in: leave the Git guard to the profile (`--use-profile-git-guard`)",
+    ),
+    "docs/skills.md": (
+        "## How a skill starts",
+        "## What each skill needs",
+    ),
+    "docs/hooks.md": (
+        "## Turn hooks off",
+        "## Register temporary files",
+    ),
+}
+
 
 def doc_files() -> list[Path]:
     paths = [ROOT / "README.md", ROOT / "CONTRIBUTING.md",
@@ -98,3 +127,23 @@ class DocsLinkTests(unittest.TestCase):
                 if not (path.parent / target.split("#", 1)[0]).exists():
                     broken.append(f"{path.relative_to(ROOT)}:{line} -> {target}")
         self.assertEqual(broken, [])
+
+
+class ReadmeTests(unittest.TestCase):
+    def test_readme_has_at_most_300_lines(self):
+        lines = (ROOT / "README.md").read_text(encoding="utf-8").splitlines()
+        self.assertLessEqual(len(lines), 300)
+
+    def test_catalog_lists_exactly_the_skill_folders(self):
+        readme = (ROOT / "README.md").read_text(encoding="utf-8")
+        linked = set(re.findall(r"\]\(skills/([a-z0-9-]+)/SKILL\.md\)", readme))
+        folders = {p.name for p in (ROOT / "skills").iterdir() if p.is_dir()}
+        self.assertEqual(linked, folders)
+
+
+class ProtectedHeadingTests(unittest.TestCase):
+    def test_protected_headings_exist(self):
+        missing = [f"{rel}: {heading}" for rel, headings in PROTECTED.items()
+                   for heading in headings
+                   if heading not in (ROOT / rel).read_text(encoding="utf-8").splitlines()]
+        self.assertEqual(missing, [])
