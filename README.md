@@ -77,23 +77,23 @@ In Codex, a hook whose definition changed asks for a new review in `/hooks`.
 
 Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
 
-1. **Hooks.** From inside a clone, run `python3 hooks/install_hooks.py --client all --uninstall`
-   or specify just one `--client`. The installer lives in the clone, so clone
-   the repository again if you deleted your copy. The command removes
-   managed entries and removes the scripts when the last client is uninstalled.
-   It keeps third-party entries and may leave the configuration file as `{}`.
-   Leave the scripts folder in place while hook entries are still registered.
+1. **Hooks.** In the clone's top folder, run `python3 hooks/install_hooks.py --client all --uninstall`,
+   or replace `all` with `claude`, `codex`, `kiro` or `antigravity`. The installer
+   lives in the clone, so clone the repository again if you deleted your copy.
+   The command removes managed entries and removes the scripts when the last client
+   is uninstalled. It keeps third-party entries and may leave the configuration file
+   as `{}`. Leave the scripts folder in place while hook entries are still registered.
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.
 3. **Guidelines.** Delete from `<!-- project-guidelines:start -->` through
    `<!-- project-guidelines:end -->` in each guidelines file. Delete the
    Claude Code or Kiro file only if nothing else is left, as is usual there.
    In `~/.codex/AGENTS.md` and `~/.gemini/AGENTS.md`, delete only the block.
-4. **Subagents.** In each client's agents folder, delete files with the
+4. **Subagents.** In each client's agents folder, delete the files that carry
    `Generated from agents/<name>.md by scripts/sync_project_configs.py.
-   Edit the source and re-run the script.` marker for their own name. Find
-   it just after the opening `---` in Markdown, on the first line in TOML,
-   or at the start of `prompt` in JSON.
+   Edit the source and re-run the script.`, where `<name>` is the file's own
+   name. Find it after the opening `---` in Markdown, on the first line in
+   TOML, or at the start of `prompt` in JSON.
 5. **Plugins.** Remove them through each client's CLI.
 
 `--no-agents` and `--no-hooks` skip those parts for that run and remove nothing.

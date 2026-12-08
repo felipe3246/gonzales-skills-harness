@@ -25,7 +25,7 @@ existing files in your profile.
 | `--codex` | Select Codex. |
 | `--kiro` | Select Kiro. |
 | `--antigravity` | Select Antigravity. |
-| `--with-plugins` | Also install the curated plugins for the selected clients without asking. Each vendor CLI manages its own registrations and packages. |
+| `--with-plugins` | Also install the curated plugins for the selected clients without asking. |
 | `--no-plugins` | Skip plugins and the question. Skills, guidelines, subagents and hooks install without vendor CLIs, subject to the other options and requirements. |
 | `--dry-run` | Preview changes and report configuration problems. [Dry run](#dry-run) |
 | `--no-agents` | Skip subagents for this run and leave installed subagents in place. |
@@ -45,9 +45,10 @@ ignores unknown entries and exits with code 1 if you select no clients.
 
 ### Plugin question
 
-Setup prints its prompts and messages in Portuguese. With any client
-selection and neither plugin option set, a real run in a terminal asks once
-whether to install plugins. Only `y` or `Y` means yes. Enter or any other
+With any client selection and neither plugin option set, a real run in a
+terminal asks once whether to install plugins. The question is in
+Portuguese, like setup's other prompts and messages; `--help` and the lines
+printed by the subagent and hook installers are in English. Only `y` or `Y` means yes. Enter or any other
 answer skips plugins. Without a terminal or during `--dry-run`, setup skips
 the question and leaves plugins off by default.
 
@@ -73,10 +74,11 @@ independent step: a failure is listed in the final summary (exit 1) and the
 other steps still run, so a re-run after fixing the cause completes the
 rest.
 
-Setup tries independent installs after a failure, preserves the CLI's
-diagnostic, and exits with an error listing the affected packages. The
-installed skills and guidelines remain available while you resolve the
-failure and retry.
+`--no-plugins` works without vendor CLIs. With `--with-plugins`, each CLI
+manages its own registrations and packages. Setup tries independent installs
+after a failure, preserves the CLI's diagnostic, and exits with an error
+listing the affected packages. The installed skills and guidelines remain
+available while you resolve the failure and retry.
 
 Hooks are planned in one `hooks/install_hooks.py --per-client` call for all
 selected clients, in both modes. The shared scripts in
@@ -113,9 +115,10 @@ will not read these copies.
 - On macOS, if a file in a managed copy has the immutable `uchg` flag, the dry
   run can report success and the real update can remove part of the copy
   before it fails.
-- The next run moves what is left to a `.bak-*` folder and reinstalls the
-  skill only if the failed removal deleted `.installed-from` (an immutable
-  `.installed-from` makes the next run fail the same way).
+- After that failure, the next run moves what is left to a `.bak-*` folder
+  and reinstalls the skill only if the failed removal deleted
+  `.installed-from` (an immutable `.installed-from` makes the next run fail
+  the same way).
 
 [Earlier runs](verification.md#earlier-runs)
 
