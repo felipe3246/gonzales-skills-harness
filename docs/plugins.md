@@ -91,7 +91,7 @@ using names such as `mcp/docs::pdf-forms`.
   ```
 
   Antigravity and Kiro can use the repository's `SKILL.md` as a standalone
-  skill. Place it in `humanizer/` under the corresponding project skill
-  directory or [profile skill directory](../README.md#what-a-run-changes-in-your-profile).
+  skill. Place it in `humanizer/` under the corresponding [project skill
+  directory](skills.md#where-clients-look-for-skills) or [profile skill directory](../README.md#what-a-run-changes-in-your-profile).
 
 [Manual tool sources and licenses](references.md#manual-options)
