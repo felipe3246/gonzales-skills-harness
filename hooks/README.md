@@ -44,7 +44,8 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   overwritten. An `installed.json` of any other shape (another tool's file,
   an empty `clients`, an unknown client or hook list) is refused with its
   path in install, uninstall and `--dry-run` alike, and keeps its bytes.
-  Byte-identical copies are adopted. Uninstall without `installed.json`
+  Byte-identical copies are adopted, for example after a first run stopped
+  before writing `installed.json`. Uninstall without `installed.json`
   removes only byte-identical copies.
   To move a profile installation, uninstall its clients using the original
   `--scripts-dir` before installing them in the new directory. Shared client
@@ -112,18 +113,21 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   including while waiting before a publish, the signal is raised at once.
   A file someone edited after this run published it is left as is and
   reported.
-- **`--per-client`** (used by `setup.sh`): the shared scripts are planned and
-  published once, first. Each client's file is planned and published on its
-  own: a refused client is printed as `refused [<client>]: …` and skipped, a
-  publish failure restores only that client, and `installed.json` lists only
-  the clients that succeeded. If none succeeds, the scripts are rolled back
-  too. Exit code 2 when any client failed. Without the flag, the run stays
-  all or nothing.
+- **`--per-client`** (used once by `setup.sh` in a real run and in
+  `--dry-run`): the shared scripts are planned and published once, first.
+  Each client's file is planned and published on its own: a refused client
+  is printed as `refused [<client>]: …` and skipped, and a publish failure
+  restores only that client. `installed.json` lists only the clients that
+  succeeded, and no other client depends on them. If none succeeds, the
+  scripts are rolled back too. Exit code 2 when any client failed. Without
+  the flag, the run stays all or nothing.
 - **`--dry-run`:** prints one line per managed file and never the file
   contents.
 - **`--empty-claude-attribution`:** sets `attribution.commit` and
   `attribution.pr` to `""` only where they are missing. It reports, and
   keeps, values the user already set. Uninstall does not touch them.
+  `setup.sh` leaves Claude Code's own `attribution` setting as it is
+  because it never passes this flag.
 
 | Client | Profile file | Project file in this repo |
 |---|---|---|

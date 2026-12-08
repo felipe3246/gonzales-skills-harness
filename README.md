@@ -2,154 +2,102 @@
 
 Skills, guidelines, subagents, and hooks curated by Felipe Gonzales for Claude Code, Codex, Kiro, and Antigravity, with a shared installer.
 
-[Quick start](#quick-start) · [Supported tools](#supported-tools) ·
+[Install](#install) · [Supported tools](#supported-tools) ·
 [Contributing](#contributing) · [References](docs/references.md) ·
 [License](#license)
 
-## Quick start
+## Install
+
+**Requirements.**
+
+- Bash 3.2 or later (macOS `/bin/bash` works).
+- `python3` 3.9 or newer for subagents and hooks. Skills and guidelines
+  still install without it. `--no-agents --no-hooks` needs no Python.
+- The installed hooks call `python3` every time the client runs them.
+
+[All requirements](docs/installer.md)
 
 ```bash
 git clone https://github.com/felipe3246/gonzales-skills-harness.git
 cd gonzales-skills-harness
-./setup.sh --all --dry-run
+./setup.sh --claude --dry-run
+./setup.sh --claude
 ```
 
-The dry run previews the changes to your profile. Choose one of the install
-commands below.
+The dry run previews the changes to your profile.
 
-```bash
-./setup.sh                             # interactive menu
-./setup.sh --all                       # all four tools
-./setup.sh --claude --codex            # pick tools via flags
-./setup.sh --antigravity --no-plugins  # Antigravity skills, guidelines, subagents, and hooks
-./setup.sh --all --with-plugins        # also install the curated plugins, no prompt
-./setup.sh --all --no-agents           # skip the subagents
-./setup.sh --all --no-hooks            # skip the hooks
-```
+Select other clients with `--codex`, `--kiro`, `--antigravity` or `--all`,
+skip parts with `--no-agents` or `--no-hooks`, and include plugins with
+`--with-plugins`. With no client option, setup opens a menu.
 
-**Requirements.**
-- Bash 3.2 or later (macOS `/bin/bash` works).
-- **Python 3.9 or later** as `python3` on `PATH` for the subagent and hook
-  layers only. Without it, or with an older version, those two layers fail
-  for each selected client with their own diagnostic, and the skills and
-  guidelines still install. `--no-agents --no-hooks` needs no Python.
-- For a real run, one lock helper on `PATH`: `python3` (any version), Perl
-  with its core `Fcntl` module (shipped with macOS and most Linux
-  distributions), or util-linux `flock`. With none of them, a real run stops
-  before writing anything. `--dry-run` needs no lock helper.
-- The installed hooks call `python3` when the client runs them.
+Unless you pass a plugin option such as `--no-plugins`, a real run in a
+terminal asks once in Portuguese whether to install plugins for your
+selected clients, treating only `y` or `Y` as yes and Enter or any other
+answer as no.
 
-In an interactive terminal, `--all` offers plugins once. Press Enter to
-install the local layers only. Without a terminal, `--all` defaults to the
-local layers. Use `--with-plugins` to include the catalog packages.
+In Codex a hook runs only after you review and trust it in `/hooks`, and again whenever its definition changes.
 
-Setup publishes the layers in this order: skills, guidelines, subagents,
-hooks, then the optional catalog packages. Each layer of each client is an
-independent step: a failure is listed in the final summary (exit 1) and the
-other steps still run, so a re-run after fixing the cause completes the
-rest.
+### What a run changes in your profile
 
-| Layer | Claude Code | Codex | Kiro | Antigravity | How it is managed |
-|---|---|---|---|---|---|
-| Skills | `~/.claude/skills/` | `~/.agents/skills/` | `~/.kiro/skills/` | `~/.gemini/config/skills/` | Copies with `.installed-from`; foreign folders move to `.bak-*` |
-| Guidelines | `~/.claude/rules/project-guidelines.md` | `~/.codex/AGENTS.md` | `~/.kiro/steering/project-guidelines.md` | `~/.gemini/AGENTS.md` | Marked block; bytes outside it are kept |
-| Subagents (`--no-agents`) | `~/.claude/agents/<name>.md` | `~/.codex/agents/<name>.toml` | `~/.kiro/agents/<name>.json` | `~/.gemini/config/agents/<name>.md` | Generated marker; foreign files and name collisions refuse that client |
-| Hooks (`--no-hooks`) | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.kiro/hooks/gonzales-harness-profile.json` | `~/.gemini/config/hooks.json` | Scripts in `~/.local/share/gonzales-harness/hooks/` first, then managed entries; third-party entries are kept |
+- **Skills.** Setup replaces a changed managed copy in full and moves another
+  folder with the same name to a `.bak-<timestamp>` path.
+- **Guidelines.** Setup writes one marked block and preserves the rest of the file.
+- **Subagents.** Setup generates four files per client. A file of yours at a
+  generated path or declaring one of the four names makes setup refuse to
+  write any subagents for that client until you move the file.
+- **Hooks.** Setup copies the scripts to `~/.local/share/gonzales-harness/hooks/`,
+  then merges the entries into the client's hook configuration, keeping
+  third-party entries.
 
-The subagent and hook installers share one set of guarantees. They read
-and validate every target before writing and refuse (nothing written for
-that client) a malformed JSON file, a hard link, a non-regular file, or a
-symlinked file or folder above it, including `HOME` itself. They publish
-each file atomically. New files respect the process umask, updates preserve
-the existing mode, and unchanged files keep their `mtime`. They also refuse,
-in `--dry-run` too, a change in a folder
-that is not writable and searchable, so the dry run and the real run fail
-on the same files. A target that changes while they run, or a SIGINT,
-SIGTERM or handled SIGHUP while they publish, stops the run, removes that
-run's temporary file and rolls back that run's changes. An inherited
-ignored SIGHUP stays ignored under `nohup`. Only a file that carries
-the generated marker is checked strictly as a candidate for removal, so a
-third-party agent with its own name, hard-linked or not, never blocks the
-layer. When a canonical agent is retired, the selected
-agent installer removes its generated profile copy after verifying its
-ownership marker. `--no-agents` and `--no-hooks` leave the respective
-installed layer in place. To uninstall profile hooks, run
-`python3 hooks/install_hooks.py --client all --uninstall`.
-[Hook installer and rollback](hooks/README.md#installer)
+| Part | Claude Code | Codex | Kiro | Antigravity |
+|---|---|---|---|---|
+| Skills | `~/.claude/skills/` | `~/.agents/skills/` | `~/.kiro/skills/` | `~/.gemini/config/skills/` |
+| Guidelines | `~/.claude/rules/project-guidelines.md` | `~/.codex/AGENTS.md` | `~/.kiro/steering/project-guidelines.md` | `~/.gemini/AGENTS.md` |
+| Subagents (`--no-agents`) | `~/.claude/agents/<name>.md` | `~/.codex/agents/<name>.toml` | `~/.kiro/agents/<name>.json` | `~/.gemini/config/agents/<name>.md` |
+| Hooks (`--no-hooks`) | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.kiro/hooks/gonzales-harness-profile.json` | `~/.gemini/config/hooks.json` |
 
-Setup writes to `~/.claude` and `~/.codex`. If `CLAUDE_CONFIG_DIR` or
-`CODEX_HOME` points somewhere else, it prints a warning, because that client
-will not read these copies. Claude Code's native `attribution` setting is
-left as it is; `python3 hooks/install_hooks.py --client claude
---empty-claude-attribution` sets it to empty strings where it is missing.
+There is no single uninstall command: one command removes the hooks, and
+skills, guidelines and subagents are removed by hand. [Uninstall](#uninstall)
 
-One real run per profile. Before its first write, setup opens `HOME` on file
-descriptor 9 and takes an exclusive `flock()` on that folder through the
-first helper that works: `python3`, `perl` or `flock`. All three lock the same
-descriptor, so runs exclude each other whichever helper each one uses. The
-lock belongs to the physical profile folder, so it holds across `TMPDIR`
-values and paths that reach the same folder through a symlink. It writes
-nothing and changes no `mtime`. The kernel releases the lock when the last
-process holding the descriptor exits. If only the top-level shell receives
-SIGTERM, the step already running can finish and the lock can remain held
-until its wrapper exits. Send SIGTERM to the setup process group to interrupt
-the Python publisher and trigger rollback. A second
-real run on the same profile exits before writing anything, and so does a
-run that cannot take the lock (no helper, unreadable `HOME`). `--dry-run`
-takes no lock. A run with the real `flock` program is Pending.
-[Verification status](docs/verification.md#installer)
+## Update
 
-Vendor CLIs and the Python installers start without descriptor 9,
-so a background process they leave behind cannot keep the lock. Network
-file systems may not honor `flock()`.
+Run `git pull` in the clone, then run `./setup.sh` again with the same
+options to apply changes from `skills/`, `guidelines/`, `agents/` and `hooks/`.
 
-In Codex, review and trust the new hooks in `/hooks`; every change to a
-hook definition needs a new review.
+- Setup replaces changed managed skill copies in full, including files you
+  added inside them. Make your edits in the clone's `skills/<name>/`.
+- Everything outside the guidelines markers stays, along with `.bak-*` folders.
+- A skill removed or renamed in `skills/` stays in your profile until you
+  delete its folder. For selected clients, setup removes copies of
+  subagents removed from `agents/` after checking their generated markers.
 
-The 15 skills are installed as **user-scope copies** in `~/.claude/skills`,
-`~/.agents/skills` (Codex), `~/.kiro/skills`, and `~/.gemini/config/skills`
-(Antigravity). They include references and scripts. Subagents are rendered
-from `agents/` and hook scripts are copied to
-`~/.local/share/gonzales-harness/hooks/`, so every layer keeps working if
-you move or delete the clone. Re-run `./setup.sh` to publish edits from
-`skills/`, `guidelines/`, `agents/` and `hooks/`.
+In Codex, a hook whose definition changed asks for a new review in `/hooks`.
 
-`.installed-from` records the source path of each managed copy. Re-running
-setup keeps identical copies, refreshes changed ones, and converts links
-from earlier versions that point to this checkout. Other destinations move
-to a unique `.bak-<timestamp>` path before the new copy takes their place.
-Make your edits in `skills/<name>/`. Setup replaces the whole managed copy
-when it differs from the source, including any files you added locally.
+## Uninstall
 
-`--no-plugins` works without vendor CLIs. With `--with-plugins`, each CLI
-manages its own registrations and packages. Setup tries independent installs
-after a failure, preserves the CLI's diagnostic, and exits with an error
-listing the affected packages. The installed skills and guidelines remain
-available while you resolve the failure and retry.
+Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
 
-`--dry-run` checks the selected destinations, reports which files would
-change, and prints the requested plugin commands. It makes zero vendor CLI
-calls and leaves the profile untouched. It still runs `python3 -I -B`
-(no bytecode written) to plan subagents and hooks, with the same checks and
-refusals as a real run.
+1. **Hooks.** From inside a clone, run `python3 hooks/install_hooks.py --client all --uninstall`
+   or specify just one `--client`. The installer lives in the clone, so clone
+   the repository again if you deleted your copy. The command removes
+   managed entries and removes the scripts when the last client is uninstalled.
+   It keeps third-party entries and may leave the configuration file as `{}`.
+   Leave the scripts folder in place while hook entries are still registered.
+2. **Skills.** In each client's skills folder, delete the skill folders that
+   contain the `.installed-from` marker file.
+3. **Guidelines.** Delete from `<!-- project-guidelines:start -->` through
+   `<!-- project-guidelines:end -->` in each guidelines file. Delete the
+   Claude Code or Kiro file only if nothing else is left, as is usual there.
+   In `~/.codex/AGENTS.md` and `~/.gemini/AGENTS.md`, delete only the block.
+4. **Subagents.** In each client's agents folder, delete files with the
+   `Generated from agents/<name>.md by scripts/sync_project_configs.py.
+   Edit the source and re-run the script.` marker for their own name. Find
+   it just after the opening `---` in Markdown, on the first line in TOML,
+   or at the start of `prompt` in JSON.
+5. **Plugins.** Remove them through each client's CLI.
 
-Hooks are planned in one `hooks/install_hooks.py --per-client` call for all
-selected clients, in both modes. The shared scripts in
-`~/.local/share/gonzales-harness/hooks/` are listed and published once,
-before any registration. Each client's hook file is planned and published
-on its own, so a refused client is reported in the summary under its own
-file, and the others go ahead. `installed.json` lists only the clients whose
-registration succeeded; no other client depends on them. A refusal of the
-shared scripts concerns every client and is reported once, under `Hooks`.
-The dry run prints the same per-file lines as the real run, with "would".
-
-A shared script that differs from `hooks/` is replaced only when
-`installed.json` in that folder records an earlier install. Otherwise the
-hook layer is refused before any of its files is written, so another
-tool's `lib/hook_io.py` is never overwritten. A byte-identical copy is
-adopted, for example after a first run stopped before writing
-`installed.json`. Uninstall without `installed.json` removes only
-byte-identical copies.
+`--no-agents` and `--no-hooks` skip those parts for that run and remove nothing.
+Keep `.bak-*` folders. They contain your earlier content.
 
 ## What's in here
 
