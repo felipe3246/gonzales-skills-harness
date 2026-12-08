@@ -79,7 +79,7 @@ Also decide the **scope**: a personal preference goes in the user scope; a
 team policy goes in the project.
 
 **Check the target client.** In the repository that ships this skill, consult
-the support matrix in `README.md` and the definitions in `rules/`. In other
+the support matrix in `docs/verification.md` and the definitions in `rules/`. In other
 projects, use capabilities observed in the active client and check its official
 documentation when support is uncertain. For example, `gonzales-skills-harness`
 uses a pointer in `AGENTS.md` for file-specific guidance in Codex. Output styles and

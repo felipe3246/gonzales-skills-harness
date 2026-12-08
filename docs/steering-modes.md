@@ -13,9 +13,10 @@ Neither is enforced. The model follows both as instructions. A rule that must
 hold every time belongs in a hook or a permission, as in the
 [`reflect`](../skills/reflect/SKILL.md) decision tree.
 
-This document records what each client documents and what was observed.
-Unless a section says *observed*, the behavior is documented by the vendor
-and has not been exercised in a session of this repository.
+This page says what each client documents. Where a line says Observed, the
+behavior was seen in a session of this repository; everywhere else it is
+Documented by the vendor and was not tried here. Evidence, tested versions
+and what is still Pending: [Verification status](verification.md#steering-modes).
 
 ## Persistent posture: output styles (Claude Code)
 
@@ -51,8 +52,8 @@ steering, and custom agents.
 
 | Client | Persistent posture | Notes |
 |---|---|---|
-| Claude Code | Output style (built-in or custom) | A headless run included the selected custom style's text in the request |
-| Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | `codex exec -p <name>` included the selected profile's instructions in the request |
+| Claude Code | Output style (built-in or custom) | Observed with a mock API. [Verification status](verification.md) |
+| Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | Observed with a mock API. [Verification status](verification.md) |
 | Kiro | A custom agent (`kiro-cli chat --agent <name>`) or manual steering (`inclusion: manual`) | [Headless flags](https://kiro.dev/docs/cli/headless/) · [Steering](https://kiro.dev/docs/steering/) |
 | Antigravity | A custom agent (`agy --agent <name>`) | [CLI reference](https://antigravity.google/docs/cli/reference) |
 
@@ -81,11 +82,9 @@ claude -p --append-system-prompt-file guidelines/unattended-append.md "<task>"
   (v2.1.261 and later; the text form needs v2.1.205). A forked subagent
   reuses the conversation's own prompt instead.
 - For a loop such as the `ralph-loop` plugin, start the session that runs
-  the loop with the flag; the loop continues in that same session. This
-  combination has not been exercised here.
-- *Observed in Claude Code 2.1.334:* the local Messages API received the
-  complete unattended appendix alongside the installed guidelines and the
-  `/reflect` skill. The fixture returned a fixed answer.
+  the loop with the flag; the loop continues in that same session.
+  Pending. [Verification status](verification.md)
+- This flag was Observed with a mock API. [Verification status](verification.md)
 
 ### Codex
 
@@ -101,9 +100,7 @@ codex exec -c developer_instructions="$(cat guidelines/unattended-append.md)" "<
 - Subagents spawned from custom agent files use the `developer_instructions`
   of their own TOML file, applied verbatim
   (`codex-rs/core/src/agent/role.rs`).
-- *Observed in Codex CLI 0.173.0:* the local Responses API received the
-  complete appendix from `-c developer_instructions`, the installed
-  guidelines and the `$reflect` skill. The fixture returned a fixed answer.
+- This override was Observed with a mock API. [Verification status](verification.md)
 
 ### Kiro CLI
 
@@ -120,8 +117,8 @@ kiro-cli chat --v3 --no-interactive --agent unattended "<task>"
 ```
 
 The first route puts the rules in the user turn, not the system prompt.
-[Headless mode](https://kiro.dev/docs/cli/headless/) — reserved for a manual
-check; not exercised here.
+[Headless mode](https://kiro.dev/docs/cli/headless/). Documented. Pending: a
+signed-in session. [Verification status](verification.md)
 
 ### Antigravity CLI
 
@@ -132,8 +129,8 @@ agy -p "$(cat guidelines/unattended-append.md; printf '\n\n%s' "<task>")"
 agy -p "<task>" --agent unattended      # a custom agent holding the rules
 ```
 
-[Headless mode](https://antigravity.google/docs/cli/headless/) — reserved for
-a manual check; not exercised here.
+[Headless mode](https://antigravity.google/docs/cli/headless/). Documented.
+Pending: a signed-in session. [Verification status](verification.md)
 
 ## The two dials: model and effort
 
@@ -159,9 +156,6 @@ Sources: [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
 
 ## Verification status
 
-| Client | Observed | Pending |
-|---|---|---|
-| Claude Code 2.1.334 | With the full system prompt enabled, the `Doing tasks` section appeared with `Default`, `Learning` and a custom style setting `keep-coding-instructions: true`. An otherwise identical custom style omitting that field dropped the section. Both custom styles supplied their own text. A separate run included the complete unattended appendix. | Behavior with a live model |
-| Codex CLI 0.173.0 | In a disposable `CODEX_HOME`, separate runs included the instructions selected by `-p` and the complete appendix supplied through `-c`. | Behavior with a live model |
-| Kiro CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
-| Antigravity CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
+Claude Code and Codex: Observed with a mock API. Pending: a real model.
+Kiro and Antigravity: Documented. Pending: a signed-in session.
+[Verification status](verification.md)

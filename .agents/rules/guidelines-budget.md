@@ -18,4 +18,4 @@ globs: "guidelines/AGENTS.md"
 - Kiro documents that it loads nested `AGENTS.md` files anywhere in the
   workspace as always-included steering. Opening this repository in Kiro may
   therefore load this file twice (workspace + `~/.kiro/steering`); keep that in
-  mind before growing it, and record real-session findings in `README.md`.
+  mind before growing it, and record real-session findings in `docs/verification.md`.
