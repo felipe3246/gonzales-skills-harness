@@ -7,8 +7,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?(?<!`)\1(?!`)")
+LABEL_CHAR = r"(?:[^\[\]\n]|\n(?![ \t]*\n))"
 LINK = re.compile(
-    r"(?<![!\\])\[[^\[\]]*\]\(\s*"
+    rf"(?<![!\\])\[(?:{LABEL_CHAR}|\[{LABEL_CHAR}*\])*\]\(\s*"
     r"(?:<(?P<angled>[^<>]+)>|(?P<plain>(?:[^\s()<>]|\([^()\s]*\))+))"
     r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
 )
@@ -43,11 +44,11 @@ def relative_links(text: str) -> list[tuple[int, str]]:
     prose = _without_fenced_code(text)
     prose = CODE_SPAN.sub(lambda match: " " + "\n" * match[0].count("\n"), prose)
     links = []
-    for line_number, line in enumerate(prose.splitlines(), start=1):
-        for match in LINK.finditer(line):
-            target = match["angled"] or match["plain"]
-            if not target.startswith("#") and not URL_SCHEME.match(target):
-                links.append((line_number, target))
+    for match in LINK.finditer(prose):
+        target = match["angled"] or match["plain"]
+        if not target.startswith("#") and not URL_SCHEME.match(target):
+            line_number = prose.count("\n", 0, match.start()) + 1
+            links.append((line_number, target))
     return links
 
 
@@ -65,11 +66,34 @@ class LinkExtractionTests(unittest.TestCase):
             [(1, "docs/a.md#x"), (5, "../f.md"), (5, "/abs/setup.sh:31")],
         )
 
+    def test_finds_links_whose_text_wraps_and_skips_other_code_forms(self):
+        text = (
+            "[Verification\n"
+            "status](wrapped.md)\n"
+            "[see [1]](x.md)\n"
+            "~~~markdown\n"
+            "[fenced](nope1.md)\n"
+            "~~~\n"
+            "``[double backticks](nope2.md)`` [after code](same.md)\n"
+            "`code across\n"
+            "lines hides [this link](nope3.md)`\n"
+            "[after multiline code](later.md)\n"
+            "[separate\n"
+            "\n"
+            "paragraphs](nope4.md)\n"
+        )
+        self.assertEqual(
+            relative_links(text),
+            [(1, "wrapped.md"), (3, "x.md"), (7, "same.md"), (10, "later.md")],
+        )
+
 
 class DocsLinkTests(unittest.TestCase):
     def test_relative_links_resolve(self):
+        paths = doc_files()
+        self.assertIn(ROOT / "README.md", paths)
         broken = []
-        for path in doc_files():
+        for path in paths:
             for line, target in relative_links(path.read_text(encoding="utf-8")):
                 if not (path.parent / target.split("#", 1)[0]).exists():
                     broken.append(f"{path.relative_to(ROOT)}:{line} -> {target}")
