@@ -24,7 +24,7 @@ only; no signed-in session has been run yet.
 [Install](#install) · [What you get](#what-you-get) · [Skills](#skills) ·
 [Subagents](#subagents) · [Hooks](#hooks) · [Update](#update) ·
 [Uninstall](#uninstall) · [Support status](#support-status) ·
-[Contributing](#contributing) ·
+[Documentation](#documentation) · [Contributing](#contributing) ·
 [License](#license)
 
 ## What you get
@@ -213,33 +213,6 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
 `--no-agents` and `--no-hooks` skip those parts for that run and remove nothing.
 Keep `.bak-*` folders. They contain your earlier content.
 
-## What's in here
-
-- `AGENTS.md` — concise repository map for coding agents (Claude Code v2.1.277+,
-  Codex, Kiro, Antigravity).
-- `skills/` — the canonical copy of every skill, one directory per skill,
-  each with a `SKILL.md`. Edit skills only here.
-- `rules/` — canonical file-scoped rules for this repository, projected into
-  `.claude/rules/`, `.agents/rules/`, and `.kiro/steering/` by
-  `scripts/sync_project_configs.py`. Edit rules only here.
-- `guidelines/AGENTS.md` — canonical coding guidelines and the `ub-mode`
-  contract, installed into each tool's global instruction file. Edit
-  guidelines only here. [Guidelines](docs/guidelines.md)
-- `agents/` — four canonical subagents (`researcher`, `coding-worker`,
-  `verifier`, `interface-designer`), projected into `.claude/agents/`,
-  `.agents/agents/`, `.codex/agents/` and `.kiro/agents/` by the same
-  script. `setup.sh` installs the same files in each client's user scope
-  with `scripts/install_agents.py`. [Subagents](docs/subagents.md)
-- `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` point each client
-  to the same project skills.
-- `hooks/` — source hook scripts and installer. [Hooks](docs/hooks.md)
-  Observed with a mock API in Claude
-  Code and Codex for the Git guard, and in Claude Code for the Stop reminder.
-  Installed in Kiro and Antigravity, with session checks Pending.
-  [Per-client verification](docs/verification.md#hooks)
-- `docs/steering-modes.md` — output styles, the per-run unattended append
-  (`guidelines/unattended-append.md`) and the model/effort dials per client.
-
 ## Support status
 
 | Client | Observed | Still pending |
@@ -255,38 +228,29 @@ whether a real model follows the instructions. The Kiro subagent and hook
 files are written for the Kiro CLI V3 engine; the older engine skips three
 of the four subagents. [Verification status](docs/verification.md)
 
-### Running the tests
+## Documentation
 
-Run `python3 -m unittest discover -s tests` for the full suite.
-Run the suite with `/usr/bin/python3` on macOS to cover Python 3.9.
+For a first setup, start with [Install](#install).
 
-## Suggested, not installed
-
-[Optional checks and manual installs](docs/plugins.md#suggested-not-installed)
+| To ... | Read ... |
+|---|---|
+| See how skills start and what they need | [Skills](docs/skills.md) |
+| Read the coding principles and see how setup installs them | [Guidelines](docs/guidelines.md) |
+| Choose a subagent and see how each client loads it | [Subagents](docs/subagents.md) |
+| See what each hook does and how to turn it off | [Hooks](docs/hooks.md) |
+| Look up hook settings, decision formats and exit codes | [Hooks reference](hooks/README.md) |
+| Install catalog plugins or find optional checks and manual installs | [Plugins](docs/plugins.md) · [Suggested, not installed](docs/plugins.md#suggested-not-installed) |
+| Look up installer options and how setup handles existing files | [Installer](docs/installer.md) |
+| Check the evidence and see what still needs a run | [Verification](docs/verification.md) |
+| Use Claude Code output styles, append `guidelines/unattended-append.md` for one run, or set model and effort per client | [Steering modes](docs/steering-modes.md) |
+| Find upstream sources, licenses and notices | [References and credits](docs/references.md) |
+| Report a problem, send a pull request or add a skill | [Contributing guide](CONTRIBUTING.md) |
 
 ## Contributing
 
-Report problems or propose changes in
-[GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
-When relevant, include the client and version and describe what you expected
-and what happened.
-
-Submit ready changes through
-[Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
-Opening an issue first is optional. Edit the
-[canonical source](AGENTS.md#edit-only-the-canonical-sources). For a skill,
-edit `skills/<name>/`. After changing `agents/` or `rules/`, run
-`python3 scripts/sync_project_configs.py` and include the affected projections
-in your PR.
-
-Describe the change in your PR. List the applicable
-[project checks](AGENTS.md#verify-before-you-claim-done) you ran or, for a
-docs-only PR, the links or commands you checked.
-
-License your original code and curation under the project's
-[MIT License](LICENSE). For adapted work, retain required notices. Credit
-the original authors, link to the upstream source, and record the applicable
-license and terms in [References and credits](docs/references.md).
+Report problems or propose changes in [GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
+Submit ready changes through [Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
+For the process and checks, see the [contributing guide](CONTRIBUTING.md).
 
 ## License
 
