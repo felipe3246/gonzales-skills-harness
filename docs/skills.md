@@ -9,12 +9,12 @@ Activation by name is Observed with a mock API in Claude Code and Codex, and ski
 
 | Skill | Claude Code | Codex | Kiro | Antigravity |
 |---|---|---|---|---|
-| [grill-me](../skills/grill-me/SKILL.md) | By name | By name | By name or by request | Documented. Shares `/grill-me` with a built-in command. [Activation Pending](verification.md#pending-checks) |
-| [grill-with-docs](../skills/grill-with-docs/SKILL.md) | By name | By name | By name or by request | Documented. Start by name with `/name`. [Activation Pending](verification.md#pending-checks) |
+| [grill-me](../skills/grill-me/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented. Shares `/grill-me` with a built-in command. [Activation Pending](verification.md#pending-checks) |
+| [grill-with-docs](../skills/grill-with-docs/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented: starts by name with `/name`. [Activation Pending](verification.md#pending-checks) |
 | [grilling](../skills/grilling/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
 | [domain-modeling](../skills/domain-modeling/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
-| [handoff](../skills/handoff/SKILL.md) | By name | By name | By name or by request | Documented. Start by name with `/name`. [Activation Pending](verification.md#pending-checks) |
-| [teach](../skills/teach/SKILL.md) | By name | By name | By name or by request | Documented. Start by name with `/name`. [Activation Pending](verification.md#pending-checks) |
+| [handoff](../skills/handoff/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented: starts by name with `/name`. [Activation Pending](verification.md#pending-checks) |
+| [teach](../skills/teach/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented: starts by name with `/name`. [Activation Pending](verification.md#pending-checks) |
 | [reflect](../skills/reflect/SKILL.md) | By name with `/reflect`. [Observed with a mock API](verification.md#skills-and-guidelines) | By name with `$reflect`. [Observed with a mock API](verification.md#skills-and-guidelines) | [Chat activation Pending](verification.md#pending-checks) | Chat activation Pending for standalone and plugin skills. [Pending checks](verification.md#pending-checks) |
 | [codebase-design](../skills/codebase-design/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
 | [research](../skills/research/SKILL.md) | By name or by request | By name or by request. Delegation to `researcher` was Observed with a mock API. A run of the skill is Pending. [Subagent checks](verification.md#subagents) · [Pending checks](verification.md#pending-checks) | By name or by request | By name or by request |
@@ -44,7 +44,7 @@ skills. Its effect on standalone skills is Pending.
 | [grill-with-docs](../skills/grill-with-docs/SKILL.md) | Uses `grilling` and `domain-modeling` |
 | [grilling](../skills/grilling/SKILL.md) | User interaction |
 | [domain-modeling](../skills/domain-modeling/SKILL.md) | Project file access |
-| [handoff](../skills/handoff/SKILL.md) | Project file access |
+| [handoff](../skills/handoff/SKILL.md) | Write access to the temporary directory of your operating system |
 | [teach](../skills/teach/SKILL.md) | Maintains learning files in the working directory |
 | [reflect](../skills/reflect/SKILL.md) | Reads project guidance and recent sessions; writes only the changes the user approves |
 | [codebase-design](../skills/codebase-design/SKILL.md) | `DESIGN-IT-TWICE.md` needs at least three parallel subagents |

@@ -1,16 +1,17 @@
 # Hooks
 
-This page explains what each installed hook does, what you see, and how to turn it off.
+This page explains what each installed hook does, what you see, how to turn it off, and how to register temporary files for the scratch reminder.
 
 The Git guard in Claude Code and Codex and the scratch reminder in Claude Code were Observed with a mock API, and hooks in Kiro and Antigravity are Installed (installer tests), with session checks Pending. [Verification status](verification.md#hooks)
 
 ## What the hooks do
 
-Setup installs the Git guard, diagram validator and scratch reminder in each
-selected profile. Claude Code also gets the PreCompact snapshot.
+Setup installs the Git guard, diagram validator and scratch reminder in your
+profile for each selected client. Claude Code also gets the PreCompact snapshot.
 
-A fifth guard runs only in this repository's project and denies edits to
-generated rule and subagent copies and the skill symlink trees. [Project hook files](../hooks/README.md)
+A fifth guard runs only in this repository's project and denies edits made
+with the client's write tools to generated rule and subagent copies and the
+skill symlink trees. [Hooks reference](../hooks/README.md)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
 again whenever its definition changes.
@@ -26,6 +27,10 @@ to confirm, and Codex and Kiro deny the push.
 Push directly or approve it when asked. Environment variables give no
 permission to push to the default branch. If the guard cannot find the
 default branch for a named remote, run `git remote set-head <remote> --auto`.
+
+A related option of the hook installer, `--empty-claude-attribution`, sets
+Claude Code's commit and PR `attribution` settings to empty strings where
+they are missing. `setup.sh` never passes it. [Hook installer options](../hooks/README.md#installer)
 
 ### Diagram validator
 
@@ -44,8 +49,9 @@ reminder is silent in a default session. [Register temporary files](#register-te
 ### PreCompact snapshot
 
 Before Claude Code compacts a conversation, this hook saves a record of the
-branch, commit and `git status` in a private temporary folder. It prints
-the path to stderr so you can open the snapshot yourself.
+branch, commit and `git status` in a private temporary folder,
+`$TMPDIR/gonzales-harness-<uid>/precompact/`, and prints the file's path to
+stderr.
 
 ## Turn hooks off
 
@@ -57,8 +63,10 @@ once its entry is gone. [Uninstall](../README.md#uninstall)
   turn off one hook. Set it on the hook in the `hooks` array of
   `~/.kiro/hooks/gonzales-harness-profile.json`, or in its `gonzales-harness-*`
   block in `~/.gemini/config/hooks.json`. The installer keeps `false` when
-  it runs again, and `--uninstall` still removes the entry. The project Git
-  guard keeps this setting when you switch to the profile guard or back.
+  it runs again, and `--uninstall` still removes the entry. In this
+  repository's project, a Git guard you turned off this way stays off when
+  you run [`--use-profile-git-guard`](../hooks/README.md#opt-in-leave-the-git-guard-to-the-profile---use-profile-git-guard)
+  or go back.
   The effect in a session is Pending.
   [Kiro](https://kiro.dev/docs/hooks/) · [Antigravity](https://antigravity.google/docs/hooks) · [Pending checks](verification.md#pending-checks)
 - **Codex.** Codex documents that `/hooks` can disable one hook without
@@ -67,14 +75,12 @@ once its entry is gone. [Uninstall](../README.md#uninstall)
 - **Claude Code.** Claude Code documents no way to disable one hook while
   keeping it configured. Set `"disableAllHooks": true` in a settings file
   such as `~/.claude/settings.json` to turn off user, project, local and
-  plugin hooks across the client, along with any custom status line and
+  plugin hooks, not only the ones installed here, along with any custom status line and
   file suggestion command. A higher-priority setting of `false` takes
   precedence. When you set it in your own settings, Claude Code still runs
   hooks set by your organization, Agent SDK hooks and hooks from plugins
   your organization requires.
   [Claude Code hooks](https://code.claude.com/docs/en/hooks#disable-or-remove-hooks) · [Settings reference](https://code.claude.com/docs/en/settings-reference#disableallhooks)
-
-The hook installer option `--empty-claude-attribution` fills in missing Claude Code commit and PR attribution with empty strings. `setup.sh` never passes it.
 
 ## Register temporary files
 

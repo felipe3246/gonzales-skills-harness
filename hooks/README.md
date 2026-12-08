@@ -323,7 +323,7 @@ runs or evaluates the user's command.
 ## Scratch registry (Stop)
 
 The Stop reminder checks paths in the current session's registry, which you
-can create with `--new-registry` and pass to the hook by setting
+can create with `check_scratch_cleanup.py --new-registry` and pass to the hook by setting
 `GONZALES_SCRATCH_REGISTRY` to its path. [Register temporary files](../docs/hooks.md#register-temporary-files)
 
 Without `GONZALES_SCRATCH_REGISTRY`, the hook reads
@@ -347,8 +347,11 @@ The "already warned" marker is created with
 - **Codex:**
   - In Codex a hook runs only after you review and trust it in `/hooks`, and
     again whenever its definition changes. Codex documents a new review after
-    a script change only for hooks bundled in a plugin, and the profile hooks
-    installed here are entries in `~/.codex/hooks.json`.
+    a script change only for hooks bundled in a plugin. The hooks installed
+    here are entries in `~/.codex/hooks.json` and, in this repository's
+    project, `.codex/hooks.json`, not plugin hooks, and the Codex
+    documentation does not say that editing their scripts asks for a new
+    review.
   - `.codex/hooks.json` loads only in trusted projects.
   - The installer writes to `<home>/.codex` and does not read
     `$CODEX_HOME`.

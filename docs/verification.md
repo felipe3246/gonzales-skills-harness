@@ -165,6 +165,8 @@ owner.
   and profile subagents in a signed-in V3 session. [Subagent checks](#subagents)
 - **Hooks.** Pending. Check discovery, activation and effect in a session that
   exposes hooks. [Signed-out check](#hooks)
+- **Hooks.** Pending. Check in a session that `"enabled": false` on an installed
+  hook turns that hook off. The field is Documented.
 - **Hooks.** Pending. Measure execution and combined feedback with both project
   and profile Git guards registered.
 - **Hooks.** Pending. Check the profile Git guard in a session after using
@@ -221,6 +223,8 @@ owner.
   sandbox. [Signed-out check](#subagents)
 - **Hooks.** Pending. Check discovery, activation and effect in a session,
   including whether `PostToolUse` output reaches the model.
+- **Hooks.** Pending. Check in a session that `"enabled": false` on an installed
+  hook turns that hook off. The field is Documented.
 - **Hooks.** Pending. Measure execution and combined feedback with both project
   and profile Git guards registered.
 - **Hooks.** Pending. Check the profile Git guard in a session after using
@@ -393,8 +397,9 @@ Earlier catalog and client checks used separate disposable profiles.
 The test profile reached the sign-in prompt.
 
 The Codex CLI checked the two humanizer commands outside a session, so their
-status is Installed. The README at `9923c3e` labeled them “Codex (verified):”
-and recorded the procedure.
+status is Installed in the sense of [State words](#state-words): a check by
+a vendor CLI, not an install of the plugin. The README at `9923c3e` labeled
+them “Codex (verified):” and recorded the procedure.
 
 > Every command below was verified by actually running it (`codex plugin
 > marketplace add` + `codex plugin list`, then removed again) — not just read

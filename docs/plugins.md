@@ -83,7 +83,7 @@ using names such as `mcp/docs::pdf-forms`.
   /plugin install humanizer@humanizer
   ```
 
-  In Codex. Installed, with a repeat Pending. [Verification status](verification.md#plugins)
+  In Codex. Installed: the Codex CLI registered the marketplace and listed the plugin outside a session. Running the install and repeating the check are Pending. [Verification status](verification.md#plugins)
 
   ```
   codex plugin marketplace add blader/humanizer
