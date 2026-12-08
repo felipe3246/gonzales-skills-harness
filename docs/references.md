@@ -20,7 +20,7 @@ redistributing a standalone copy. [Installer](../setup.sh)
 | [`codebase-design`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`diagram-design`](#cathryn-laverys-diagram-design) | Cathryn Lavery, `cathrynlavery/diagram-design` plugin 2.6.33 | MIT for the skill and for icons from Tabler Icons, Devicon and log-Z's Logos. CC0 1.0 for Simple Icons. Wikimedia Commons marks the source SAS logo as public domain. Brand marks remain subject to their owners' trademark terms. | Redistribution terms for the Apache Hop, Pentaho, Dagster and Stata SVGs remain unverified. |
 | [`domain-modeling`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
-| [`drawio`](#felipe-gonzaless-drawio-skill) | Felipe Gonzales, with supporting material from JGraph's `drawio-mcp` | Project MIT for Felipe Gonzales's original instructions and code. Apache 2.0 for the JGraph material. | The local skill directory lacks a copy of the Apache 2.0 license text. |
+| [`drawio`](#felipe-gonzaless-drawio-skill) | Felipe Gonzales, with supporting material from JGraph's `drawio-mcp` | Project MIT for Felipe Gonzales's original instructions and code. Apache 2.0 for the JGraph material. The examples use draw.io's AWS stencils, and AWS publishes separate guidelines for its marks. | The local skill directory lacks a copy of the Apache 2.0 license text. |
 | [`frontend-design`](#anthropic-frontend-design) | Anthropic, `anthropics/claude-code` (`plugins/frontend-design`, September 2026) | The `claude-code` tree's notice reads “© Anthropic PBC. All rights reserved. Use is subject to Anthropic's Commercial Terms of Service.” Anthropic published the identical skill with a skill-specific Apache 2.0 license in its official marketplace and separate skills repository. | The `LICENSE.txt` named in the frontmatter is absent from the `claude-code` tree and the bundled copy. This page does not state which notice governs the bundled copy. |
 | [`grill-me`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`grill-with-docs`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
@@ -346,12 +346,16 @@ for HCP Terraform and the Terraform Registry also remain unverified.
 
 - Redistribution terms for the Apache Hop, Pentaho, Dagster and Stata SVGs
   in the `diagram-design` icon catalog and gallery remain unverified.
+  [Cathryn Lavery's diagram-design](#cathryn-laverys-diagram-design)
 - Permission to redistribute Fabio Akita's material in `verification-planning`
   and `reflect` remains unconfirmed, and neither the import-era nor the current
   source tree provides an explicit license.
+  [Fabio Akita's my-skills](#fabio-akitas-my-skills)
 - Superdesign's MIT notice covers its skill repository, and the terms of its
   hosted service remain unconfirmed.
+  [Optional installer catalog](#optional-installer-catalog)
 - The applicable HashiCorp service terms for HCP Terraform and the
   Terraform Registry remain unverified.
+  [Optional installer catalog](#optional-installer-catalog)
 
 [Back to README](../README.md)

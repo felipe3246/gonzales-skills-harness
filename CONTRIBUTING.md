@@ -1,6 +1,7 @@
 # Contributing
 
-This guide explains how to report a problem, send a pull request and add a skill.
+This guide explains how to report a problem, send a pull request and add a
+skill, which words the documentation uses and how to run the checks.
 
 ## Issues and pull requests
 
@@ -19,8 +20,8 @@ docs-only PR, the links or commands you checked.
 
 ## Where to edit
 
-The repository map is for coding agents in Claude Code, Codex, Kiro and
-Google Antigravity. [AGENTS.md](AGENTS.md#edit-only-the-canonical-sources)
+[AGENTS.md](AGENTS.md#edit-only-the-canonical-sources) is the repository map
+for coding agents in Claude Code, Codex, Kiro and Google Antigravity.
 
 | Edit only this source | What it contains |
 |---|---|
@@ -35,12 +36,16 @@ and include the affected generated copies in your PR.
 See how the documentation is organized in the
 [documentation parity rule](rules/docs-parity.md).
 
-For project history, see the [archive](docs/archive/).
+Old records, kept as history and not maintained, are in the
+[archive](docs/archive/).
 
 ## Add a skill
 
 1. Create `skills/<name>/SKILL.md` with a matching `name` and a `description`
-   that says what it does and when to use it. [Skill authoring rules](rules/skill-authoring.md)
+   that says what it does and when to use it. For a skill that starts by name
+   only, set `disable-model-invocation: true` in `SKILL.md` and add
+   `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; change
+   both together. [Skill authoring rules](rules/skill-authoring.md)
 2. Add `<name>` as a symbolic link to `../../skills/<name>` in each of
    `.claude/skills/`, `.agents/skills/` and `.kiro/skills/`. Include all three in your PR.
 3. Update the skill count in [What you get](README.md#what-you-get) and add a
@@ -60,12 +65,12 @@ For project history, see the [archive](docs/archive/).
 | Word | Meaning |
 |---|---|
 | client | One of Claude Code, Codex, Kiro and Google Antigravity. |
-| profile | The folders clients read in a user's home directory, including `~/.claude`, `~/.codex`, `~/.agents`, `~/.kiro`, `~/.gemini` and `~/.local/share/gonzales-harness/hooks/`. There is one profile per user. |
+| profile | The folders clients read in a user's home directory, including `~/.claude`, `~/.codex`, `~/.agents`, `~/.kiro`, `~/.gemini` and `~/.local/share/gonzales-harness/hooks/`. There is one profile per user, not one per client. The opposite of project. |
 | project | A repository open in a client. |
 | clone | Your local copy of this repository. |
 | part | One of skills, guidelines, subagents, hooks or optional plugins. |
 | starts by name / by request | The two ways a skill starts. You call it by name, or the model matches your request to its description. |
-| guidelines | Always-on coding instructions whose contents are called principles. |
+| guidelines | The always-on coding principles. Their content is called "principles", never "rules". |
 | rule | A file in `rules/` that stays in the project and guides work on this repository. |
 | plugin | A third-party package installed by a client's CLI. Kiro calls it a Power. |
 | source / generated copy | The file you edit / the file a script writes from it. |
@@ -80,14 +85,19 @@ For the meanings of Observed, Installed, Documented and Pending, see
 
 Run `python3 -m unittest discover -s tests` for the full suite.
 Run the suite with `/usr/bin/python3` on macOS to cover Python 3.9.
-The suite depends on Python's `pty` module and POSIX symbolic links, so state
-Windows support separately for native Windows, Git Bash or WSL.
+The suite depends on Python's `pty` module and POSIX symbolic links, so a
+passing run says nothing about Windows (native, Git Bash or WSL); Windows
+support has to be stated separately. Run the other
+[project checks](AGENTS.md#verify-before-you-claim-done) too.
 
-For a manual installer check, including a dry run, create a test profile
-with `mktemp -d`. Run `pwd -P` inside it to get the physical path for `HOME`.
+Never test a change to `setup.sh`, `hooks/install_hooks.py` or
+`scripts/install_agents.py` against your own profile. For a manual installer
+check, including a dry run, create a test profile with `mktemp -d`. Run
+`pwd -P` inside it to get the physical path for `HOME`: on macOS `/var` and
+`/tmp` are symbolic links, and the installers refuse a link above `HOME`.
 From the clone root, run the check with only that `HOME` and your `PATH` in
 the environment (`env -i`) and with input from `/dev/null`. Remove the test
-profile afterward. [Project checks](AGENTS.md#verify-before-you-claim-done)
+profile afterward.
 
 ## License contributions
 

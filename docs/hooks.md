@@ -29,8 +29,9 @@ permission to push to the default branch. If the guard cannot find the
 default branch for a named remote, run `git remote set-head <remote> --auto`.
 
 A related option of the hook installer, `--empty-claude-attribution`, sets
-Claude Code's commit and PR `attribution` settings to empty strings where
-they are missing. `setup.sh` never passes it. [Hook installer options](../hooks/README.md#installer)
+Claude Code's commit and PR `attribution` settings to empty strings only
+where they are missing and keeps values you already set. `setup.sh` never
+passes it. [Hook installer options](../hooks/README.md#installer)
 
 ### Diagram validator
 

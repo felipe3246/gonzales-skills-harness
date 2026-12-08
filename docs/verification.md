@@ -122,8 +122,9 @@ See the references page for [license terms that still need confirmation](referen
   `e2ee96a`. [Hook checks](#hooks)
 - **Steering modes.** Pending. Check how a real model follows the steering
   instructions.
-- **Plugins.** Pending. Repeat the two humanizer commands and record the Codex
-  version. [Command record](#plugins)
+- **Plugins.** Pending. Repeat the check of the two humanizer commands and
+  record the Codex version, and run the install itself, which the recorded
+  check did not do. [Command record](#plugins)
 - **Plugins.** Pending. Run `--with-plugins` against the real catalogs and
   repeat the run. No recorded run installed the catalog plugins with the real
   CLI: the tests use fake vendor CLIs, an earlier check registered

@@ -9,18 +9,18 @@ control how the agent responds:
 
 - **instructions for every session** that change how the agent responds until
   you switch them off (an output style in Claude Code)
-- **instructions for one run** appended to the prompt for a task such as an
-  unattended CI job (`--append-system-prompt` in Claude Code)
+- **instructions for one run**: text appended to one run only, for example
+  an unattended CI job (`--append-system-prompt` in Claude Code)
 
 Neither is enforced. The model follows both as instructions. A rule that must
 hold every time belongs in a hook or a permission, as in the
 [`reflect`](../skills/reflect/SKILL.md) decision tree.
 
-This page says what each client documents. Observed marks behavior seen in a
-session of this repository, Documented marks behavior described by the vendor
-and untested here, and facts from client source code cite the file path.
-Evidence, tested versions and what is still Pending:
-[Verification status](verification.md#steering-modes).
+This page says what each client documents. Where a line says Observed, the
+behavior was seen in a session of this repository; a fact read in a client's
+source code cites the file path; everywhere else it is Documented by the
+vendor and was not tried here. Evidence, tested versions and what is still
+Pending: [Verification status](verification.md#steering-modes).
 
 ## Output styles: instructions for every session (Claude Code)
 
