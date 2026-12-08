@@ -35,7 +35,7 @@ Each cell separates three claims: the client **finds** the file
 | Subagents (project) | Observed with a mock API. Discovery, activation and tool scope were recorded. Effect with a real model Pending. | Observed with a mock API. Discovery and spawn (activation). Effect with a real model Pending. | Installed (`kiro-cli agent upgrade --dry-run` read the files). Discovery, activation and effect on permissions Pending in a signed-in V3 session. | Documented. Project subagent discovery. Discovery, activation and effect on tool limits Pending in a session. |
 | Subagents (profile) | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
 | Hooks (profile and project) | Observed with a mock API. The portable registration invoked both Git guards and the profile-only registration invoked one (activation). The Git guard delivered one denial per run (effect). The Stop hook sent the scratch reminder with the registered path once (activation and effect). Interactive hook checks and execution of the diagram validator, canonical-sources guard and PreCompact snapshot are Pending. | Observed with a mock API. Both trusted portable Git guards ran and the profile-only Git guard ran once after trust review (activation). The Git guard delivered one denial per run (effect). Execution of the diagram validator, scratch reminder and canonical-sources guard is Pending. | Installed (installer tests). A signed-out session exposed no hook. Discovery, activation and effect Pending in a session that exposes hooks. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
-| Output styles and per-run append | Observed with a mock API. The selected custom style and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Observed with a mock API. The selected config profile and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Kiro documents no output-style equivalent. Per-run instructions prepended on stdin or supplied in a custom agent are Documented. Activation and effect Pending in a signed-in session. | Antigravity documents no output-style equivalent. Per-run instructions supplied in the `-p` prompt or in a custom agent are Documented. Activation and effect Pending in a signed-in session. |
+| Output styles and per-run append | Observed with a mock API. The selected custom style and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Observed with a mock API. The selected config profile and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Kiro documents no output-style equivalent. Documented (activation): per-run instructions prepended on stdin or supplied in a custom agent. Activation and effect Pending in a signed-in session. | Antigravity documents no output-style equivalent. Documented (activation): per-run instructions supplied in the `-p` prompt or in a custom agent. Activation and effect Pending in a signed-in session. |
 
 ## Pending checks
 
@@ -126,8 +126,8 @@ owner.
   at the root and in a subdirectory.
 - **Rules.** Glob-scoped rule activation on matching files is Documented.
   Interactive checks on matching and non-matching files are Pending.
-- **Guidelines.** Installed by the automated tests. Activation in a session is
-  Pending.
+- **Guidelines.** Installed by the automated tests. Discovery, activation and
+  effect in a session are Pending.
 - **Guidelines.** Documented. Kiro includes nested `AGENTS.md` files as
   always-included steering, so opening the project may also load
   `guidelines/AGENTS.md` alongside the profile copy. Pending. Check this in a
@@ -180,8 +180,8 @@ owner.
   at the root and in a subdirectory.
 - **Rules.** Glob-scoped rule activation on matching files is Documented.
   Interactive checks on matching and non-matching files are Pending.
-- **Guidelines.** Installed by the automated tests. Activation in a session is
-  Pending.
+- **Guidelines.** Installed by the automated tests. Discovery, activation and
+  effect in a session are Pending.
 - **Skills.** Pending. Check chat activation and whether `reflect` starts only by
   name for both standalone and plugin skills.
   [Skill checks](#skills-and-guidelines)
@@ -417,7 +417,9 @@ vendor and Pending in a session of this repository.
 | Antigravity CLI | Documentation only | Both routes in a signed-in session (reserved for a manual check) |
 
 The headless output style and config profile runs recorded in `33693c3` used
-mock APIs. The profile acceptance and profile-only Git guard runs also covered
+mock APIs. The comparison of styles in the Claude Code row was recorded in
+`0c0ed1d` from captured requests; that record does not say whether the API
+was a mock or real. The profile acceptance and profile-only Git guard runs also covered
 the unattended appendix. [Profile acceptance](#skills-and-guidelines) · [Hook checks](#hooks)
 
 ### Installer
