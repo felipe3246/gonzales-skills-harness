@@ -118,12 +118,8 @@ Keep `.bak-*` folders. They contain your earlier content.
   with `scripts/install_agents.py`. [Subagents](docs/subagents.md)
 - `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` point each client
   to the same project skills.
-- `hooks/` — deterministic hooks (git policy, canonical sources, diagram
-  validation, PreCompact snapshot, scratch cleanup) and
-  `hooks/install_hooks.py`. The installer merges managed entries into each
-  client's own hook file, and `setup.sh` calls it for each selected client. This repository
-  registers its project hooks in `.claude/settings.json`, `.codex/hooks.json`,
-  `.kiro/hooks/` and `.agents/hooks.json`. Observed with a mock API in Claude
+- `hooks/` — source hook scripts and installer. [Hooks](docs/hooks.md)
+  Observed with a mock API in Claude
   Code and Codex for the Git guard, and in Claude Code for the Stop reminder.
   Installed in Kiro and Antigravity, with session checks Pending.
   [Per-client verification](docs/verification.md#hooks)

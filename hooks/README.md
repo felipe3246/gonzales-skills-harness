@@ -1,4 +1,6 @@
-# Deterministic hooks (Phase 2)
+# Hooks reference
+
+This reference explains how hooks are installed, how they return decisions, and how they read the scratch registry. [Short guide](../docs/hooks.md)
 
 Canonical hook scripts for Claude Code, Codex, Kiro and Google Antigravity.
 Python 3.9+ standard library only. After skills, guidelines and subagents,
@@ -320,24 +322,11 @@ runs or evaluates the user's command.
 
 ## Scratch registry (Stop)
 
-The Stop reminder checks paths registered for the current session. To use it
-with the profile installation, create a private registry and pass its path to
-one client process. For example, launch Claude Code from the same shell:
+The Stop reminder checks paths in the current session's registry, which you
+can create with `--new-registry` and pass to the hook by setting
+`GONZALES_SCRATCH_REGISTRY` to its path. [Register temporary files](../docs/hooks.md#register-temporary-files)
 
-```sh
-scratch_hook="$HOME/.local/share/gonzales-harness/hooks/scripts/check_scratch_cleanup.py"
-registry=$(python3 -B "$scratch_hook" --new-registry) &&
-  GONZALES_SCRATCH_REGISTRY="$registry" claude
-```
-
-The same convention works when the launcher passes the variable to both
-the hook and the agent's shell. The installed guidelines tell the agent to
-append one absolute scratch path per line. Each launch gets its own
-registry. At Stop, the hook reports each set of remaining paths once.
-After the session closes, the launcher can remove its registry and any
-adjacent `<registry>.warned-*` files.
-
-Without the launcher variable, the hook reads
+Without `GONZALES_SCRATCH_REGISTRY`, the hook reads
 `${TMPDIR:-/tmp}/gonzales-harness-<uid>/scratch-<session_id>`. Antigravity
 supplies this ID as `conversationId`. Register paths this way only when
 the shell knows the session ID. A session with no registered paths gets
@@ -356,8 +345,10 @@ The "already warned" marker is created with
 ## Known limitations
 
 - **Codex:**
-  - Hooks run only after review and trust in `/hooks`, and every change to
-    a hook definition or script needs a new review.
+  - In Codex a hook runs only after you review and trust it in `/hooks`, and
+    again whenever its definition changes. Codex documents a new review after
+    a script change only for hooks bundled in a plugin, and the profile hooks
+    installed here are entries in `~/.codex/hooks.json`.
   - `.codex/hooks.json` loads only in trusted projects.
   - The installer writes to `<home>/.codex` and does not read
     `$CODEX_HOME`.
