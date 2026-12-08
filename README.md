@@ -13,12 +13,12 @@ go into your profile, not into a project, so you install once instead of
 once per repository, and `--dry-run` shows what would change first. With
 more than one client, the same source produces the right files for each.
 
-Claude Code and Codex were observed loading the installed guidelines and one
-skill, listing the four subagents and starting one of them, and running a
-hook, in non-interactive sessions where a scripted mock API answered in
-place of a real model. So nothing here measures whether a model follows the
-instructions. For Kiro and Antigravity the tests check the installed files
-only; no signed-in session has been run yet.
+Loading the installed guidelines and `reflect`, listing the four subagents,
+starting `researcher` and running the Git guard were Observed in
+non-interactive Claude Code and Codex sessions with a scripted mock API.
+Whether a real model follows the instructions is Pending. In Kiro and
+Antigravity the files are Installed (installer tests), with signed-in session
+checks Pending.
 [Support status](#support-status)
 
 [Install](#install) · [What you get](#what-you-get) · [Skills](#skills) ·
@@ -56,11 +56,11 @@ A skill starts in one of two ways:
   matches the skill's description.
 
 Five skills are set to start by name only: `grill-me`, `grill-with-docs`,
-`handoff`, `teach` and `reflect`. Claude Code and Codex read that setting,
-and it was observed working for `reflect` in both. Kiro documents both
+`handoff`, `teach` and `reflect`. The by-name setting for `reflect` was
+Observed with a mock API in Claude Code and Codex. Kiro documents both
 `/name` and matching by description for skills, so there these five may also
-start by request. Antigravity documents the setting only for skills inside a
-plugin; its effect on these installed skills is pending.
+start by request. Antigravity documents the setting only for plugin skills. Its
+effect on standalone skills is Pending.
 [How a skill starts in each client](docs/skills.md#how-a-skill-starts) ·
 [Support status](#support-status)
 
@@ -84,8 +84,8 @@ plugin; its effect on these installed skills is pending.
 
 Use `drawio` for a `.drawio` file you keep editing in draw.io or a diagram
 with AWS icons. Use `diagram-design` for HTML with inline SVG. Some skills
-need other programs for part of what they do, for example the draw.io
-desktop app for `drawio` exports.
+need other programs for part of what they do, for example draw.io Desktop
+for `drawio` exports.
 [What each skill needs](docs/skills.md#what-each-skill-needs)
 
 ## Subagents
@@ -97,10 +97,10 @@ desktop app for `drawio` exports.
 | `verifier` | Runs the planned checks in a clean context and reports what it found. Its instructions forbid editing the code under test | Read, shell | The `verification-planning` skill |
 | `interface-designer` | Proposes one alternative interface for a module, without writing code | Read | The `codebase-design` skill |
 
-The Can column was observed being enforced in Claude Code, where shell
-access can still write files. Kiro and Antigravity document it, and no
-session has confirmed it yet. Codex does not enforce it: there a subagent
-has every tool of the session that called it.
+The tool lists for `researcher` and `verifier` were Observed in Claude Code
+with a mock API. The shell can still write when the parent allows `Bash`.
+Kiro and Antigravity document tool limits, with session checks Pending.
+In Codex, subagents were Observed keeping the parent's tools with a mock API.
 [Subagents](docs/subagents.md) · [Support status](#support-status)
 
 ## Hooks
@@ -113,9 +113,9 @@ has every tool of the session that called it.
 | PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) in a private temporary folder. Nothing reads it back; it is a record you can open yourself | Claude Code |
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
-again whenever its definition changes. So far a hook has been seen running
-inside a client only in Claude Code (Git guard, scratch reminder) and in
-Codex (Git guard).
+again whenever its definition changes. The Git guard was Observed in
+Claude Code and Codex with a mock API. The scratch reminder was also
+Observed in Claude Code with a mock API.
 [How to turn hooks off](docs/hooks.md#turn-hooks-off) ·
 [Register temporary files](docs/hooks.md#register-temporary-files) ·
 [Support status](#support-status)
@@ -215,18 +215,16 @@ Keep `.bak-*` folders. They contain your earlier content.
 
 ## Support status
 
-| Client | Observed | Still pending |
+| Client | What was checked | Still Pending |
 |---|---|---|
-| Claude Code | Guidelines, `reflect`, the four subagents listed and `researcher` started, the Git guard and the scratch reminder | A real model following them, including a skill starting by request. Interactive sessions. The other hooks in a session |
-| Codex | Guidelines, `reflect`, the four subagents listed and `researcher` started, and the Git guard after it was trusted in `/hooks` | A real model following them, including a skill starting by request. The other hooks in a session |
-| Kiro | Nothing in a session. Tests check the files setup writes | Everything that needs a signed-in session |
-| Antigravity | Nothing in a session. Tests check the files setup writes | Everything that needs a signed-in session |
+| Claude Code | Observed with a mock API. Guidelines, `reflect`, the four subagents listed and `researcher` started, the Git guard and the scratch reminder | A real model following the instructions. A skill starting by request. Interactive sessions. The other hooks in a session |
+| Codex | Observed with a mock API. Guidelines, `reflect`, the four subagents listed and `researcher` started, and the Git guard after it was trusted in `/hooks` | A real model following the instructions. A skill starting by request. The other hooks in a session |
+| Kiro | Installed (installer tests) | Everything that needs a signed-in session |
+| Antigravity | Installed (installer tests) | Everything that needs a signed-in session |
 
-Observed means the client loaded or ran it in a session. Unless a row says
-otherwise, that session was backed by a mock API. It does not measure
-whether a real model follows the instructions. The Kiro subagent and hook
-files are written for the Kiro CLI V3 engine; the older engine skips three
-of the four subagents. [Verification status](docs/verification.md)
+Whether a real model follows the instructions remains Pending. The Kiro
+subagent and hook files target the Kiro CLI V3 engine. Three of the four
+subagents are V3-only. [Verification status](docs/verification.md)
 
 ## Documentation
 

@@ -26,7 +26,7 @@ existing files in your profile.
 | `--kiro` | Select Kiro. |
 | `--antigravity` | Select Antigravity. |
 | `--with-plugins` | Also install the curated plugins for the selected clients without asking. |
-| `--no-plugins` | Skip plugins and the question. Skills, guidelines, subagents and hooks install without vendor CLIs, subject to the other options and requirements. |
+| `--no-plugins` | Skip plugins and the question. [Order and failures](#order-and-failures) |
 | `--dry-run` | Preview changes and report configuration problems. [Dry run](#dry-run) |
 | `--no-agents` | Skip subagents for this run and leave installed subagents in place. |
 | `--no-hooks` | Skip hooks for this run and leave installed hooks in place. |
@@ -69,16 +69,16 @@ Run these commands from the clone.
 
 ## Order and failures
 
-Setup publishes the layers in this order: skills, guidelines, subagents,
-hooks, then the optional catalog packages. Each layer of each client is an
+Setup publishes skills, guidelines, subagents, hooks and optional plugins
+in that order. Each part for each client is an
 independent step: a failure is listed in the final summary (exit 1) and the
 other steps still run, so a re-run after fixing the cause completes the
 rest.
 
 `--no-plugins` works without vendor CLIs. With `--with-plugins`, each CLI
-manages its own registrations and packages. Setup tries independent installs
+manages its own registrations and plugins. Setup tries independent installs
 after a failure, preserves the CLI's diagnostic, and exits with an error
-listing the affected packages. The installed skills and guidelines remain
+listing the affected plugins. The installed skills and guidelines remain
 available while you resolve the failure and retry.
 
 [Plugin catalog and setup commands](plugins.md)
@@ -101,11 +101,10 @@ into the profile, so the installed parts keep working if you move or delete
 the clone.
 
 `.installed-from` records the source path of each managed copy. Re-running
-setup keeps identical copies, refreshes changed ones, and converts links
-from earlier versions that point to this clone. Other destinations move to
-a unique `.bak-<timestamp>` path before the new copy takes their place.
-Make your edits in `skills/<name>/`. Setup replaces the whole managed copy
-when it differs from the source, including any files you added locally.
+setup keeps identical copies and converts links from earlier versions that
+point to this clone. Other destinations move to a unique `.bak-<timestamp>`
+path before the new copy takes their place. See [Update](../README.md#update)
+for how to apply changes to a managed copy.
 
 Setup writes to `~/.claude` and `~/.codex`. If `CLAUDE_CONFIG_DIR` or
 `CODEX_HOME` points somewhere else, it prints a warning, because that client

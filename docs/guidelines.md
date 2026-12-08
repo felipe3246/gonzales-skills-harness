@@ -6,29 +6,27 @@ Discovery and activation of the profile guidelines were Observed with a mock API
 
 ## What the guidelines say
 
-`guidelines/AGENTS.md` contains coding rules intended for every session. It
+`guidelines/AGENTS.md` contains coding principles intended for every session. It
 covers thinking before coding, simplicity, surgical changes, and goal-driven
 execution, with short Wrong/Right examples. It is the source of the short
-`ub-mode` contract and its inheritance rule for coding subagents.
+`ub-mode` contract and its inheritance requirement for coding subagents.
 
 The guidelines give a project's own instructions precedence when they
-conflict. The guidelines include a rule for unattended runs and say that
+conflict. The guidelines include instructions for unattended runs and say that
 skills cannot override the guidelines. They instruct agents to clean up
-temporary work before reporting completion and to pass that rule to any
+temporary work before reporting completion and to pass that instruction to any
 subagents they spawn.
 [Guidelines sources](references.md#multicas-karpathy-inspired-guidelines) ·
 [`ub-mode` source](references.md#robert-c-martins-ub-mode)
 
-In this repository, the root `AGENTS.md` is a project map.
-
 ## Where each client reads the guidelines
 
-| Tool | Destination | Why there |
+| Client | Destination | Why there |
 |---|---|---|
-| Claude Code | `~/.claude/rules/project-guidelines.md` | User-level rules apply to every project and load before project rules. A file of our own, so a `~/.claude/CLAUDE.md` you write by hand is never touched |
-| Codex | `~/.codex/AGENTS.md` | Codex's global instruction file, loaded before the project's own `AGENTS.md` (verified in `codex-rs/codex-home/src/instructions/mod.rs`). The block coexists with whatever is already there (the context7 plugin writes its own `<!-- context7 -->` block into this file). Caveat: Codex checks `~/.codex/AGENTS.override.md` first and, if that exists and is non-empty, ignores `AGENTS.md` entirely, so don't create one, or move the block there |
-| Kiro | `~/.kiro/steering/project-guidelines.md` | Global steering; files without frontmatter are "always included", which is what we want |
-| Antigravity | `~/.gemini/AGENTS.md` | Global rules for App, CLI, and IDE. The block uses plain Markdown and is always active. [Antigravity rules](https://antigravity.google/docs/rules/) |
+| Claude Code | `~/.claude/rules/project-guidelines.md` | Rules in the profile apply to every project and load before rules in the project. A separate file lets setup leave your `~/.claude/CLAUDE.md` alone |
+| Codex | `~/.codex/AGENTS.md` | Codex's profile instruction file, loaded before the project's own `AGENTS.md` (`codex-rs/codex-home/src/instructions/mod.rs`). The block coexists with whatever is already there (the context7 plugin writes its own `<!-- context7 -->` block into this file). Caveat: Codex checks `~/.codex/AGENTS.override.md` first and, if that exists and is non-empty, ignores `AGENTS.md` entirely, so don't create one, or move the block there |
+| Kiro | `~/.kiro/steering/project-guidelines.md` | Steering in the profile. Files without frontmatter are "always included" |
+| Antigravity | `~/.gemini/AGENTS.md` | Profile rules for Antigravity App, CLI, and IDE. The block uses plain Markdown and is always active. [Antigravity rules](https://antigravity.google/docs/rules/) |
 
 ### Profile and project instructions
 
@@ -36,8 +34,9 @@ Profile and project instructions can conflict when a client loads both files.
 Kiro documents formal precedence between user and project files.
 Claude Code and Codex leave that precedence unspecified.
 
-Kiro may also load the nested `guidelines/AGENTS.md` alongside its installed
-copy. This behavior is Documented, with a session check Pending.
+In this repository, the root `AGENTS.md` is a project map. Kiro may also load
+the nested `guidelines/AGENTS.md` alongside its installed copy. This
+behavior is Documented, with a session check Pending.
 [Pending checks](verification.md#pending-checks)
 
 ## How setup edits the file

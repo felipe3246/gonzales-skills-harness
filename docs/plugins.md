@@ -3,14 +3,14 @@
 Find the eight optional plugins, the installation commands for each client,
 and suggestions for manual setup.
 
-In Claude Code and Codex, an install from the real catalogs is Pending; the tests run setup against fake vendor CLIs. The two Kiro Powers, `context7` and `terraform`, are Installed (Kiro CLI), with activation Pending. A signed-in catalog install in Antigravity is Pending. [Verification status](verification.md#plugins) · [Pending checks](verification.md#pending-checks)
+In Claude Code and Codex, an install from the real catalogs is Pending. The two Kiro Powers, `context7` and `terraform`, are Installed (Kiro CLI), with activation Pending. A signed-in catalog install in Antigravity is Pending. [Verification status](verification.md#plugins) · [Pending checks](verification.md#pending-checks)
 
 ## Install the catalog plugins
 
 Pass `--no-plugins` to skip the catalog. Either option, `--with-plugins` or
 `--no-plugins`, skips the plugin question. [Install](../README.md#install) · [Installer options](installer.md#options)
 
-`--with-plugins` installs the catalog packages below. Claude Code registers
+`--with-plugins` installs the catalog plugins below. Claude Code registers
 `anthropics/claude-plugins-official` with `--scope user` and uses
 `claude plugin install ... --scope user -y`. Codex registers the Anthropic
 marketplace and the separate Superdesign marketplace when needed by its
@@ -23,7 +23,7 @@ Setup requests all eight plugins for both Claude Code and Codex. It requests
 for Kiro. The other Antigravity and Kiro cells describe manual setup or
 point to the bundled skill.
 
-| Package | What it does | Claude Code | Codex | Antigravity | Kiro |
+| Plugin | What it does | Claude Code | Codex | Antigravity | Kiro |
 |---|---|---|---|---|---|
 | `code-review` | Reviews a PR for bugs and posts inline findings | `/plugin install code-review@claude-plugins-official` | `codex plugin add code-review@claude-plugins-official` | Adapt the agents and tools for PR access and inline comments | Adapt the agents and tools for PR access and inline comments |
 | `context7` | Looks up current library and SDK documentation through MCP | `/plugin install context7@claude-plugins-official` | `codex plugin add context7@claude-plugins-official` | `agy plugin install context7@antigravity-plugins-partners` | `kiro-cli powers install context7` |
@@ -49,22 +49,22 @@ when fixing root causes. [Coding guidelines](../guidelines/AGENTS.md)
 Antigravity's partner marketplace requires an active CLI sign-in. In the
 App or IDE, use the Antigravity marketplace. Kiro CLI added `powers install`
 in 2.25.0. Kiro documents Power loading in the V3 chat engine. Start that
-engine with `kiro-cli chat --v3`. Documented; activation is Pending ([Verification status](verification.md#plugins)).
+engine with `kiro-cli chat --v3`. Activation is Pending. [Verification status](verification.md#plugins)
 Kiro IDE 1.4.26+ shows Powers installed from the CLI in its *Powers* panel,
 where you can also install them directly.
 [Antigravity marketplace](https://antigravity.google/docs/marketplace/) · [Kiro CLI 2.25.0](https://kiro.dev/changelog/cli/2-25/) · [Kiro Powers installation](https://kiro.dev/docs/powers/installation/)
 
 Configure standalone MCP servers in `~/.gemini/config/mcp_config.json`
 (Antigravity) or `~/.kiro/settings/mcp.json` (Kiro). Check existing server
-entries before enabling the same integration through a catalog package.
+entries before enabling the same integration through a catalog plugin.
 Kiro CLI 3.7.0+ also discovers skills served by compatible MCP servers,
 using names such as `mcp/docs::pdf-forms`.
 [Antigravity MCP](https://antigravity.google/docs/mcp/) · [Kiro MCP](https://kiro.dev/docs/mcp/) · [Kiro CLI 3.7.0](https://kiro.dev/changelog/cli/3-7/)
 
 ## Suggested, not installed
 
-- **`ub-mode` companion tools** add optional checks and views. The skill
-  uses project checks when these tools are unavailable.
+- **`ub-mode` companion programs** add optional checks and views. The skill
+  uses project checks when these programs are unavailable.
 
   - [`crapper`](https://github.com/unclebob/crapper) — CRAP / complexity /
     coverage per function
@@ -94,4 +94,4 @@ using names such as `mcp/docs::pdf-forms`.
   skill. Place it in `humanizer/` under the corresponding [project skill
   directory](skills.md#where-clients-look-for-skills) or [profile skill directory](../README.md#what-a-run-changes-in-your-profile).
 
-[Manual tool sources and licenses](references.md#manual-options)
+[Sources and licenses for manual options](references.md#manual-options)

@@ -85,7 +85,7 @@ once its entry is gone. [Uninstall](../README.md#uninstall)
 
 ## Register temporary files
 
-The Stop reminder checks paths registered for the current session. To use it
+The scratch reminder checks paths registered for the current session. To use it
 with the profile installation, create a private registry and pass its path to
 one client process. For example, launch Claude Code from the same shell:
 

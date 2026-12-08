@@ -24,17 +24,17 @@ Each agent has one source, `agents/<name>.md`: a neutral frontmatter
 prompt. `python3 scripts/sync_project_configs.py` writes the four native
 project files, and `--check` reports drift. Other agent files in those folders
 are preserved. Before writing, the script checks the project files and name
-forms listed below for collisions. It also rejects reserved names in canonical
-sources.
+forms listed below for collisions. It also rejects reserved names in the
+agent sources.
 
 ## What each client receives
 
 The four sources leave model and effort selection to each client. [Model and effort](steering-modes.md#model-and-effort)
 
-| Client | Projection | Tools | Write limits |
+| Client | Generated copy | Tools | Write limits |
 |---|---|---|---|
-| Claude Code | `.claude/agents/<name>.md` | `read`→`Read, Grep, Glob`, `web`→`WebFetch, WebSearch`, `write`→`Edit, Write`, `shell`→`Bash`. No `Agent`, so no nesting | The tool list is enforced. `Bash` can still write when the parent allows it. Observed with a mock API. [Verification status](verification.md#subagents) |
-| Codex | `.codex/agents/<name>.toml` | No per-agent tool list. The child keeps the parent's tools. Observed with a mock API. [Verification status](verification.md#subagents) | Sandbox, approvals and MCP come from the parent, and an agent file cannot set `sandbox_mode`. In the sandbox modes Observed with a mock API, writes are blocked only when the parent session is read-only. [Verification status](verification.md#subagents) |
+| Claude Code | `.claude/agents/<name>.md` | `read`→`Read, Grep, Glob`, `web`→`WebFetch, WebSearch`, `write`→`Edit, Write`, `shell`→`Bash`. No `Agent`, so no nesting | The verifier's direct tool limits were Observed with a mock API. `Bash` can still write when the parent allows it. [Verification status](verification.md#subagents) |
+| Codex | `.codex/agents/<name>.toml` | No per-agent tool list. The child keeps the parent's tools. Observed with a mock API. [Verification status](verification.md#subagents) | Sandbox, approvals and MCP come from the parent, and an agent file cannot set `sandbox_mode`. With a mock API, writes by the verifier were Observed with `workspace-write` and blocked with `read-only`. [Verification status](verification.md#subagents) |
 | Kiro V3 | `.kiro/agents/<name>.json` | Tags `read`, `web`, `write`, `shell` | Agents without `write` get a `fs_write` deny rule. Documented: as a subagent, the stricter of its own and the parent's policy applies. The verifier's shell can still write. Permission checks in a session are Pending. [Pending checks](verification.md#pending-checks) |
 | Antigravity | `.agents/agents/<name>.md` | `read`→`read_file`, `web`→`search_web`, `write`→`edit_file, write_file`, `shell`→`run_command, manage_task` (mapping from the guide shipped in `agy` 1.5.13). `subagent: true`, `mainAgent: false` | Documented allowlist. Subagents inherit the parent's command prefixes, directory scopes and sandbox. Pending. [Pending checks](verification.md#pending-checks) |
 
@@ -43,18 +43,19 @@ The four sources leave model and effort selection to each client. [Model and eff
 [Kiro agent configuration](https://kiro.dev/docs/custom-agents/configuration-reference/) ·
 [Antigravity subagents](https://antigravity.google/docs/subagents)
 
-**User scope.** `setup.sh` runs `scripts/install_agents.py`, which renders
+**Profile.** `setup.sh` runs `scripts/install_agents.py`, which renders
 the same four files into `~/.claude/agents/`, `~/.codex/agents/`,
 `~/.kiro/agents/` and `~/.gemini/config/agents/`. A profile file is managed
 only when it carries its generated marker. When a subagent's source leaves
 `agents/`, the installer removes its generated profile copy for each
-selected client after verifying its ownership marker.
+selected client after checking its generated marker.
 
 Only a file that carries the generated marker is checked strictly as a
 candidate for removal, so a third-party agent with its own name,
-hard-linked or not, never blocks the layer.
-A foreign file at a generated path, or a foreign file the client loads
-that declares one of the four names, refuses that client until you move it.
+hard-linked or not, never blocks subagent installation.
+A file the installer does not manage blocks subagent installation for that
+client if it occupies a generated path or if the client loads it and it
+declares one of the four names. Move the file to let setup continue.
 
 ## Precedence
 
@@ -69,8 +70,8 @@ When this repository is open, the project copies and the profile copies share na
   `.json.bak`. [Kiro agent upgrade](https://kiro.dev/docs/cli/v3/upgrade-agent/)
 - Antigravity documents both folders.
 
-Which copy Codex, Kiro and Antigravity pick when both exist has not been
-observed. Pending. [Pending checks](verification.md#pending-checks)
+Which copy Codex, Kiro and Antigravity pick when both exist is Pending.
+[Pending checks](verification.md#pending-checks)
 
 The files are identical, so the choice changes nothing until the two copies
 drift.
@@ -103,9 +104,9 @@ drift.
   - Both modes report the file and exit with status 2 before writing when
     the fallback reader encounters a multiline TOML name, or the YAML
     reader encounters a tagged, anchored, aliased or multiline flow value,
-    a flow mapping containing `name`, or duplicate `name` keys. An unsupported
-    escape in a quoted name also produces this diagnostic. A plain single-line
-    `name` works across the readers.
+    a flow mapping containing `name`, or duplicate `name` keys. An escape
+    the reader does not recognize in a quoted name also produces this
+    diagnostic. A plain single-line `name` works across the readers.
   - The line scan does not validate TOML, so on Python 3.9 and 3.10 it can
     report a collision for a file Codex would skip.
 - **Reserved built-in names.** Claude Code: `Explore`, `Plan`,
@@ -116,6 +117,5 @@ drift.
 - **Not checked.** Roles declared in Codex `config.toml` under `[agents]`,
   agents at user or managed scope, and the `--agents` flag.
   The name check skips Markdown frontmatter with a UTF-8 BOM before the
-  opening `---` or trailing spaces on a delimiter. Whether Claude Code
-  discovers agents written in those forms remains unverified.
-  Pending. [Pending checks](verification.md#pending-checks)
+  opening `---` or trailing spaces on a delimiter. Claude Code discovery of
+  agents written in those forms is Pending. [Pending checks](verification.md#pending-checks)

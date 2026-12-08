@@ -1,7 +1,7 @@
 # References and credits
 
 This page lists the sources and license terms for bundled material and
-recommended tools, including terms still unconfirmed.
+recommended plugins and programs, including terms still unconfirmed.
 
 The project MIT license covers Felipe Gonzales's original code and curation.
 Third-party material retains its upstream terms, including material used in
@@ -9,10 +9,10 @@ adaptations. [Project MIT license](../LICENSE)
 
 ## Bundled materials
 
-This checkout includes 15 skills and the adapted coding guidelines. The
+This clone includes 15 skills and the adapted coding guidelines. The
 installer copies each skill directory and installs the guidelines separately.
 Only `skill-creator` includes a license file in its directory. The notices
-on this page stay in the checkout. Include the applicable notices when
+on this page stay in the clone. Include the applicable notices when
 redistributing a standalone copy. [Installer](../setup.sh)
 
 | Skill | Source | License | Open doubt |
@@ -26,7 +26,7 @@ redistributing a standalone copy. [Installer](../setup.sh)
 | [`grill-with-docs`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`grilling`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`handoff`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
-| [`reflect`](#fabio-akitas-my-skills) | Fabio Akita, `akitaonrails/my-skills`. Rewritten as a manual, client-neutral review using Anthropic's steering article. | The import-era and current source trees provide no explicit license. Akita publishes the skills “for reference and inspiration” and asks readers to avoid verbatim reuse. Felipe Gonzales's MIT license covers only his original contributions. | Redistribution permission for Akita's material remains unconfirmed. |
+| [`reflect`](#fabio-akitas-my-skills) | Fabio Akita, `akitaonrails/my-skills`. Rewritten as a client-neutral review that starts by name, using Anthropic's steering article. | The import-era and current source trees provide no explicit license. Akita publishes the skills “for reference and inspiration” and asks readers to avoid verbatim reuse. Felipe Gonzales's MIT license covers only his original contributions. | Redistribution permission for Akita's material remains unconfirmed. |
 | [`research`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`skill-creator`](#anthropic-skill-creator) | Anthropic, `anthropics/skills` (`skills/skill-creator`, September 24, 2026) | Apache 2.0. The bundled license file matches upstream. | Seven files lack individual change notices called for by Section 4(b) of Apache 2.0. |
 | [`teach`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
@@ -139,9 +139,9 @@ Dagster and Stata SVGs remain unverified.
 
 `verification-planning` retains most of Akita's wording verbatim. The local
 additions hand implementation to `ub-mode` and the closing checks to the
-repository's verifier when available. `reflect` was
-rewritten as a manual, client-neutral review using Anthropic's steering
-article below. Fabio Akita publishes his personal skills “for reference and
+repository's verifier when available. `reflect` was rewritten as a
+client-neutral review that starts by name, using Anthropic's steering article
+below. Fabio Akita publishes his personal skills “for reference and
 inspiration” and asks readers to avoid verbatim reuse. The import-era and
 current source trees provide no explicit license for either skill.
 Redistribution permission for Akita's material remains unconfirmed. Felipe
@@ -154,7 +154,7 @@ Gonzales's MIT license covers only his original contributions.
 
 ### Robert C. Martin's ub-mode
 
-The local workflow uses project quality checks with optional companion tools
+The local workflow uses project quality checks with optional companion programs
 and connects `ub-mode` to `domain-modeling`, `verification-planning`, and
 `codebase-design`. Refactors stay within the touched scope, cleanup follows
 the guidelines, and commits and pushes require a request. The guidelines
@@ -283,11 +283,11 @@ the version you use.
 [xlsx license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/xlsx/LICENSE.txt) ·
 [Earlier document skill terms](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/docx/LICENSE.txt)
 
-## Recommended third-party tools
+## Recommended third-party plugins and programs
 
 ### Optional installer catalog
 
-With `--with-plugins`, the installer requests these packages from the
+With `--with-plugins`, the installer requests these plugins from the
 selected clients' catalogs. All eight Claude Code entries use Anthropic's
 official marketplace. Codex uses the same marketplace except for
 `superpowers@openai-api-curated` and `superdesign@superdesign`. Antigravity
@@ -299,7 +299,7 @@ license or terms for the package and any hosted service you use.
 [Antigravity marketplace](https://antigravity.google/docs/marketplace/) ·
 [Kiro Powers catalog](https://kiro.dev/powers/)
 
-| Package | Installer catalog selection | Publisher sources and terms |
+| Plugin | Installer catalog selection | Publisher sources and terms |
 | --- | --- | --- |
 | `code-review` | Claude Code, Codex | [Anthropic plugin](https://github.com/anthropics/claude-plugins-official/tree/main/plugins/code-review) · [Apache 2.0 license](https://github.com/anthropics/claude-plugins-official/blob/main/plugins/code-review/LICENSE) |
 | `context7` | Claude Code, Codex, Antigravity, Kiro | [Upstash MCP server](https://github.com/upstash/context7) · [MIT license](https://github.com/upstash/context7/blob/master/LICENSE) · [Upstash service terms](https://upstash.com/docs/common/help/legal) · [Kiro Power](https://github.com/upstash/context7/tree/master/plugins/context7-power) |
@@ -329,7 +329,7 @@ for HCP Terraform and the Terraform Registry also remain unverified.
 - Siqi Chen's `humanizer` is a manual plugin or standalone skill.
   [Humanizer source](https://github.com/blader/humanizer) ·
   [MIT license](https://github.com/blader/humanizer/blob/main/LICENSE)
-- Robert C. Martin's companion tools are optional for `ub-mode`.
+- Robert C. Martin's companion programs are optional for `ub-mode`.
   `crapper` measures complexity and coverage, `dryer` checks for structural
   duplication, `mutator` runs mutation tests, and `uml-viewer` visualizes
   these measurements. The first three publish BSD Zero Clause licenses.

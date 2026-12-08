@@ -3,7 +3,7 @@
 This page explains how skills start in each client, where clients find them,
 and what each skill needs.
 
-Activation by name is Observed with a mock API in Claude Code and Codex, and skills are Installed in Kiro and Antigravity (installer tests) with session checks Pending. [Verification status](verification.md#skills-and-guidelines)
+Activation of `reflect` by name was Observed with a mock API in Claude Code and Codex. Skills are Installed in Kiro and Antigravity (installer tests), with session checks Pending. [Verification status](verification.md#skills-and-guidelines)
 
 ## How a skill starts
 
@@ -17,7 +17,7 @@ Activation by name is Observed with a mock API in Claude Code and Codex, and ski
 | [teach](../skills/teach/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented: starts by name with `/name`. [Activation Pending](verification.md#pending-checks) |
 | [reflect](../skills/reflect/SKILL.md) | By name with `/reflect`. [Observed with a mock API](verification.md#skills-and-guidelines) | By name with `$reflect`. [Observed with a mock API](verification.md#skills-and-guidelines) | [Chat activation Pending](verification.md#pending-checks) | Chat activation Pending for standalone and plugin skills. [Pending checks](verification.md#pending-checks) |
 | [codebase-design](../skills/codebase-design/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
-| [research](../skills/research/SKILL.md) | By name or by request | By name or by request. Delegation to `researcher` was Observed with a mock API. A run of the skill is Pending. [Subagent checks](verification.md#subagents) · [Pending checks](verification.md#pending-checks) | By name or by request | By name or by request |
+| [research](../skills/research/SKILL.md) | By name or by request | By name or by request. Starting the `researcher` subagent was Observed with a mock API. A run of the skill is Pending. [Subagent checks](verification.md#subagents) · [Pending checks](verification.md#pending-checks) | By name or by request | By name or by request |
 | [diagram-design](../skills/diagram-design/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
 | [drawio](../skills/drawio/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
 | [skill-creator](../skills/skill-creator/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
@@ -72,7 +72,7 @@ or `/skills` and confirm that the project version hands off to `grilling`.
 All four clients use the Agent Skills format.
 Each skill has a directory with a `SKILL.md` that declares its `name` and
 `description`. Three symlink trees handle project discovery, and `setup.sh`
-makes user-scope copies. [Agent Skills specification](https://agentskills.io/specification)
+makes copies in the profile. [Agent Skills specification](https://agentskills.io/specification)
 
 - `skills/<name>/` — the source. Edit here.
 - `.claude/skills/<name>` → symlink to `../../skills/<name>` (Claude Code,
@@ -87,7 +87,7 @@ makes user-scope copies. [Agent Skills specification](https://agentskills.io/spe
 The project links resolve directly to `skills/`. Git tracks them as symlinks
 (mode `120000`) on macOS and Linux. On Windows, project links require
 `git config core.symlinks true` and Developer Mode or admin rights. The
-user-scope installer uses independent copies.
+installer makes independent copies in the profile.
 
 In Antigravity, check *Customizations* or `/skills` to see which copy is
 active. In the CLI, a skill of the same name under

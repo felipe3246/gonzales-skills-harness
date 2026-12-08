@@ -3,8 +3,8 @@
 This page explains how to set instructions for every session or one run and
 how to choose a model and reasoning effort.
 
-`setup.sh` installs skills, global guidelines, subagents and hooks in the
-user profile. File-scoped rules live in the project. Two additional choices
+`setup.sh` installs skills, coding guidelines, subagents and hooks in the
+profile. File-scoped rules live in the project. Two additional choices
 control how the agent responds:
 
 - **instructions for every session** that change how the agent responds until
@@ -16,11 +16,9 @@ Neither is enforced. The model follows both as instructions. A rule that must
 hold every time belongs in a hook or a permission, as in the
 [`reflect`](../skills/reflect/SKILL.md) decision tree.
 
-This page says what each client documents. Where a line says Observed, the
-behavior was seen in a session of this repository; a fact read in a client's
-source code cites the file path; everywhere else it is Documented by the
-vendor and was not tried here. Evidence, tested versions and what is still
-Pending: [Verification status](verification.md#steering-modes).
+Client behavior is Documented where the page gives no other state word or
+client source path. See the [state words](verification.md#state-words) and
+the [steering evidence and Pending checks](verification.md#steering-modes).
 
 ## Output styles: instructions for every session (Claude Code)
 
@@ -44,19 +42,19 @@ message until you pick another one.
 - **Learning style or `/teach`?** `Learning` changes the current session:
   Claude explains its choices and leaves small pieces of code for you to
   write while the task gets done. The [`teach`](../skills/teach/SKILL.md)
-  skill is a manual procedure that keeps learning files in the working
+  skill starts by name and keeps learning files in the working
   directory across sessions. Use the style for practice inside real work, and
   the skill for a topic you study over several sessions.
 
 `setup.sh` installs no output style and never sets `outputStyle`.
 
 The other three clients document no output-style equivalent. Their
-persistent instructions are the layers above: global guidelines, rules or
-steering, and custom agents.
+persistent instructions come from the guidelines, rules or steering, and
+custom agents.
 
 | Client | For every session | Notes |
 |---|---|---|
-| Claude Code | Output style (built-in or custom) | Observed with a mock API. [Verification status](verification.md) |
+| Claude Code | Output style (built-in or custom) | A custom style was Observed with a mock API. [Verification status](verification.md) |
 | Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | Observed with a mock API. [Verification status](verification.md) |
 | Kiro | A custom agent (`kiro-cli chat --agent <name>`) or manual steering (`inclusion: manual`) | [Headless flags](https://kiro.dev/docs/cli/headless/) · [Steering](https://kiro.dev/docs/steering/) |
 | Antigravity | A custom agent (`agy --agent <name>`) | [CLI reference](https://antigravity.google/docs/cli/reference) |
@@ -138,7 +136,7 @@ Pending: a signed-in session. [Verification status](verification.md)
 
 ## Model and effort
 
-Model and reasoning effort are independent. The four canonical agents leave
+Model and reasoning effort are independent. The four agent sources leave
 both choices to the client. Claude Code inherits the session settings.
 Codex resolves its spawn and agent defaults before falling back to the
 parent. Kiro uses its default model. Antigravity documents model inheritance.
@@ -150,7 +148,7 @@ parent. Kiro uses its default model. Antigravity documents model inheritance.
 | Kiro | `--model <id>`, `--effort <level>` (`--model` wins over the agent's model) | `kiro-model` → `model` (omitted = Kiro's default model; no documented inherit value); no effort field |
 | Antigravity | `--model <slug>` (see `agy models`), `--effort <level>` | `antigravity-model` → `model` (`flash` or `pro`; omitted = documented default `inherit`); no effort field |
 
-No override is set in the four canonical agents. To change one, edit the
+None of the four agent sources sets an override. To change one, edit the
 source in `agents/`, run `python3 scripts/sync_project_configs.py` for the
 project copies, and re-run `./setup.sh` for the profile copies.
 Sources: [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
