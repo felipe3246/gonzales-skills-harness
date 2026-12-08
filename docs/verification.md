@@ -257,8 +257,7 @@ was deleted before Claude Code 2.1.334 and Codex CLI 0.173.0 opened an empty
 Git project. Both clients sent the full guidelines, explicitly invoked
 `reflect` body and unattended appendix to local API fixtures. Both listed
 the four profile agents and sent the installed `researcher` prompt in a
-child request. Responses were scripted. Whether a real model follows the
-instructions is Pending.
+child request. Responses were scripted. Model adherence is Pending.
 [Steering modes](steering-modes.md)
 
 The following checks used the skill definitions at `963c788` and

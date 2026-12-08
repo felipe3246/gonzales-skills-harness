@@ -16,9 +16,11 @@ Neither is enforced. The model follows both as instructions. A rule that must
 hold every time belongs in a hook or a permission, as in the
 [`reflect`](../skills/reflect/SKILL.md) decision tree.
 
-Client behavior is Documented where the page gives no other state word or
-client source path. See the [state words](verification.md#state-words) and
-the [steering evidence and Pending checks](verification.md#steering-modes).
+This page says what each client documents. Where a line says Observed, the
+behavior was seen in a session of this repository; a fact read in a client's
+source code cites the file path; everywhere else it is Documented by the
+vendor and was not tried here. Evidence, tested versions and what is still
+Pending: [Verification status](verification.md#steering-modes).
 
 ## Output styles: instructions for every session (Claude Code)
 

@@ -27,8 +27,8 @@ for coding agents in Claude Code, Codex, Kiro and Google Antigravity.
 |---|---|
 | `skills/` | One directory per skill, each with a `SKILL.md`. |
 | `rules/` | File-scoped rules for this repository. The sync script writes generated copies to `.claude/rules/`, `.agents/rules/` and `.kiro/steering/`. |
-| `guidelines/AGENTS.md` | The coding guidelines and `ub-mode` contract. Setup installs them in each client's profile instruction file. [Guidelines](docs/guidelines.md) |
-| `agents/` | The four subagents (`researcher`, `coding-worker`, `verifier` and `interface-designer`). The sync script writes generated copies to `.claude/agents/`, `.agents/agents/`, `.codex/agents/` and `.kiro/agents/`. Setup installs copies in each client's profile with `scripts/install_agents.py`. [Subagents](docs/subagents.md) |
+| `guidelines/AGENTS.md` | The coding guidelines and `ub-mode` contract. Setup installs them in each client's instruction file in your profile. [Guidelines](docs/guidelines.md) |
+| `agents/` | The four subagents (`researcher`, `coding-worker`, `verifier` and `interface-designer`). The sync script writes generated copies to `.claude/agents/`, `.agents/agents/`, `.codex/agents/` and `.kiro/agents/`. Setup installs copies in your profile for each client with `scripts/install_agents.py`. [Subagents](docs/subagents.md) |
 | `hooks/` | Hook scripts and their installer, `hooks/install_hooks.py`. [Hooks](docs/hooks.md) |
 
 After changing `agents/` or `rules/`, run `python3 scripts/sync_project_configs.py`
@@ -60,8 +60,8 @@ Old records, kept as history and not maintained, are in the
    Update the skill count in the list of what the installer tests check.
    [Automated installer test summary](docs/verification.md#installer)
 
-To remove a skill, undo each step. Installed copies stay in each profile
-until their folders are deleted. [Update](README.md#update)
+To remove a skill, undo each step. Installed copies stay in your profile
+until you delete their folders. [Update](README.md#update)
 
 ## Vocabulary
 

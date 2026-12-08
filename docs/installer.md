@@ -101,10 +101,10 @@ into the profile, so the installed parts keep working if you move or delete
 the clone.
 
 `.installed-from` records the source path of each managed copy. Re-running
-setup keeps identical copies and converts links from earlier versions that
-point to this clone. Other destinations move to a unique `.bak-<timestamp>`
-path before the new copy takes their place. See [Update](../README.md#update)
-for how to apply changes to a managed copy.
+setup keeps identical copies, replaces changed ones in full
+([Update](../README.md#update)), and converts links from earlier versions
+that point to this clone. Other destinations move to a unique
+`.bak-<timestamp>` path before the new copy takes their place.
 
 Setup writes to `~/.claude` and `~/.codex`. If `CLAUDE_CONFIG_DIR` or
 `CODEX_HOME` points somewhere else, it prints a warning, because that client

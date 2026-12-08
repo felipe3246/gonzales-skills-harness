@@ -53,9 +53,9 @@ selected client after checking its generated marker.
 Only a file that carries the generated marker is checked strictly as a
 candidate for removal, so a third-party agent with its own name,
 hard-linked or not, never blocks subagent installation.
-A file the installer does not manage blocks subagent installation for that
-client if it occupies a generated path or if the client loads it and it
-declares one of the four names. Move the file to let setup continue.
+A file the installer does not manage at a generated path, or one the client
+loads that declares one of the four names, refuses that client until you
+move it.
 
 ## Precedence
 

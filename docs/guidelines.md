@@ -23,10 +23,10 @@ subagents they spawn.
 
 | Client | Destination | Why there |
 |---|---|---|
-| Claude Code | `~/.claude/rules/project-guidelines.md` | Rules in the profile apply to every project and load before rules in the project. A separate file lets setup leave your `~/.claude/CLAUDE.md` alone |
+| Claude Code | `~/.claude/rules/project-guidelines.md` | User-level rules apply to every project and load before project rules. A file of our own, so a `~/.claude/CLAUDE.md` you write by hand is never touched |
 | Codex | `~/.codex/AGENTS.md` | Codex's profile instruction file, loaded before the project's own `AGENTS.md` (`codex-rs/codex-home/src/instructions/mod.rs`). The block coexists with whatever is already there (the context7 plugin writes its own `<!-- context7 -->` block into this file). Caveat: Codex checks `~/.codex/AGENTS.override.md` first and, if that exists and is non-empty, ignores `AGENTS.md` entirely, so don't create one, or move the block there |
-| Kiro | `~/.kiro/steering/project-guidelines.md` | Steering in the profile. Files without frontmatter are "always included" |
-| Antigravity | `~/.gemini/AGENTS.md` | Profile rules for Antigravity App, CLI, and IDE. The block uses plain Markdown and is always active. [Antigravity rules](https://antigravity.google/docs/rules/) |
+| Kiro | `~/.kiro/steering/project-guidelines.md` | Global steering; files without frontmatter are "always included", which is what we want |
+| Antigravity | `~/.gemini/AGENTS.md` | Global rules for Antigravity App, CLI, and IDE. The block uses plain Markdown and is always active. [Antigravity rules](https://antigravity.google/docs/rules/) |
 
 ### Profile and project instructions
 
