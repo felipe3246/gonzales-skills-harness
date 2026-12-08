@@ -85,8 +85,9 @@ owner.
 - **Plugins.** Pending. Run the two Claude Code humanizer commands.
   [Command record](#plugins)
 - **Plugins.** Pending. Run `--with-plugins` against the real catalog and
-  repeat the run. The tests use stand-in vendor CLIs, and the only recorded
-  run with the real CLI installed a local test plugin. [Earlier runs](#earlier-runs)
+  repeat the run. No recorded run installed the catalog plugins with the real
+  CLI: the tests use fake vendor CLIs, and an earlier run installed a local
+  test plugin. [Earlier runs](#earlier-runs)
 
 ### Codex
 
@@ -122,8 +123,10 @@ owner.
 - **Plugins.** Pending. Repeat the two humanizer commands and record the Codex
   version. [Command record](#plugins)
 - **Plugins.** Pending. Run `--with-plugins` against the real catalogs and
-  repeat the run. The tests use stand-in vendor CLIs, and the only recorded
-  run with the real CLI installed a local test plugin. [Earlier runs](#earlier-runs)
+  repeat the run. No recorded run installed the catalog plugins with the real
+  CLI: the tests use fake vendor CLIs, an earlier check registered
+  marketplaces and listed their plugins, and an earlier run installed a local
+  test plugin. [Command record](#plugins) · [Earlier runs](#earlier-runs)
 
 ### Kiro
 
@@ -397,8 +400,11 @@ and recorded the procedure.
 > marketplace add` + `codex plugin list`, then removed again) — not just read
 > off documentation.
 
-The record gives no Codex version. The run was never repeated, and there
-is no record for the Claude Code commands.
+In that README the quoted sentence stood directly above the table of catalog
+plugins, whose Codex column listed the catalog commands. The procedure it
+names registers a marketplace and lists its plugins; it does not install
+one. The record gives no Codex version. The run was never repeated, and
+there is no record for the Claude Code commands.
 
 ### Steering modes
 

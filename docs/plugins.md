@@ -3,7 +3,7 @@
 Find the eight optional plugins, the installation commands for each client,
 and suggestions for manual setup.
 
-In Claude Code and Codex, an install from the real catalogs is Pending; the tests run setup against stand-in vendor CLIs. The two Kiro Powers, `context7` and `terraform`, are Installed (Kiro CLI), with activation Pending. A signed-in catalog install in Antigravity is Pending. [Verification status](verification.md#plugins)
+In Claude Code and Codex, an install from the real catalogs is Pending; the tests run setup against fake vendor CLIs. The two Kiro Powers, `context7` and `terraform`, are Installed (Kiro CLI), with activation Pending. A signed-in catalog install in Antigravity is Pending. [Verification status](verification.md#plugins) · [Pending checks](verification.md#pending-checks)
 
 ## Install the catalog plugins
 
