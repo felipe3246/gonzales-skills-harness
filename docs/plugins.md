@@ -3,12 +3,12 @@
 Find the eight optional plugins, the installation commands for each client,
 and suggestions for manual setup.
 
-The two Kiro Powers are Installed (Kiro CLI), with activation Pending, and a signed-in catalog install in Antigravity is Pending. [Verification status](verification.md#plugins)
+In Claude Code and Codex, an install from the real catalogs is Pending; the tests run setup against stand-in vendor CLIs. The two Kiro Powers, `context7` and `terraform`, are Installed (Kiro CLI), with activation Pending. A signed-in catalog install in Antigravity is Pending. [Verification status](verification.md#plugins)
 
 ## Install the catalog plugins
 
-Pass `--no-plugins` to skip the catalog. Either plugin option skips the
-plugin question. [Install](../README.md#install) · [Installer options](installer.md#options)
+Pass `--no-plugins` to skip the catalog. Either option, `--with-plugins` or
+`--no-plugins`, skips the plugin question. [Install](../README.md#install) · [Installer options](installer.md#options)
 
 `--with-plugins` installs the catalog packages below. Claude Code registers
 `anthropics/claude-plugins-official` with `--scope user` and uses
@@ -49,7 +49,7 @@ when fixing root causes. [Coding guidelines](../guidelines/AGENTS.md)
 Antigravity's partner marketplace requires an active CLI sign-in. In the
 App or IDE, use the Antigravity marketplace. Kiro CLI added `powers install`
 in 2.25.0. Kiro documents Power loading in the V3 chat engine. Start that
-engine with `kiro-cli chat --v3`. Documented. Activation Pending. [Verification status](verification.md#plugins)
+engine with `kiro-cli chat --v3`. Documented; activation is Pending ([Verification status](verification.md#plugins)).
 Kiro IDE 1.4.26+ shows Powers installed from the CLI in its *Powers* panel,
 where you can also install them directly.
 [Antigravity marketplace](https://antigravity.google/docs/marketplace/) · [Kiro CLI 2.25.0](https://kiro.dev/changelog/cli/2-25/) · [Kiro Powers installation](https://kiro.dev/docs/powers/installation/)

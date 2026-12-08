@@ -84,6 +84,9 @@ owner.
   instructions.
 - **Plugins.** Pending. Run the two Claude Code humanizer commands.
   [Command record](#plugins)
+- **Plugins.** Pending. Run `--with-plugins` against the real catalog and
+  repeat the run. The tests use stand-in vendor CLIs, and the only recorded
+  run with the real CLI installed a local test plugin. [Earlier runs](#earlier-runs)
 
 ### Codex
 
@@ -118,6 +121,9 @@ owner.
   instructions.
 - **Plugins.** Pending. Repeat the two humanizer commands and record the Codex
   version. [Command record](#plugins)
+- **Plugins.** Pending. Run `--with-plugins` against the real catalogs and
+  repeat the run. The tests use stand-in vendor CLIs, and the only recorded
+  run with the real CLI installed a local test plugin. [Earlier runs](#earlier-runs)
 
 ### Kiro
 
