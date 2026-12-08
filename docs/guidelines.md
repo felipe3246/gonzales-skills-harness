@@ -1,0 +1,77 @@
+# Guidelines
+
+This page explains what the guidelines say, where each client reads them, and how setup edits the file.
+
+Discovery and activation of the profile guidelines were Observed with a mock API in Claude Code and Codex. In Kiro and Antigravity, the guidelines are Installed (installer tests), with session checks Pending. [Verification status](verification.md#skills-and-guidelines)
+
+## What the guidelines say
+
+`guidelines/AGENTS.md` contains coding rules intended for every session. It
+covers thinking before coding, simplicity, surgical changes, and goal-driven
+execution, with short Wrong/Right examples. It is the source of the short
+`ub-mode` contract and its inheritance rule for coding subagents.
+
+The guidelines give a project's own instructions precedence when they
+conflict. The guidelines include a rule for unattended runs and say that
+skills cannot override the guidelines. They instruct agents to clean up
+temporary work before reporting completion and to pass that rule to any
+subagents they spawn.
+[Guidelines sources](references.md#multicas-karpathy-inspired-guidelines) ·
+[`ub-mode` source](references.md#robert-c-martins-ub-mode)
+
+In this repository, the root `AGENTS.md` is a project map.
+
+## Where each client reads the guidelines
+
+| Tool | Destination | Why there |
+|---|---|---|
+| Claude Code | `~/.claude/rules/project-guidelines.md` | User-level rules apply to every project and load before project rules. A file of our own, so a `~/.claude/CLAUDE.md` you write by hand is never touched |
+| Codex | `~/.codex/AGENTS.md` | Codex's global instruction file, loaded before the project's own `AGENTS.md` (verified in `codex-rs/codex-home/src/instructions/mod.rs`). The block coexists with whatever is already there (the context7 plugin writes its own `<!-- context7 -->` block into this file). Caveat: Codex checks `~/.codex/AGENTS.override.md` first and, if that exists and is non-empty, ignores `AGENTS.md` entirely, so don't create one, or move the block there |
+| Kiro | `~/.kiro/steering/project-guidelines.md` | Global steering; files without frontmatter are "always included", which is what we want |
+| Antigravity | `~/.gemini/AGENTS.md` | Global rules for App, CLI, and IDE. The block uses plain Markdown and is always active. [Antigravity rules](https://antigravity.google/docs/rules/) |
+
+### Profile and project instructions
+
+Profile and project instructions can conflict when a client loads both files.
+Kiro documents formal precedence between user and project files.
+Claude Code and Codex leave that precedence unspecified.
+
+Kiro may also load the nested `guidelines/AGENTS.md` alongside its installed
+copy. This behavior is Documented, with a session check Pending.
+[Pending checks](verification.md#pending-checks)
+
+## How setup edits the file
+
+`setup.sh` puts the guidelines between `<!-- project-guidelines:start -->`
+and `<!-- project-guidelines:end -->`. The first line inside the block
+records the source path.
+
+| Destination state | What setup does |
+|---|---|
+| Missing file | Create the file with one block. |
+| File without markers | Keep every existing byte and append the block after a blank line. |
+| One marker pair, each on its own line, opening before closing | Replace only the marked block. Preserve every byte outside the markers, including the original line ending after the closing marker and whether the file ends with a newline. |
+| Result matches the existing file | Keep the file and its timestamp. |
+| Markers are isolated, reversed, repeated, nested, or embedded in another line | Leave the file intact and report the path and the marker problem. Fix the markers and rerun setup. |
+| Non-regular destination, including a dangling symbolic link | Leave the destination intact and report the path and reason. |
+| Symbolic link to a regular file | Follow the link and apply the checks to the target file. |
+| Existing target needs an update and setup lacks write permission | Refuse the update and report the target path. |
+| Existing target needs an update and has several hard links | Refuse the update. See [How setup publishes the file](#how-setup-publishes-the-file). |
+| Setup detects that the target was created, replaced, or edited before publishing | Refuse to publish the update and report the target path. |
+
+The marker, destination type, write permission, and hard-link checks apply
+in install and dry-run mode. If a destination fails a check, setup continues
+with the other selected destinations and exits with a nonzero status.
+
+## How setup publishes the file
+
+Setup writes the complete update beside the target file before publishing it
+with a rename. Symbolic links keep pointing to the updated file. If several
+hard links share a file that needs an update, setup reports the path and
+leaves the shared file intact.
+
+## Size limit
+
+The file is deliberately small (110 lines and about 5 KiB, well under
+Codex's 32 KiB combined instruction-file cap): it costs tokens in every
+session. `tests/test_skill_payloads.py` keeps it within 95–110 lines.

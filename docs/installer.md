@@ -158,11 +158,12 @@ so the dry run and the real run fail on the same files. A target that
 changes while they run, or a SIGINT, SIGTERM or handled SIGHUP while they
 publish, stops the run, removes that run's temporary file and rolls back
 that run's changes. An inherited ignored SIGHUP stays ignored under `nohup`.
-Only a file that carries the generated marker is checked strictly as a
-candidate for removal, so a third-party agent with its own name,
-hard-linked or not, never blocks the layer.
 
 [Hook installer and rollback](../hooks/README.md#installer)
+
+### Guidelines block
+
+[How setup edits and publishes the guidelines block](guidelines.md#how-setup-edits-the-file)
 
 ## Dry run
 

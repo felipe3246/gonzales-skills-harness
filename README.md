@@ -68,8 +68,8 @@ options to apply changes from `skills/`, `guidelines/`, `agents/` and `hooks/`.
   added inside them. Make your edits in the clone's `skills/<name>/`.
 - Everything outside the guidelines markers stays, along with `.bak-*` folders.
 - A skill removed or renamed in `skills/` stays in your profile until you
-  delete its folder. For selected clients, setup removes copies of
-  subagents removed from `agents/` after checking their generated markers.
+  delete its folder. For selected clients, setup removes managed subagent
+  copies whose sources left `agents/`.
 
 In Codex, a hook whose definition changed asks for a new review in `/hooks`.
 
@@ -110,12 +110,12 @@ Keep `.bak-*` folders. They contain your earlier content.
   `scripts/sync_project_configs.py`. Edit rules only here.
 - `guidelines/AGENTS.md` — canonical coding guidelines and the `ub-mode`
   contract, installed into each tool's global instruction file. Edit
-  guidelines only here. [Guidelines](#guidelines)
+  guidelines only here. [Guidelines](docs/guidelines.md)
 - `agents/` — four canonical subagents (`researcher`, `coding-worker`,
   `verifier`, `interface-designer`), projected into `.claude/agents/`,
   `.agents/agents/`, `.codex/agents/` and `.kiro/agents/` by the same
   script. `setup.sh` installs the same files in each client's user scope
-  with `scripts/install_agents.py`. See "Subagents" below.
+  with `scripts/install_agents.py`. [Subagents](docs/subagents.md)
 - `.claude/skills/`, `.agents/skills/`, `.kiro/skills/` point each client
   to the same project skills.
 - `hooks/` — deterministic hooks (git policy, canonical sources, diagram
@@ -166,152 +166,11 @@ no exclusion list.
 
 ## Subagents
 
-Each agent has one source, `agents/<name>.md`: a neutral frontmatter
-(`name`, `description`, `capabilities`) and a body that becomes the system
-prompt. `python3 scripts/sync_project_configs.py` writes the four native
-project files, and `--check` reports drift. Other agent files in those folders
-are preserved. Before writing, the script checks the project files and name
-forms listed below for collisions. It also rejects reserved names in canonical
-sources.
-
-- **Files scanned for names.** Only the files each client loads count:
-  - Claude Code: `**/*.md` in `.claude/agents/`, identified by `name` alone.
-  - Codex 0.173.0: `**/*.toml` in `.codex/agents/`, identified by the top-level
-    `name`. Its loader keeps the first file in sorted order and only warns about
-    the rest.
-  - Antigravity: `*.md` and `*/agent.md` in `.agents/agents/`.
-  - Kiro: `*.json` and `*.md` in `.kiro/agents/`.
-
-  Antigravity and Kiro fall back to the file or folder name. Kiro subfolders
-  are not scanned because none are documented. Only root-level `name` keys
-  count; a `name` nested in a table, mapping or string does not. Names are
-  compared after trimming whitespace, as Codex trims them.
-- **Name forms the reader understands.**
-  - TOML: Python 3.11+ uses `tomllib`. A file it cannot parse counts as having
-    no name, because Codex skips it. On Python 3.9 and 3.10 a line scan reads a
-    bare or quoted `name` before the first table. Single-line triple-double-quoted
-    names support JSON-compatible escapes, and triple-single-quoted names are literal.
-  - In YAML frontmatter the reader handles a root mapping at any indentation,
-    a literal `name` key with optional quotes, plain or quoted single-line
-    values, and `|`/`>` block scalars. A `#` at the block's content indentation
-    belongs to the name. A less-indented comment ends the block.
-  - Both modes report the file and exit with status 2 before writing when
-    the fallback reader encounters a multiline TOML name, or the YAML
-    reader encounters a tagged, anchored, aliased or multiline flow value,
-    a flow mapping containing `name`, or duplicate `name` keys. An unsupported
-    escape in a quoted name also produces this diagnostic. A plain single-line
-    `name` works across the readers.
-  - The line scan does not validate TOML, so on Python 3.9 and 3.10 it can
-    report a collision for a file Codex would skip.
-- **Reserved built-in names.** Claude Code: `Explore`, `Plan`,
-  `general-purpose`, `claude`, `statusline-setup`, `claude-code-guide`,
-  `web-fetch`. Codex: `default`, `worker`, `explorer`. Antigravity: `self`,
-  `browser`, `research`, `deepagent`, `review-agent`. No Kiro built-ins are
-  reserved because none are documented.
-- **Not checked.** Roles declared in Codex `config.toml` under `[agents]`,
-  agents at user or managed scope, and the `--agents` flag.
-  The name check skips Markdown frontmatter with a UTF-8 BOM before the
-  opening `---` or trailing spaces on a delimiter. Whether Claude Code
-  discovers agents written in those forms remains unverified.
-
-| Agent | Job | Capabilities | `ub-mode` |
-|---|---|---|---|
-| `researcher` | Primary-source research. Returns one cited Markdown report. The `research` skill saves it; without the agent, the skill keeps its old background-agent flow | `read`, `web` | No |
-| `coding-worker` | One scoped implementation change, with report and action log | `read`, `write`, `shell` | Contract and cleanup rule copied verbatim from `guidelines/AGENTS.md` |
-| `verifier` | Closes the `verification-planning` evidence path without editing the code under test | `read`, `shell` | Same as `coding-worker` |
-| `interface-designer` | One Design It Twice alternative (`codebase-design`) | `read` | No |
-
-The four sources leave model and effort selection to each client. Optional per-agent overrides are
-`claude-model`, `claude-effort`, `codex-model`, `codex-effort`, `kiro-model`
-and `antigravity-model`. None is set.
-
-| Client | Projection | Tools | Model and effort | Write limits |
-|---|---|---|---|---|
-| Claude Code | `.claude/agents/<name>.md` | `read`→`Read, Grep, Glob`, `web`→`WebFetch, WebSearch`, `write`→`Edit, Write`, `shell`→`Bash`. No `Agent`, so no nesting | `model: inherit`. No `effort`, so the session level applies | The tool list is enforced. `Bash` can still write |
-| Codex | `.codex/agents/<name>.toml` | No per-agent tool list. The child keeps the parent's tools | Both fields are omitted. Codex uses explicit spawn options first, then configured `[agents]` defaults, then the parent's settings | Sandbox, approvals and MCP come from the parent, and an agent file cannot set `sandbox_mode`. Writes are blocked only when the parent session is read-only |
-| Kiro V3 | `.kiro/agents/<name>.json` | Tags `read`, `web`, `write`, `shell` | No documented inherit value, so an omitted `model` uses Kiro's default model. No effort field | Agents without `write` get a `fs_write` deny rule. As a subagent, the stricter of its own and the parent's policy applies (documented). The verifier's shell can still write |
-| Antigravity | `.agents/agents/<name>.md` | `read`→`read_file`, `web`→`search_web`, `write`→`edit_file, write_file`, `shell`→`run_command, manage_task` (mapping from the guide shipped in `agy` 1.5.13). `subagent: true`, `mainAgent: false` | `model` omitted, documented default `inherit`. No effort field | Documented allowlist. Subagents inherit the parent's command prefixes, directory scopes and sandbox. Not measured |
-
-[Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
-[Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) ·
-[Kiro agent configuration](https://kiro.dev/docs/custom-agents/configuration-reference/) ·
-[Antigravity subagents](https://antigravity.google/docs/subagents)
-
-**User scope.** `setup.sh` runs `scripts/install_agents.py`, which renders
-the same four files into `~/.claude/agents/`, `~/.codex/agents/`,
-`~/.kiro/agents/` and `~/.gemini/config/agents/`. A profile file is managed
-only when it carries its generated marker. Managed files whose source left
-`agents/` are removed. A foreign file at a generated path, or a foreign file
-the client loads that declares one of the four names, refuses that client
-until you move it. When this repository is open, the project copies and the
-profile copies share names:
-
-- Claude Code documents that a project agent wins over a user agent of the
-  same name.
-- Codex loads roles per config layer: `$CODEX_HOME/agents/` for the user and
-  `.codex/agents/` for the project (`codex-rs/agent-roles/src/loader.rs`).
-- Kiro scans `.kiro/agents/` and `~/.kiro/agents/`. A V3 launch on
-  2.37 or later also upgrades V2-format agents in both folders and keeps a
-  `.json.bak`. [Kiro agent upgrade](https://kiro.dev/docs/cli/v3/upgrade-agent/)
-- Antigravity documents both folders.
-
-Which copy Codex, Kiro and Antigravity pick when both exist has not been
-observed. The files are identical, so the choice changes nothing until the
-two copies drift.
-
-On Claude Code, `coding-worker` and `verifier` use the `ub-mode` contract
-embedded in their prompts. Their tool lists omit `Skill`, and their project
-definitions do not preload `ub-mode`.
-
-Observed with a mock API in Claude Code and Codex. The profile subagents
-are Installed in Kiro and Antigravity, with session checks Pending.
-[Verification status](docs/verification.md#subagents)
+Subagent discovery and activation were Observed with a mock API in Claude Code and Codex. Profile subagents are Installed in Kiro and Antigravity (installer tests), with session checks Pending. [Subagents](docs/subagents.md) · [Verification status](docs/verification.md#subagents)
 
 ## Guidelines
 
-`guidelines/AGENTS.md` contains coding rules intended for every session. It
-covers thinking before coding, simplicity, surgical changes, and goal-driven
-execution, with short Wrong/Right examples. It is the source of the short
-`ub-mode` contract and its inheritance rule for coding subagents.
-
-The guidelines give a project's own instructions precedence when they
-conflict. Kiro documents formal precedence between user and project files.
-Claude Code and Codex leave that precedence unspecified. The guidelines
-include a rule for unattended runs and say that skills cannot override
-the guidelines. They instruct agents to clean up temporary work before
-reporting completion and to pass that rule to any subagents they spawn.
-[Guidelines sources](docs/references.md#multicas-karpathy-inspired-guidelines) ·
-[`ub-mode` source](docs/references.md#robert-c-martins-ub-mode)
-
-`setup.sh` puts the guidelines between `<!-- project-guidelines:start -->`
-and `<!-- project-guidelines:end -->`. The first line inside the block
-records the source path.
-
-| Tool | Destination | Why there |
-|---|---|---|
-| Claude Code | `~/.claude/rules/project-guidelines.md` | User-level rules apply to every project and load before project rules. A file of our own, so a `~/.claude/CLAUDE.md` you write by hand is never touched |
-| Codex | `~/.codex/AGENTS.md` | Codex's global instruction file, loaded before the project's own `AGENTS.md` (verified in `codex-rs/codex-home/src/instructions/mod.rs`). The block coexists with whatever is already there (the context7 plugin writes its own `<!-- context7 -->` block into this file). Caveat: Codex checks `~/.codex/AGENTS.override.md` first and, if that exists and is non-empty, ignores `AGENTS.md` entirely, so don't create one, or move the block there |
-| Kiro | `~/.kiro/steering/project-guidelines.md` | Global steering; files without frontmatter are "always included", which is what we want |
-| Antigravity | `~/.gemini/AGENTS.md` | Global rules for App, CLI, and IDE. The block uses plain Markdown and is always active. [Antigravity rules](https://antigravity.google/docs/rules/) |
-
-Setup creates a missing file, adds the block after a blank line in an
-unmarked file, or replaces an existing block. A replacement preserves every
-byte outside the delimiters, including the original line ending after the
-closing marker. If the resulting file matches, setup keeps the file and its
-timestamp. Malformed markers produce an error with the file path and reason
-in both install and dry-run mode and leave that file intact.
-
-Setup writes the complete update beside the target file before publishing it
-with a rename. Symbolic links keep pointing to the updated file. If several
-hard links share a file that needs an update, setup reports the path and
-leaves the shared file intact.
-
-The file is deliberately small (110 lines and about 5 KiB, well under
-Codex's 32 KiB combined instruction-file cap): it costs tokens in every
-session. `tests/test_skill_payloads.py` keeps it within 95–110 lines.
-
-In this repository, the root `AGENTS.md` is a project map. Kiro may also
-load the nested `guidelines/AGENTS.md` alongside its installed copy.
+[Guidelines](docs/guidelines.md)
 
 ## Supported tools
 
