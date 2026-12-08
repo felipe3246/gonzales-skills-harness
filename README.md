@@ -19,13 +19,12 @@ hook, in non-interactive sessions where a scripted mock API answered in
 place of a real model. So nothing here measures whether a model follows the
 instructions. For Kiro and Antigravity the tests check the installed files
 only; no signed-in session has been run yet.
-[Support status](#support-status)
+[Verification](docs/verification.md)
 
 [Install](#install) · [What you get](#what-you-get) · [Skills](#skills) ·
 [Subagents](#subagents) · [Hooks](#hooks) · [Update](#update) ·
-[Uninstall](#uninstall) · [Support status](#support-status) ·
-[Documentation](#documentation) · [Contributing](#contributing) ·
-[License](#license)
+[Uninstall](#uninstall) · [Documentation](#documentation) ·
+[Contributing](#contributing) · [License](#license)
 
 ## What you get
 
@@ -62,7 +61,7 @@ and it was observed working for `reflect` in both. Kiro documents both
 start by request. Antigravity documents the setting only for skills inside a
 plugin; its effect on these installed skills is pending.
 [How a skill starts in each client](docs/skills.md#how-a-skill-starts) ·
-[Support status](#support-status)
+[Verification](docs/verification.md)
 
 | Skill | What it does | Starts |
 |---|---|---|
@@ -102,7 +101,7 @@ tools in the Can column, and a write by `verifier` outside it was refused;
 shell access can still write files. Kiro and Antigravity document the column,
 and no session has confirmed it yet. Codex does not enforce it: there a
 subagent has every tool of the session that called it.
-[Subagents](docs/subagents.md) · [Support status](#support-status)
+[Subagents](docs/subagents.md) · [Verification](docs/verification.md)
 
 ## Hooks
 
@@ -119,7 +118,7 @@ inside a client only in Claude Code (Git guard, scratch reminder) and in
 Codex (Git guard).
 [How to turn hooks off](docs/hooks.md#turn-hooks-off) ·
 [Register temporary files](docs/hooks.md#register-temporary-files) ·
-[Support status](#support-status)
+[Verification](docs/verification.md)
 
 ## Install
 
@@ -218,21 +217,6 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
 
 `--no-agents` and `--no-hooks` skip those parts for that run and remove nothing.
 Keep `.bak-*` folders. They contain your earlier content.
-
-## Support status
-
-| Client | Observed | Still pending |
-|---|---|---|
-| Claude Code | Guidelines, `reflect`, the four subagents listed and `researcher` started, the Git guard and the scratch reminder | A real model following them, including a skill starting by request. Interactive sessions. The other hooks in a session |
-| Codex | Guidelines, `reflect`, the four subagents listed and `researcher` started, and the Git guard after it was trusted in `/hooks` | A real model following them, including a skill starting by request. Interactive sessions. The other hooks in a session |
-| Kiro | Nothing in a session. Tests check the files setup writes | Everything that needs a signed-in session |
-| Antigravity | Nothing in a session. Tests check the files setup writes | Everything that needs a signed-in session |
-
-Observed means the client loaded or ran it in a session. Unless a row says
-otherwise, that session was backed by a mock API. It does not measure
-whether a real model follows the instructions. The Kiro subagent and hook
-files are written for the Kiro CLI V3 engine; the older engine skips three
-of the four subagents. [Verification status](docs/verification.md)
 
 ## Documentation
 
