@@ -1,3 +1,5 @@
+> Archived record, not maintained. It describes the repository as it was on its date; links and line numbers may no longer match.
+
 # Plano de Implementação — Steering Multi-Harness (Claude Code, Codex, Kiro e Antigravity)
 
 > **Para workers agênticos:** executar fase por fase seguindo `ub-mode` (*First Make it Work → Then Make it Right → Practice*) e `verification-planning` antes de alterar `setup.sh` ou contratos de hooks. Respeitar a política do repositório: commit e push apenas quando solicitados.
@@ -62,7 +64,7 @@ Para cada capacidade abaixo, distinguir **descoberta**, **ativação** e **efeit
 ## Fase 1 — `AGENTS.md` Raiz, Rules de Projeto com Escopo e Rede de Testes (Prioridades 3 e 4)
 
 ### 1.1 Criar `AGENTS.md` versionado na raiz preservando `CLAUDE.md` local
-- **Fato verificado no repo:** [.gitignore:6](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/.gitignore:6) ignora `CLAUDE.md`, e o [CLAUDE.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/CLAUDE.md) existente neste checkout contém a preferência local de atribuição.
+- **Fato verificado no repo:** [.gitignore:6](../../../.gitignore#L6) ignora `CLAUDE.md`, e o `CLAUDE.md` existente neste checkout contém a preferência local de atribuição.
 - **Ações:**
   - Criar `AGENTS.md` versionado na raiz (< 120 linhas) funcionando como mapa/índice do repositório: fontes canônicas editáveis, árvores de symlinks/gerados, comandos de verificação (`python3 -m unittest discover -s tests`, `bash -n setup.sh`, `./setup.sh --all --dry-run`), ponteiros curtos para regras de arquivos na raiz (`setup.sh`, `README.md` — atendendo o Codex) e referência à política de atribuição de commits/PRs deste repo.
   - **Preservar** o `CLAUDE.md` local do usuário (nunca apagá-lo). Documentar que, no Claude Code v2.1.277+, `AGENTS.md` é lido diretamente em clones limpos sem `CLAUDE.md`, mas se existir `CLAUDE.md`, `.claude/CLAUDE.md` ou `CLAUDE.local.md` no CWD ou em ancestral, o usuário deve incluir `@AGENTS.md` no seu arquivo local (ou optar por versionar uma ponte explicitamente ajustando `.gitignore`).
@@ -84,12 +86,12 @@ Para cada capacidade abaixo, distinguir **descoberta**, **ativação** e **efeit
 - **Verificação de escopo (3 cenários separados):** (a) iniciar na raiz, (b) iniciar em subdiretório (`skills/`), (c) ler arquivo correspondente vs. alheio ao glob.
 
 ### 1.3 Expandir `tests/test_skill_payloads.py` e alinhar validador de frontmatter
-- **Arquivos:** [tests/test_skill_payloads.py](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/tests/test_skill_payloads.py).
+- **Arquivos:** [tests/test_skill_payloads.py](../../../tests/test_skill_payloads.py).
 - **Mudanças:**
   - Validar **todas** as pastas em `skills/*/SKILL.md` (não apenas `diagram-design` e `skill-creator`).
   - Checar: frontmatter bem formado (`name`, `description` não vazios; usar parser simples sem dependência externa ou declarar PyYAML como dependência de dev explicitamente), corpo UTF-8 ≤ 24.000 bytes, links relativos válidos para `references/` e `scripts/`, e sincronia entre `disable-model-invocation: true` e `agents/openai.yaml`.
   - Registrar também estimativa de tokens do corpo (ex.: aviso acima de ~4.500 tokens) para proteger o orçamento de 5.000 tokens/skill da compactação do Claude Code.
-  - Verificar compatibilidade com [skills/skill-creator/scripts/quick_validate.py:35](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/skill-creator/scripts/quick_validate.py:35) antes de introduzir qualquer novo campo de frontmatter (como `hooks`, que hoje seria rejeitado por `ALLOWED_PROPERTIES`).
+  - Verificar compatibilidade com [skills/skill-creator/scripts/quick_validate.py:35](../../../skills/skill-creator/scripts/quick_validate.py#L35) antes de introduzir qualquer novo campo de frontmatter (como `hooks`, que hoje seria rejeitado por `ALLOWED_PROPERTIES`).
 
 ---
 
@@ -117,8 +119,8 @@ Para cada capacidade abaixo, distinguir **descoberta**, **ativação** e **efeit
 2. **`guard_canonical_sources.py` (`PreToolUse` — somente escopo de projeto deste repositório):**
    - Impedir edição direta em arquivos gerados (`.claude/rules/`, `.agents/rules/`, `.kiro/steering/`, `.claude/agents/`, `.codex/agents/`, `.kiro/agents/`, `.agents/agents/`) e proteger os symlinks em `.claude/skills/`, `.agents/skills/`, `.kiro/skills/`.
 3. **`validate_diagram_output.py` (`PostToolUse` em escrita/edição):**
-   - **Pré-requisito de concorrência:** antes de ligar [skills/drawio/scripts/validate-drawio.sh:46](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/drawio/scripts/validate-drawio.sh:46) a hooks automáticos, corrigir os dois caminhos fixos em `/tmp` para diretórios temporários privados (`mktemp -d` com `trap` de limpeza) e resolver XSD/scripts relativos à **instalação instalada** (não ao clone de origem).
-   - Para `.html`: rodar [skills/diagram-design/scripts/self_check.py](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/diagram-design/scripts/self_check.py) somente quando o arquivo contiver assinatura inequívoca do template `diagram-design` (zero falso positivo em HTMLs comuns) e resolver assets/fontes a partir da cópia instalada.
+   - **Pré-requisito de concorrência:** antes de ligar [skills/drawio/scripts/validate-drawio.sh:46](../../../skills/drawio/scripts/validate-drawio.sh#L46) a hooks automáticos, corrigir os dois caminhos fixos em `/tmp` para diretórios temporários privados (`mktemp -d` com `trap` de limpeza) e resolver XSD/scripts relativos à **instalação instalada** (não ao clone de origem).
+   - Para `.html`: rodar [skills/diagram-design/scripts/self_check.py](../../../skills/diagram-design/scripts/self_check.py) somente quando o arquivo contiver assinatura inequívoca do template `diagram-design` (zero falso positivo em HTMLs comuns) e resolver assets/fontes a partir da cópia instalada.
    - **Evitar execução duplicada:** registrar o validador **em um único lugar por cliente** (ou no frontmatter da skill — após alinhar `quick_validate.py` — ou no hook de perfil, nunca nos dois simultaneamente).
 4. **`precompact_snapshot.py` (`PreCompact` no Claude Code):**
    - Gravar snapshot leve fora do workspace (`$TMPDIR`) com branch, `git status --short` e arquivos tocados, complementando `/handoff` sem inflar o contexto.
@@ -154,11 +156,11 @@ Para cada capacidade abaixo, distinguir **descoberta**, **ativação** e **efeit
 2. **`agents/coding-worker.md`**:
    - Incorpora no próprio system prompt o contrato `ub-mode` + Princípio 5 (limpeza de temporários) + escopo cirúrgico, eliminando a cópia manual de parágrafo no brief quando o subagente estiver disponível.
 3. **`agents/verifier.md`**:
-   - Focado em fechar o *evidence path* de [skills/verification-planning/SKILL.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/verification-planning/SKILL.md) e auditar regressões com contexto limpo.
-   - **Preserva o contrato `ub-mode`** (conforme [guidelines/AGENTS.md:31](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/guidelines/AGENTS.md:31): *"implement, fix, refactor, or verify code"*).
+   - Focado em fechar o *evidence path* de [skills/verification-planning/SKILL.md](../../../skills/verification-planning/SKILL.md) e auditar regressões com contexto limpo.
+   - **Preserva o contrato `ub-mode`** (conforme [guidelines/AGENTS.md:31](../../../guidelines/AGENTS.md#L31): *"implement, fix, refactor, or verify code"*).
    - **Honestidade sobre isolamento de escrita:** como `verifier` precisa de shell para rodar testes, o shell pode escrever em disco caso o sandbox do cliente não imponha read-only. Testar uma tentativa de escrita recusada em arquivo descartável onde houver enforcement real; nos demais clientes, declarar explicitamente a proibição de editar código de produção como **restrição comportamental**.
 4. **`agents/interface-designer.md`** *(somente leitura, explicitamente **sem** `ub-mode`)*:
-   - Padroniza os 3+ subagentes paralelos de [skills/codebase-design/DESIGN-IT-TWICE.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/codebase-design/DESIGN-IT-TWICE.md) com o vocabulário exato de módulos profundos.
+   - Padroniza os 3+ subagentes paralelos de [skills/codebase-design/DESIGN-IT-TWICE.md](../../../skills/codebase-design/DESIGN-IT-TWICE.md) com o vocabulário exato de módulos profundos.
 
 ### 3.3 Verificação da Fase 3
 - Criar `tests/test_agents.py` validando geração determinística dos 4 formatos, validade sintática (YAML/TOML/JSON), presença do contrato `ub-mode` em `coding-worker` e `verifier`, ausência em `interface-designer`, e lista de ferramentas esperada por cliente.
@@ -169,7 +171,7 @@ Para cada capacidade abaixo, distinguir **descoberta**, **ativação** e **efeit
 ## Fase 4 — Enxugamento de `guidelines/AGENTS.md`, Compactação de Skills e `/reflect` Multi-Harness (Prioridades 3b e 4)
 
 ### 4.1 Enxugar `guidelines/AGENTS.md` (reduzir custo sempre-ativo)
-- **Arquivo:** [guidelines/AGENTS.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/guidelines/AGENTS.md) (156 linhas hoje).
+- **Arquivo:** [guidelines/AGENTS.md](../../../guidelines/AGENTS.md) (156 linhas hoje).
 - **Mudanças:**
   - Condensar os 4 exemplos longos (linhas 50–130) para pares curtos *Wrong vs. Right* (2–3 linhas cada), economizando ~35–40 linhas carregadas em 100% das sessões.
   - Enxugar o bloco de delegação `ub-mode` (linhas 18–35) referenciando `coding-worker` e `verifier` como caminho padrão e mantendo o resumo mínimo para delegações genéricas.
@@ -179,15 +181,15 @@ Para cada capacidade abaixo, distinguir **descoberta**, **ativação** e **efeit
 - **Fato importante:** todas as 15 skills atuais já cabem em 24.000 bytes (Antigravity). O risco real em sessões longas com skills encadeadas (`grilling` → `domain-modeling` → `verification-planning` → `ub-mode` → `codebase-design`) é o limite do **Claude Code** na compactação: **até 5.000 tokens por skill reinjetada e 25.000 tokens no total** (priorizando as mais recentes).
 - **Ações:**
   - Colocar **contrato, sequência de trabalho e regras inegociáveis no topo** de cada `SKILL.md`, e mover tabelas/catálogos extensos para `references/` em:
-    - [skills/diagram-design/SKILL.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/diagram-design/SKILL.md) (23,0 KB → meta ≤ 14 KB)
-    - [skills/drawio/SKILL.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/drawio/SKILL.md) (19,9 KB → meta ≤ 12 KB)
-    - [skills/skill-creator/SKILL.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/skill-creator/SKILL.md) (19,6 KB → meta ≤ 14 KB)
-    - [skills/ub-mode/SKILL.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/ub-mode/SKILL.md) (7,0 KB → extrair detalhes de ferramentas de quality gates para `references/quality-gates.md`)
+    - [skills/diagram-design/SKILL.md](../../../skills/diagram-design/SKILL.md) (23,0 KB → meta ≤ 14 KB)
+    - [skills/drawio/SKILL.md](../../../skills/drawio/SKILL.md) (19,9 KB → meta ≤ 12 KB)
+    - [skills/skill-creator/SKILL.md](../../../skills/skill-creator/SKILL.md) (19,6 KB → meta ≤ 14 KB)
+    - [skills/ub-mode/SKILL.md](../../../skills/ub-mode/SKILL.md) (7,0 KB → extrair detalhes de ferramentas de quality gates para `references/quality-gates.md`)
   - Enxugar `description`s longas (`diagram-design` ~625 chars e `drawio` ~476 chars → meta ≤ 280–320 chars) mantendo fronteira nítida entre HTML/SVG e `.drawio`/AWS.
   - **Aceite de compactação e validação estrita na própria Fase 4:** montar uma **fixture descartável de validação** (apenas em diretório temporário, seguindo o padrão já usado em `docs/superpowers/specs/2026-12-01-antigravity-kiro-design.md`) para rodar `agy plugin validate --strict --json`, e testar em sessão real a recuperação das instruções essenciais após compactação.
 
 ### 4.3 Adaptar e habilitar `skills/reflect/SKILL.md` (sem quebrar o Bash 3.2!)
-- **Arquivos:** [skills/reflect/SKILL.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/skills/reflect/SKILL.md), novo `skills/reflect/agents/openai.yaml`, symlinks em `.claude/skills/reflect`, `.agents/skills/reflect`, `.kiro/skills/reflect`, [setup.sh:31](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/setup.sh:31), [setup.sh:311](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/setup.sh:311) e [tests/test_setup.py](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/tests/test_setup.py).
+- **Arquivos:** [skills/reflect/SKILL.md](../../../skills/reflect/SKILL.md), novo `skills/reflect/agents/openai.yaml`, symlinks em `.claude/skills/reflect`, `.agents/skills/reflect`, `.kiro/skills/reflect`, [setup.sh:31](../../../setup.sh#L31), [setup.sh:311](../../../setup.sh#L311) e [tests/test_setup.py](../../../tests/test_setup.py).
 - **Correção crítica de Bash 3.2:** nunca deixar `EXCLUDE_SKILLS=()` com `[[ " ${EXCLUDE_SKILLS[*]} " ... ]]` sob `set -u` (reproduz `EXCLUDE_SKILLS[*]: unbound variable` no `/bin/bash` 3.2.57). Ao habilitar `reflect`, **remover o filtro `EXCLUDE_SKILLS` por completo** e atualizar no mesmo passo os testes em `tests/test_setup.py` (linhas 388, 839 e demais asserções de 14/56 cópias).
 - **Fidelidade total ao artigo da Anthropic em `/reflect`:**
   - Substituir o acoplamento ao OpenCode pela árvore de decisão completa dos **7 métodos + “nenhuma mudança”**, **separando explicitamente**:
@@ -207,13 +209,13 @@ Para cada capacidade abaixo, distinguir **descoberta**, **ativação** e **efeit
 ## Fase 5 — Output Styles, Modo Unattended, `setup.sh` Multi-Camada e Documentação (Prioridade 5)
 
 ### 5.1 Documentar Output Styles, `--append-system-prompt` e os 2 Dials (`docs/steering-modes.md`)
-- **Arquivos:** novo `docs/steering-modes.md`, novo `guidelines/unattended-append.md`, atualização do [README.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/README.md).
+- **Arquivos:** novo `docs/steering-modes.md`, novo `guidelines/unattended-append.md`, atualização do [README.md](../../../README.md).
 - **Conteúdo:**
   - Separação clara entre **Output Styles** (persistente; usar nativos `Learning`, `Explanatory`, `Proactive` antes de criar customizados; alerta de `keep-coding-instructions: true`; quando preferir estilo nativo vs. `/teach`) e **`--append-system-prompt`** (aditivo por invocação; receita concreta com `guidelines/unattended-append.md` para headless/CI/`ralph-loop` e equivalentes nos demais clientes).
   - Guia dos dois dials independentes (**modelo** e **esforço**) com herança padrão e overrides por subagente/execução.
 
 ### 5.2 Evoluir `setup.sh` para instalar todas as camadas com robustez
-- **Arquivos:** [setup.sh](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/setup.sh), `tests/test_setup.py`.
+- **Arquivos:** [setup.sh](../../../setup.sh), `tests/test_setup.py`.
 - **Requisitos:**
   - Preservar integralmente flags atuais (`--all`, `--claude`, `--codex`, `--kiro`, `--antigravity`, `--with-plugins`, `--no-plugins`, `--dry-run`, menu `1..5`) e adicionar flags opt-out (`--no-agents`, `--no-hooks`) se o usuário quiser instalar apenas skills/guidelines.
   - Ordem segura de publicação por cliente:
@@ -221,11 +223,11 @@ Para cada capacidade abaixo, distinguir **descoberta**, **ativação** e **efeit
     2. `guidelines/AGENTS.md` (bloco delimitado byte-preservador).
     3. `agents/` (formatos nativos por cliente com marcador/controle de propriedade).
     4. `hooks/` — **primeiro** copiar scripts para destino gerenciado, **depois** executar `hooks/install_hooks.py` (merge seguro por schema, detecção de mudança concorrente, suporte a remoção limpa e resumo enxuto no `--dry-run`).
-  - Se `setup.sh` invocar `python3` (para merge de hooks/geração de agentes), declarar a versão mínima de Python 3 no `README.md`, checar sua disponibilidade com diagnóstico claro e incluí-lo explicitamente no `PATH` isolado em [tests/test_setup.py:63](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/tests/test_setup.py:63).
+  - Se `setup.sh` invocar `python3` (para merge de hooks/geração de agentes), declarar a versão mínima de Python 3 no `README.md`, checar sua disponibilidade com diagnóstico claro e incluí-lo explicitamente no `PATH` isolado em [tests/test_setup.py:63](../../../tests/test_setup.py#L63).
   - Rodar toda a suíte usando **`/bin/bash` 3.2 real** no macOS, cobrindo symlink válido/quebrado, hard link, permissões, interrupção, falha parcial, JSON corrompido e segunda execução sem alteração de `mtime`.
 
 ### 5.3 Atualizar documentação e validar coexistência projeto vs. perfil em projeto vazio
-- Atualizar [README.md](/Users/felipegonzales/Documents/Projetos/gonzales-skills-hardness/README.md) com a nova árvore (`AGENTS.md`, `guidelines/`, `rules/`, `skills/`, `agents/`, `hooks/`), matriz de suporte honesta por camada nos 4 clientes, linha de `reflect` e ponteiro para `docs/steering-modes.md`.
+- Atualizar [README.md](../../../README.md) com a nova árvore (`AGENTS.md`, `guidelines/`, `rules/`, `skills/`, `agents/`, `hooks/`), matriz de suporte honesta por camada nos 4 clientes, linha de `reflect` e ponteiro para `docs/steering-modes.md`.
 - **Aceite em projeto vazio (fora do clone de origem):** instalar via `setup.sh` em perfil de teste e abrir um projeto vazio nos **4 clientes (Claude Code, Codex, Kiro V3 e Antigravity)**, confirmando que skills, guidelines, agentes e hooks funcionam sem depender do checkout de origem e que hooks disparam **uma única vez** quando projeto e perfil coexistem.
 - *(Nota: empacotamento deste repositório como plugin próprio fica fora de escopo agora e poderá ser avaliado em ciclo futuro com inventário de licenciamento separado.)*
 

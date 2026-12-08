@@ -1,3 +1,5 @@
+> Archived record, not maintained. It describes the repository as it was on its date; links and line numbers may no longer match.
+
 # Google Antigravity e plugins do Kiro — Implementation Plan
 
 > **For agentic workers:** executar tarefa por tarefa com `superpowers:executing-plans` na sessão atual ou, quando houver delegação, com `superpowers:subagent-driven-development`. Aplicar `ub-mode` a cada mudança de código. As caixas acompanham o progresso.
@@ -8,7 +10,7 @@
 
 **Tech Stack:** Bash compatível com o `/bin/bash` 3.2 do macOS, utilitários já usados no projeto, Python 3 da biblioteca padrão para testes e CLIs dos fornecedores para o aceite real.
 
-**Spec:** [Suporte ao Google Antigravity e plugins do Kiro](../specs/2026-12-01-antigravity-kiro-design.md). As linhas citadas abaixo correspondem ao commit `a94144f`. [Revisão que fundamenta o plano](../../revisao-antigravity-kiro.md)
+**Spec:** [Suporte ao Google Antigravity e plugins do Kiro](../specs/2026-12-01-antigravity-kiro-design.md). As linhas citadas abaixo correspondem ao commit `a94144f`. [Revisão que fundamenta o plano](../revisao-antigravity-kiro.md)
 
 ## Global Constraints
 

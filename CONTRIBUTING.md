@@ -34,6 +34,8 @@ After changing `agents/` or `rules/`, run `python3 scripts/sync_project_configs.
 and include the affected generated copies in your PR.
 Follow the [documentation rules](rules/docs-parity.md) for docs changes.
 
+For project history, see the [archive](docs/archive/).
+
 ## Add a skill
 
 1. Create `skills/<name>/SKILL.md` with a matching `name` and a `description`
