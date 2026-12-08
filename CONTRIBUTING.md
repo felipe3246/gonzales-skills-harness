@@ -33,8 +33,8 @@ for coding agents in Claude Code, Codex, Kiro and Google Antigravity.
 
 After changing `agents/` or `rules/`, run `python3 scripts/sync_project_configs.py`
 and include the affected generated copies in your PR.
-See how the documentation is organized in the
-[documentation parity rule](rules/docs-parity.md).
+Follow the [documentation parity rule](rules/docs-parity.md) for docs
+changes; it says how the documentation is organized.
 
 Old records, kept as history and not maintained, are in the
 [archive](docs/archive/).
@@ -57,8 +57,11 @@ Old records, kept as history and not maintained, are in the
 5. Update the fixed skill counts in `tests/test_setup.py` (per client and
    across all four clients) and `tests/test_skill_payloads.py` (project skills).
 6. Run the [checks](#run-the-checks).
-   Update the `15 skills` count in the list of what the installer tests check.
+   Update the skill count in the list of what the installer tests check.
    [Automated installer test summary](docs/verification.md#installer)
+
+To remove a skill, undo each step. Installed copies stay in each profile
+until their folders are deleted. [Update](README.md#update)
 
 ## Vocabulary
 

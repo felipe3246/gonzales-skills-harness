@@ -136,7 +136,8 @@ class ReadmeTests(unittest.TestCase):
 
     def test_catalog_lists_exactly_the_skill_folders(self):
         readme = (ROOT / "README.md").read_text(encoding="utf-8")
-        linked = set(re.findall(r"\]\(skills/([a-z0-9-]+)/SKILL\.md\)", readme))
+        catalog = readme.split("\n## Skills\n", 1)[1].split("\n## ", 1)[0]
+        linked = set(re.findall(r"\]\(skills/([a-z0-9-]+)/SKILL\.md\)", catalog))
         folders = {p.name for p in (ROOT / "skills").iterdir() if p.is_dir()}
         self.assertEqual(linked, folders)
 

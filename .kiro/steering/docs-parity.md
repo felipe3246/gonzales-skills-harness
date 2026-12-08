@@ -19,8 +19,8 @@ fileMatchPattern: ["README.md", "CONTRIBUTING.md", "docs/**", "hooks/README.md"]
   which of **discovery** (the client finds the file), **activation** (it
   loads it when expected) and **effect** (observed behavior change) is
   Observed, Installed, Documented or Pending. A cell about a feature the
-  client does not have, or a fact read in a client's source, carries a
-  sentence and no state word.
+  client does not have carries a sentence and no state word; a fact read in
+  a client's source code carries the file path and no state word.
 - Never write Observed without a client session that showed it. Anything that
   needs an authenticated or interactive session stays listed as Pending in
   `docs/verification.md`.
