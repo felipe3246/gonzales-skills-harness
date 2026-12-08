@@ -81,6 +81,8 @@ after a failure, preserves the CLI's diagnostic, and exits with an error
 listing the affected packages. The installed skills and guidelines remain
 available while you resolve the failure and retry.
 
+[Plugin catalog and setup commands](plugins.md)
+
 Hooks are planned in one `hooks/install_hooks.py --per-client` call for all
 selected clients, in both modes. The shared scripts in
 `~/.local/share/gonzales-harness/hooks/` are listed and published once,

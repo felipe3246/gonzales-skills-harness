@@ -297,11 +297,11 @@ for HCP Terraform and the Terraform Registry also remain unverified.
 
 ### Manual options
 
-- The README points to manual Playwright MCP setup for Antigravity and Kiro,
-  manual Terraform MCP setup for Antigravity, and the Superdesign skill
+- The plugins page points to manual Playwright MCP setup for Antigravity and
+  Kiro, manual Terraform MCP setup for Antigravity, and the Superdesign skill
   and CLI for both clients. It also points to adapting Superpowers for Kiro
   and adapting `code-review` and `ralph-loop` for Antigravity and Kiro.
-  [README setup options](../README.md) ·
+  [Plugin setup options](plugins.md) ·
   [Playwright MCP setup](https://github.com/microsoft/playwright-mcp#getting-started) ·
   [Kiro MCP directory](https://kiro.dev/mcp/#mcp-playwright) ·
   [Kiro hook triggers](https://kiro.dev/docs/hooks/types/#agent-stop)
