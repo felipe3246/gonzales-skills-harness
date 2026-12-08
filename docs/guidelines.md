@@ -57,11 +57,14 @@ records the source path.
 | Symbolic link to a regular file | Follow the link and apply the checks to the target file. |
 | Existing target needs an update and setup lacks write permission | Refuse the update and report the target path. |
 | Existing target needs an update and has several hard links | Refuse the update. See [How setup publishes the file](#how-setup-publishes-the-file). |
+| The file must be created or updated and its folder, or the nearest existing folder above a missing one, is not a directory, cannot be searched or cannot be written | Refuse the change and report the folder. |
+| The new file cannot keep the mode, owner and group of the existing target | Refuse to publish the update and report the target path. |
 | Setup detects that the target was created, replaced, or edited before publishing | Refuse to publish the update and report the target path. |
 
-The marker, destination type, write permission, and hard-link checks apply
-in install and dry-run mode. If a destination fails a check, setup continues
-with the other selected destinations and exits with a nonzero status.
+The marker, destination type, write permission, hard-link and folder checks
+apply in install and dry-run mode. If a destination fails a check, setup
+continues with the other selected destinations and exits with a nonzero
+status. [Order and failures](installer.md#order-and-failures)
 
 ## How setup publishes the file
 

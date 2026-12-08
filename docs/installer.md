@@ -159,7 +159,8 @@ changes while they run, or a SIGINT, SIGTERM or handled SIGHUP while they
 publish, stops the run, removes that run's temporary file and rolls back
 that run's changes. An inherited ignored SIGHUP stays ignored under `nohup`.
 
-[Hook installer and rollback](../hooks/README.md#installer)
+[Hook installer and rollback](../hooks/README.md#installer) ·
+[Subagent files setup does not manage](subagents.md#what-each-client-receives)
 
 ### Guidelines block
 
