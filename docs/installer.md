@@ -104,7 +104,10 @@ the clone.
 setup keeps identical copies, replaces changed ones in full
 ([Update](../README.md#update)), and converts links from earlier versions
 that point to this clone. Other destinations move to a unique
-`.bak-<timestamp>` path before the new copy takes their place.
+`.bak-<timestamp>` path before the new copy takes their place. The backup
+stays in the same skills folder, next to the new copy. When it is a skill
+folder with the same `name`, which of the two Kiro and Antigravity show is a
+[pending check](verification.md#pending-checks).
 
 Setup writes to `~/.claude` and `~/.codex`. If `CLAUDE_CONFIG_DIR` or
 `CODEX_HOME` points somewhere else, it prints a warning, because that client
