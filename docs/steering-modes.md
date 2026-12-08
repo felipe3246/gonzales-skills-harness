@@ -1,24 +1,28 @@
 # Steering modes: output styles, per-run appends, model and effort
 
+This page explains how to set instructions for every session or one run and
+how to choose a model and reasoning effort.
+
 `setup.sh` installs skills, global guidelines, subagents and hooks in the
 user profile. File-scoped rules live in the project. Two additional choices
 control how the agent responds:
 
-- a **persistent posture** that changes how the agent responds in every
-  session until you switch it off (an output style in Claude Code);
-- a **per-invocation addition**: text appended to one run only, for example
-  an unattended CI job (`--append-system-prompt` in Claude Code).
+- **instructions for every session** that change how the agent responds until
+  you switch them off (an output style in Claude Code)
+- **instructions for one run** appended to the prompt for a task such as an
+  unattended CI job (`--append-system-prompt` in Claude Code)
 
 Neither is enforced. The model follows both as instructions. A rule that must
 hold every time belongs in a hook or a permission, as in the
 [`reflect`](../skills/reflect/SKILL.md) decision tree.
 
-This page says what each client documents. Where a line says Observed, the
-behavior was seen in a session of this repository; everywhere else it is
-Documented by the vendor and was not tried here. Evidence, tested versions
-and what is still Pending: [Verification status](verification.md#steering-modes).
+This page says what each client documents. Observed marks behavior seen in a
+session of this repository, Documented marks behavior described by the vendor
+and untested here, and facts from client source code cite the file path.
+Evidence, tested versions and what is still Pending:
+[Verification status](verification.md#steering-modes).
 
-## Persistent posture: output styles (Claude Code)
+## Output styles: instructions for every session (Claude Code)
 
 An output style replaces or extends Claude Code's system prompt for every
 message until you pick another one.
@@ -50,14 +54,14 @@ The other three clients document no output-style equivalent. Their
 persistent instructions are the layers above: global guidelines, rules or
 steering, and custom agents.
 
-| Client | Persistent posture | Notes |
+| Client | For every session | Notes |
 |---|---|---|
 | Claude Code | Output style (built-in or custom) | Observed with a mock API. [Verification status](verification.md) |
 | Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | Observed with a mock API. [Verification status](verification.md) |
 | Kiro | A custom agent (`kiro-cli chat --agent <name>`) or manual steering (`inclusion: manual`) | [Headless flags](https://kiro.dev/docs/cli/headless/) · [Steering](https://kiro.dev/docs/steering/) |
 | Antigravity | A custom agent (`agy --agent <name>`) | [CLI reference](https://antigravity.google/docs/cli/reference) |
 
-## Per-invocation addition: the unattended append
+## The unattended append: instructions for one run
 
 [`guidelines/unattended-append.md`](../guidelines/unattended-append.md) holds
 short rules for a run nobody watches: do not stop to ask, stay inside the
@@ -132,7 +136,7 @@ agy -p "<task>" --agent unattended      # a custom agent holding the rules
 [Headless mode](https://antigravity.google/docs/cli/headless/). Documented.
 Pending: a signed-in session. [Verification status](verification.md)
 
-## The two dials: model and effort
+## Model and effort
 
 Model and reasoning effort are independent. The four canonical agents leave
 both choices to the client. Claude Code inherits the session settings.

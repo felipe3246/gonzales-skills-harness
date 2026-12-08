@@ -42,6 +42,8 @@ Each cell separates three claims: the client **finds** the file
 Kiro and Antigravity sessions are reserved for manual checks by the repository
 owner.
 
+See the references page for [license terms that still need confirmation](references.md#terms-still-unconfirmed).
+
 ### Claude Code
 
 - **Project instructions.** Pending. Check root `AGENTS.md` discovery in an

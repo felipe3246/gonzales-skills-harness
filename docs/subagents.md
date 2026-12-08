@@ -29,7 +29,7 @@ sources.
 
 ## What each client receives
 
-The four sources leave model and effort selection to each client. [Model and effort](steering-modes.md)
+The four sources leave model and effort selection to each client. [Model and effort](steering-modes.md#model-and-effort)
 
 | Client | Projection | Tools | Write limits |
 |---|---|---|---|
