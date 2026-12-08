@@ -92,8 +92,8 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
 4. **Subagents.** In each client's agents folder, delete the files that carry
    `Generated from agents/<name>.md by scripts/sync_project_configs.py.
    Edit the source and re-run the script.`, where `<name>` is the file's own
-   name. Find it after the opening `---` in Markdown, on the first line in
-   TOML, or at the start of `prompt` in JSON.
+   name. Find it just after the opening `---` in Markdown, on the first line
+   in TOML, or at the start of `prompt` in JSON.
 5. **Plugins.** Remove them through each client's CLI.
 
 `--no-agents` and `--no-hooks` skip those parts for that run and remove nothing.

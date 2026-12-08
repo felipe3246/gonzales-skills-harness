@@ -48,9 +48,10 @@ ignores unknown entries and exits with code 1 if you select no clients.
 With any client selection and neither plugin option set, a real run in a
 terminal asks once whether to install plugins. The question is in
 Portuguese, like setup's other prompts and messages; `--help` and the lines
-printed by the subagent and hook installers are in English. Only `y` or `Y` means yes. Enter or any other
-answer skips plugins. Without a terminal or during `--dry-run`, setup skips
-the question and leaves plugins off by default.
+printed by the subagent and hook installers are in English. Only `y` or `Y`
+means yes. Enter or any other answer skips plugins. Without a terminal or
+during `--dry-run`, setup skips the question and leaves plugins off by
+default.
 
 ### Recipes
 
