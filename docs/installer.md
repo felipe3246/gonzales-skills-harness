@@ -124,6 +124,11 @@ will not read these copies.
   and reinstalls the skill only if the failed removal deleted
   `.installed-from` (an immutable `.installed-from` makes the next run fail
   the same way).
+- Some macOS versions refuse to rename a folder that has no write
+  permission. There, setup cannot move such a folder to a backup when it
+  did not install it: the dry run reports the move, and the real run
+  reports the failure for that skill and leaves the folder as it was.
+  [Hosted workflow runs](verification.md#hosted-workflow-runs)
 
 [Earlier runs](verification.md#earlier-runs)
 

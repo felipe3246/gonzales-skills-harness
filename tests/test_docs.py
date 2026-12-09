@@ -42,6 +42,7 @@ PROTECTED = {
         "### Subagents",
         "### No specific client",
         "### Local workflow checks",
+        "### Hosted workflow runs",
     ),
     "docs/skills.md": (
         "## How a skill starts",

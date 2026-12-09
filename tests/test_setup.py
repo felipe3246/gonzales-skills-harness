@@ -168,6 +168,22 @@ class SetupTests(unittest.TestCase):
             input=input_text, capture_output=True, text=True, timeout=30,
         )
 
+    def renames_read_only_directory(self):
+        """False where the system refuses to rename a directory it cannot write to."""
+        probe = Path(tempfile.mkdtemp(dir=self.work))
+        moved = probe.with_name(probe.name + "-moved")
+        probe.chmod(0o555)
+        try:
+            os.rename(probe, moved)
+        except PermissionError:
+            moved = probe
+            return False
+        else:
+            return True
+        finally:
+            moved.chmod(0o755)
+            moved.rmdir()
+
     def snapshot_profile(self):
         snapshot = {}
         for path in (self.profile, *self.profile.rglob("*")):
@@ -732,7 +748,19 @@ esac
         for path, state in snapshot.items():
             if path == managed_path or managed_path in path.parents:
                 self.assertEqual(after.get(path), state, str(path))
-        self.assertTrue((unowned / ".installed-from").is_file(), result.stderr)
+        if self.renames_read_only_directory():
+            self.assertTrue((unowned / ".installed-from").is_file(), result.stderr)
+            return
+        # The move to a backup is refused: setup reports it and leaves the folder as it was.
+        self.assertIn(f"Codex / {unowned}", result.stderr)
+        unowned_path = unowned.relative_to(self.profile)
+        for path, state in snapshot.items():
+            if path == unowned_path or unowned_path in path.parents:
+                self.assertEqual(after.get(path), state, str(path))
+        # No backup and no staging folder are left next to it.
+        skills = root.relative_to(self.profile)
+        self.assertEqual(sorted(path.name for path in root.iterdir()),
+                         sorted(path.name for path in snapshot if path.parent == skills))
 
     def test_nonsearchable_nonempty_skill_directory_keeps_managed_copy(self):
         args = ("--antigravity", "--no-plugins")

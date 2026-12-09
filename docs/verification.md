@@ -580,8 +580,22 @@ folder:
   profile empty. Afterwards `git status --porcelain --ignored` printed
   nothing.
 
-Actionlint and zizmor are not installed locally and have not run anywhere.
-[GitHub Actions checks](#no-specific-client)
+Actionlint and zizmor are not installed locally.
+[Hosted workflow runs](#hosted-workflow-runs)
+
+### Hosted workflow runs
+
+At `0bac05f`, the first run on GitHub-hosted runners (run 48285338762)
+passed in the `macos-latest` leg (macOS 26 on arm64, Python 3.15.2), in
+both `ubuntu-24.04` legs, in the lint job with ShellCheck, actionlint and
+zizmor, in the secrets job and in the upstream workflow.
+
+The `macos-15-intel` leg (macOS 15.7.9, Python 3.9.25) failed in one setup
+test. `mv` refused to rename a skill folder with mode `0555` that setup had
+not installed: "Permission denied". Setup reported the failure for that
+skill and left the folder as it was. The same rename works on macOS 26 and
+27 and on Ubuntu 24.04. The test now checks the outcome that the system
+allows. [Skill copy limitations](installer.md#skill-copy-limitations)
 
 ## Earlier runs
 
