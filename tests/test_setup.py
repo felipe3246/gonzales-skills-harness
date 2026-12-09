@@ -732,7 +732,7 @@ esac
         for path, state in snapshot.items():
             if path == managed_path or managed_path in path.parents:
                 self.assertEqual(after.get(path), state, str(path))
-        self.assertTrue((unowned / ".installed-from").is_file())
+        self.assertTrue((unowned / ".installed-from").is_file(), result.stderr)
 
     def test_nonsearchable_nonempty_skill_directory_keeps_managed_copy(self):
         args = ("--antigravity", "--no-plugins")
