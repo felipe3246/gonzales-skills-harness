@@ -59,6 +59,7 @@ PROTECTED = {
     ),
     "README.md": (
         "## Install",
+        "### What a run changes in your profile",
         "## Update",
         "## Uninstall",
     ),
@@ -179,6 +180,28 @@ def disclosure_row_problems(rows, heading, folders):
                        for skill in sorted(folders - seen)]
 
 
+def disclosure_cells(row):
+    row = row.strip().removeprefix("|").removesuffix("|")
+    return [cell.strip() for cell in re.split(r"(?<!\\)\|", row)]
+
+
+def is_table_delimiter(cells, column_count):
+    return len(cells) == column_count and all(re.fullmatch(r":?-+:?", cell) for cell in cells)
+
+
+def extra_disclosure_problems(lines):
+    problems = []
+    previous_cells = []
+    for line, row in lines:
+        cells = disclosure_cells(row) if "|" in row else []
+        if previous_cells and is_table_delimiter(cells, len(previous_cells)):
+            problems.append(disclosure_problem(line - 1, "second table in disclosure section"))
+        if cells and cells[0].startswith("["):
+            problems.append(disclosure_problem(line, "disclosure row outside the table"))
+        previous_cells = cells
+    return problems
+
+
 def skill_disclosure_problems(text, folders):
     prose = _without_fenced_code(text)
     section = re.search(rf"^{re.escape(DISCLOSURE_HEADING)}\n(.*?)(?=^## |\Z)",
@@ -187,18 +210,16 @@ def skill_disclosure_problems(text, folders):
         return [disclosure_problem(1, "missing skill disclosure section")]
     heading = prose.count("\n", 0, section.start()) + 1
     rows = []
-    for line, row in enumerate(section[1].splitlines(), heading + 1):
-        row = row.strip()
-        if row.startswith("|"):
-            cells = re.split(r"(?<!\\)\|", row[1:].removesuffix("|"))
-            rows.append((line, [cell.strip() for cell in cells]))
+    lines = enumerate(section[1].splitlines(), heading + 1)
+    for line, row in lines:
+        if row.lstrip().startswith("|"):
+            rows.append((line, disclosure_cells(row)))
         elif rows:
             break
     if (len(rows) < 2 or rows[0][1] != DISCLOSURE_COLUMNS
-            or len(rows[1][1]) != len(DISCLOSURE_COLUMNS)
-            or any(not re.fullmatch(r":?-+:?", cell) for cell in rows[1][1])):
+            or not is_table_delimiter(rows[1][1], len(DISCLOSURE_COLUMNS))):
         return [disclosure_problem(heading, "expected a table with Skill, Runs, Fetches, Sends and Writes")]
-    return disclosure_row_problems(rows[2:], heading, folders)
+    return disclosure_row_problems(rows[2:], heading, folders) + extra_disclosure_problems(lines)
 
 
 class ReferenceCatalogCheckerTests(unittest.TestCase):
@@ -287,11 +308,42 @@ class SkillDisclosureCheckerTests(unittest.TestCase):
             "docs/skills.md:1:1: expected a table with Skill, Runs, Fetches, Sends and Writes",
         ])
 
+    def test_requires_the_disclosure_section(self):
+        text = self.table.replace(DISCLOSURE_HEADING, "## Other section")
+        self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
+            "docs/skills.md:1:1: missing skill disclosure section",
+        ])
+
+    def test_requires_a_valid_delimiter_row(self):
+        for delimiter in ("|---|---|---|---|", "|---|---|---|---|Writes|"):
+            with self.subTest(delimiter=delimiter):
+                text = "# Skills\n\n" + self.table.replace("|---|---|---|---|---|", delimiter)
+                self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
+                    "docs/skills.md:3:1: expected a table with Skill, Runs, Fetches, Sends and Writes",
+                ])
+
     def test_does_not_count_a_row_separated_from_the_table(self):
         text = self.table.replace("\n| [demo]", "\n\n| [demo]")
         self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
             "docs/skills.md:1:1: missing disclosure row for demo",
+            "docs/skills.md:6:1: disclosure row outside the table",
         ])
+
+    def test_reports_a_stray_row_even_when_the_table_is_complete(self):
+        text = "# Skills\n\n" + self.table + (
+            "\n### Details\n\n"
+            "| [demo](../skills/demo/SKILL.md) | None | None | None | None |\n"
+        )
+        self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
+            "docs/skills.md:11:1: disclosure row outside the table",
+        ])
+
+    def test_reports_a_second_table_even_without_disclosure_rows(self):
+        for second in ("| Label | Detail |\n|---|---|\n", "Label | Detail\n--- | ---\n"):
+            with self.subTest(second=second):
+                self.assertEqual(skill_disclosure_problems(self.table + "\n" + second, {"demo"}), [
+                    "docs/skills.md:7:1: second table in disclosure section",
+                ])
 
 
 class SkillDisclosureTests(unittest.TestCase):

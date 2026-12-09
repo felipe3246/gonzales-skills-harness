@@ -36,5 +36,5 @@ globs:
   list of what the installer tests check in `docs/verification.md`.
   To add or remove a skill, follow the checklist in `CONTRIBUTING.md`.
   When a change affects what a skill runs, fetches, sends or writes, update
-  its row under `## What each skill runs, fetches, sends and writes` in
+  its row and notes under `## What each skill runs, fetches, sends and writes` in
   `docs/skills.md`.
