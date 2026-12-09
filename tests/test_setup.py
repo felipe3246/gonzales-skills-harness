@@ -312,6 +312,7 @@ if call == ["agy", "plugin", "--help"]:
                         [str(ROOT / "setup.sh"), "--codex", "--no-plugins"],
                         env=dict(self.env, HOME=home, TMPDIR=home), capture_output=True, text=True,
                         start_new_session=True, timeout=30,
+                        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
                     )
                 finally:
                     command.unlink()
@@ -1294,7 +1295,8 @@ exec /bin/cp "$@"
                 (self.bin / "python3").chmod(0o755)
                 result = subprocess.run([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
                                         env=self.isolated_env(), capture_output=True, text=True,
-                                        start_new_session=True, timeout=120)
+                                        start_new_session=True, timeout=120,
+                                        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
                 expected = (-signal.SIGINT, 128 + signal.SIGINT) if sig == "INT" else (-signal.SIGKILL,)
                 self.assertIn(result.returncode, expected)
                 self.assertTrue(marker.exists())

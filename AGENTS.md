@@ -42,7 +42,7 @@ instructions for this repository.
 ## Verify before you claim done
 
 ```bash
-python3 -m unittest discover -s tests          # full suite (stdlib only)
+python3 -B -m unittest discover -s tests        # full suite (stdlib only)
 python3 scripts/sync_project_configs.py --check  # rule and agent projections in sync
 /bin/bash -n setup.sh                           # macOS Bash 3.2 syntax
 ./setup.sh --all --dry-run                      # in a test profile: no mutations, no vendor CLIs

@@ -82,12 +82,14 @@ jobs:
         with:
           python-version: '3.x'
       - name: Run ShellCheck
-        run: shellcheck --severity=warning setup.sh skills/drawio/scripts/validate-drawio.sh
+        run: |
+          shellcheck --version
+          shellcheck --severity=warning setup.sh skills/drawio/scripts/validate-drawio.sh
       - name: Byte-compile tracked Python
         shell: bash
         run: |
           export PYTHONPYCACHEPREFIX="$RUNNER_TEMP/pycache"
-          git ls-files -z -- '*.py' | xargs -0 python3 -W error -m py_compile --
+          git ls-files -z -- '*.py' | xargs -0 python3 -W error -m py_compile
       - name: Run verified actionlint
         shell: bash
         run: |

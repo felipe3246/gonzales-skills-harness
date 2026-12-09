@@ -88,7 +88,9 @@ For the meanings of Observed, Installed, Documented and Pending, see
 
 Run `python3 -B -m unittest discover -s tests` for the full suite.
 Run the suite with `/usr/bin/python3` on macOS to cover Python 3.9.
-The tracked-file checks in `tests/test_integrity.py` require a Git checkout.
+The tracked-file checks in `tests/test_integrity.py` need a clone with its
+`.git` folder or a linked worktree with its `.git` file. A source export
+skips them.
 The suite depends on Python's `pty` module and POSIX symbolic links, so a
 passing run says nothing about Windows (native, Git Bash or WSL); Windows
 support has to be stated separately. Run the other
@@ -104,20 +106,42 @@ run these checks. [Verification status](docs/verification.md#no-specific-client)
   lint the workflows with actionlint and zizmor.
 - Scan the working tree and Git history with Gitleaks.
 - Check the manifest against the pinned upstream archives in a separate
-  workflow that needs network access.
+  workflow that needs network access and runs weekly. GitHub disables
+  scheduled workflows in public repositories after 60 days without
+  repository activity. To re-enable this one, select it on the **Actions**
+  tab and click **Enable workflow**. [GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows#enabling-a-workflow)
 
 If you intentionally adapt a file listed in `tests/data/upstream-identical.tsv`,
-delete its row. If you update it from upstream, update the pin in
-`.github/scripts/check_upstream.py` and `docs/references.md`, then run
-`python3 .github/scripts/check_upstream.py --write`. This needs network
-access. Never edit a hash by hand. For a file documented as an unchanged
-copy, restore it or update that statement and `UNCHANGED_COPIES` in
-`tests/test_integrity.py` together. Any allowlist entry in
-`tests/test_integrity.py` requires explicit review.
+delete its row. If that was the source's last row, remove its entry from
+`SOURCES` in `.github/scripts/check_upstream.py`. If you update a file from
+upstream, update the pin in `.github/scripts/check_upstream.py` and
+`docs/references.md`, then run `python3 .github/scripts/check_upstream.py --write`.
+This needs network access. Never edit a hash by hand. For a file documented
+as an unchanged copy, restore it or update that statement and
+`UNCHANGED_COPIES` in `tests/test_integrity.py` together.
 
-When bumping a workflow action, update its full commit SHA and the tag in
-its trailing comment together. For a downloaded tool, update its version
-and SHA-256 together. Use the checksum from the tool's release checksum file.
+If a file fails an integrity check, prefer removing the flagged construct
+or dropping the executable bit from a script that should not run. If it
+must stay, add or adjust its entry in `tests/test_integrity.py` and explain
+why in the pull request.
+
+- `EXECUTABLES` lists executable paths.
+- `UNICODE_ALLOWLIST` and `COMMAND_ALLOWLIST` record the path, the code
+  point or rule, and the exact count.
+- `RESOURCE_HOSTS` lists permitted hosts. Remote scripts also need an
+  `integrity` attribute.
+- `IMPORT_EXCEPTIONS` lists import exceptions by path.
+
+Look up the action tag and its target commit before bumping a pin.
+
+```sh
+git ls-remote https://github.com/OWNER/REPO 'refs/tags/TAG' 'refs/tags/TAG^{}'
+```
+
+Pin the `^{}` line when it is present. Update the full commit SHA and
+the tag in the trailing comment together. A downloaded tool's version
+appears twice in its URL in `.github/workflows/ci.yml`. Update both
+occurrences and the SHA-256 from the tool's release checksum file together.
 
 Never test a change to `setup.sh`, `hooks/install_hooks.py` or
 `scripts/install_agents.py` against your own profile. For a manual installer
