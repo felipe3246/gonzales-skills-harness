@@ -2,12 +2,16 @@
 
 import ast
 from collections import defaultdict
+import hashlib
 from html.parser import HTMLParser
+import importlib.util
+import io
 import os
 from pathlib import Path
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unicodedata
 import unittest
@@ -15,6 +19,7 @@ from urllib.parse import urlsplit
 
 
 ROOT = Path(__file__).resolve().parents[1]
+MANIFEST = "tests/data/upstream-identical.tsv"
 PAYLOAD_DIRS = ("skills", "hooks", "agents", "guidelines", "scripts")
 SKILL_LINK_DIRS = (".claude/skills", ".agents/skills", ".kiro/skills")
 COPY_EXCLUDES = {".DS_Store", "__pycache__"}
@@ -113,6 +118,56 @@ def text_payload(path, data):
     except UnicodeDecodeError as exc:
         prefix = data[:exc.start].decode("utf-8")
         return None, problem(path, "text must be valid UTF-8", *location(prefix, len(prefix)))
+
+
+def manifest_file_problem(path, digest, tracked, local_hashes):
+    parts = path.split("/")
+    if len(parts) < 2 or parts[0] != "skills" or {"", ".", ".."}.intersection(parts):
+        return "local path must be under skills/"
+    if path not in tracked:
+        return "local file must be tracked"
+    if path not in local_hashes:
+        return "local file is missing or is not a regular file"
+    if local_hashes[path] != digest:
+        return "local file SHA-256 differs"
+    return None
+
+
+def manifest_row_problems(fields, line, tracked, local_hashes):
+    if len(fields) != 5:
+        return [problem(MANIFEST, "manifest row must have five tab-separated fields", line)]
+    digest, path, owner_repo, commit, _ = fields
+    problems = []
+    error = manifest_file_problem(path, digest, tracked, local_hashes)
+    if error:
+        problems.append(problem(MANIFEST, error, line, len(digest) + 2))
+    if not re.fullmatch(r"[0-9a-fA-F]{40}", commit):
+        column = len(digest) + len(path) + len(owner_repo) + 4
+        problems.append(problem(MANIFEST, "upstream commit must be 40 hexadecimal characters",
+                                line, column))
+    return problems
+
+
+def manifest_problems(text, tracked, local_hashes):
+    if not text:
+        return [problem(MANIFEST, "manifest must contain rows")]
+    problems = []
+    if "\r" in text or not text.endswith("\n"):
+        problems.append(problem(MANIFEST, "manifest must use LF line endings"))
+    previous, seen = "", set()
+    for line, row in enumerate(text.removesuffix("\n").split("\n"), 1):
+        fields = row.split("\t")
+        problems.extend(manifest_row_problems(fields, line, tracked, local_hashes))
+        if len(fields) != 5:
+            continue
+        digest, path = fields[:2]
+        if path in seen:
+            problems.append(problem(MANIFEST, "duplicate local path", line, len(digest) + 2))
+        if path < previous:
+            problems.append(problem(MANIFEST, "local paths must be sorted", line, len(digest) + 2))
+        seen.add(path)
+        previous = path
+    return problems
 
 
 def hidden_characters(path, text):
@@ -416,6 +471,19 @@ class TrackedIntegrityTests(unittest.TestCase):
         sources = self.text_sources(lambda path: path.startswith(folders))
         self.assertEqual([error for path, text in sources for error in branch_url_problems(path, text)], [])
 
+    def test_manifest_rows_match_tracked_skill_files(self):
+        manifest = ROOT / MANIFEST
+        self.assertTrue(manifest.is_file(), problem(MANIFEST, "manifest must exist"))
+        text, error = text_payload(MANIFEST, manifest.read_bytes())
+        self.assertIsNone(error, error)
+        self.assertIsNotNone(text, problem(MANIFEST, "manifest must be UTF-8 text"))
+        hashes = {}
+        for path in self.tracked:
+            local = ROOT / path
+            if path.startswith("skills/") and local.is_file() and local.resolve() == local:
+                hashes[path] = hashlib.sha256(local.read_bytes()).hexdigest()
+        self.assertEqual(manifest_problems(text, self.tracked, hashes), [])
+
 
 class PayloadIntegrityTests(unittest.TestCase):
     def test_packaged_directories_have_no_symlinks(self):
@@ -640,3 +708,88 @@ class IntegrityCheckerTests(unittest.TestCase):
                     f"setup.sh:2:3: Bash 3.2 does not support {rule}",
                 ])
         self.assertEqual(bash_problems("setup.sh", 'sed "s|&|x|"\nlocal -a data\n${a[1]}\n'), [])
+
+
+class UpstreamManifestTests(unittest.TestCase):
+    HASH = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    COMMIT = "a" * 40
+
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location(
+            "check_upstream", ROOT / ".github/scripts/check_upstream.py")
+        cls.upstream = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.upstream)
+
+    def test_maps_only_matching_directories_and_single_files(self):
+        mapping = self.upstream.map_local_path
+        self.assertEqual(mapping("src/a/b.md", "src/", "skills/demo/"), "skills/demo/a/b.md")
+        self.assertIsNone(mapping("src-other/b.md", "src/", "skills/demo/"))
+        self.assertIsNone(mapping("src/", "src/", "skills/demo/"))
+        self.assertEqual(mapping("shared/schema.xsd", "shared/schema.xsd", "skills/demo/schema.xsd"),
+                         "skills/demo/schema.xsd")
+        self.assertIsNone(mapping("shared/schema.xsd.bak", "shared/schema.xsd", "skills/demo/schema.xsd"))
+
+    def test_archive_comparison_keeps_only_matching_regular_files(self):
+        content = io.BytesIO()
+        with tarfile.open(fileobj=content, mode="w:gz") as archive:
+            for name, data in (("match", b"abc"), ("changed", b"xyz"), ("absent", b"abc")):
+                member = tarfile.TarInfo(f"project-commit/source/{name}")
+                member.size = len(data)
+                archive.addfile(member, io.BytesIO(data))
+            link = tarfile.TarInfo("project-commit/source/link")
+            link.type = tarfile.SYMTYPE
+            link.linkname = "match"
+            archive.addfile(link)
+        sources = [("owner/repo", self.COMMIT, "source/", "skills/demo/")]
+        local = {f"skills/demo/{name}": self.HASH for name in ("match", "changed", "link")}
+        self.assertEqual(self.upstream.archive_rows(content.getvalue(), sources, local), [
+            (self.HASH, "skills/demo/match", "owner/repo", self.COMMIT, "source/match"),
+        ])
+
+    def test_formats_five_columns_sorted_by_local_path_with_lf(self):
+        rows = [
+            (self.HASH, "skills/demo/z", "owner/repo", self.COMMIT, "src/z"),
+            (self.HASH, "skills/demo/a", "owner/repo", self.COMMIT, "src/a"),
+        ]
+        self.assertEqual(self.upstream.format_manifest(rows),
+                         f"{self.HASH}\tskills/demo/a\towner/repo\t{self.COMMIT}\tsrc/a\n"
+                         f"{self.HASH}\tskills/demo/z\towner/repo\t{self.COMMIT}\tsrc/z\n")
+        with self.assertRaisesRegex(ValueError, "more than one match for a local path"):
+            self.upstream.format_manifest([rows[0], rows[0]])
+
+    def test_manifest_comparison_shows_removed_and_added_rows(self):
+        self.assertEqual(self.upstream.manifest_differences("same\n", "same\n"), [])
+        self.assertEqual(self.upstream.manifest_differences("old\n", "new\n"), [
+            "--- checked-in manifest", "+++ pinned archives", "@@ -1 +1 @@", "-old\n", "+new\n",
+        ])
+
+    def test_offline_manifest_check_flags_bad_rows(self):
+        def row(path, commit=self.COMMIT):
+            return f"{self.HASH}\t{path}\towner/repo\t{commit}\tsrc/file\n"
+
+        good = "skills/demo/a"
+        changed = "skills/demo/b"
+        missing = "skills/demo/c"
+        untracked = "skills/demo/d"
+        tracked = {good, changed, missing, "README.md"}
+        local = {good: self.HASH, changed: "0" * 64, untracked: self.HASH}
+        self.assertEqual(manifest_problems(row(good), tracked, local), [])
+        for text, rules in (
+            (row(good, "main"), ["upstream commit must be 40 hexadecimal characters"]),
+            (row(changed), ["local file SHA-256 differs"]),
+            (row(missing), ["local file is missing or is not a regular file"]),
+            (row(untracked), ["local file must be tracked"]),
+            (row("README.md"), ["local path must be under skills/"]),
+            (row("skills/../README.md"), ["local path must be under skills/"]),
+            (row(good) * 2, ["duplicate local path"]),
+            (row(changed) + row(good), ["local file SHA-256 differs", "local paths must be sorted"]),
+            ("malformed\n", ["manifest row must have five tab-separated fields"]),
+            (row(good).replace("\n", "\r\n"), ["manifest must use LF line endings"]),
+            ("", ["manifest must contain rows"]),
+        ):
+            with self.subTest(rules=rules):
+                problems = manifest_problems(text, tracked, local)
+                self.assertEqual([error.split(": ", 1)[1] for error in problems], rules)
+                for error in problems:
+                    self.assertRegex(error, rf"^{re.escape(MANIFEST)}:\d+:\d+: ")
