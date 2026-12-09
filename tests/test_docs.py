@@ -18,7 +18,8 @@ LINK = re.compile(
     r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
 )
 UNCHECKED_LINK_MARKUP = re.compile(
-    r"^ {0,3}\[(?:[^\[\]\\\n]|\\[^\n])+\]:|\bhref\s*=",
+    # A footnote definition ([^1]: text) is not a link definition.
+    r"^ {0,3}\[(?!\^)(?:[^\[\]\\\n]|\\[^\n])+\]:|\bhref\s*=",
     re.MULTILINE | re.IGNORECASE,
 )
 ATX_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+)$", re.MULTILINE)
@@ -268,7 +269,9 @@ def disclosure_row_problems(rows, heading, folders):
         if len(cells) != len(DISCLOSURE_COLUMNS):
             problems.append(disclosure_problem(line, "disclosure row must have five cells"))
             continue
-        if not all(cell == "None" or LINK.search(CODE_SPAN.sub(" ", cell)) for cell in cells[1:]):
+        # A link inside a code span or an HTML comment is not shown as a link.
+        if not all(cell == "None" or LINK.search(re.sub(r"<!--.*?-->", " ", CODE_SPAN.sub(" ", cell)))
+                   for cell in cells[1:]):
             problems.append(disclosure_problem(line, "disclosure cell must be None or link to its source"))
             continue
         match = DISCLOSURE_LINK.fullmatch(cells[0])
@@ -308,12 +311,21 @@ def extra_disclosure_problems(lines):
 
 
 def skill_disclosure_problems(text, folders):
+    """Check the table under the disclosure heading.
+
+    Fenced code and HTML comments are removed first. A table inside another
+    raw HTML block, such as lines that directly follow ``<div>``, is read as
+    a table although GitHub shows it as text.
+    """
     prose = COMMENT_BLOCK.sub(_blank_lines, _without_fenced_code(text))
     sections = list(re.finditer(rf"^{re.escape(DISCLOSURE_HEADING)}(?:\n|\Z)(.*?)(?=^## |\Z)",
                                 prose, re.MULTILINE | re.DOTALL))
     if not sections:
         return [disclosure_problem(1, "missing skill disclosure section")]
-    if len(sections) > 1:
+    # GitHub renders these forms as the same heading: closing hashes, leading or trailing spaces.
+    repeated = re.findall(rf"^ {{0,3}}##[ \t]+{re.escape(DISCLOSURE_HEADING[3:])}(?:[ \t]+#+)?[ \t]*$",
+                          prose, re.MULTILINE)
+    if len(sections) > 1 or len(repeated) > 1:
         return [disclosure_problem(1, "skill disclosure section appears more than once")]
     section = sections[0]
     heading = prose.count("\n", 0, section.start()) + 1
@@ -413,7 +425,8 @@ class SkillDisclosureCheckerTests(unittest.TestCase):
         ])
 
     def test_requires_a_source_link_in_content_cells(self):
-        for cell in ("-", "TODO", "&nbsp;", "<!-- -->", "\u200b", "`[source](../skills/demo/SKILL.md)`"):
+        for cell in ("-", "TODO", "&nbsp;", "<!-- -->", "\u200b", "`[source](../skills/demo/SKILL.md)`",
+                     "<!-- [source](../skills/demo/SKILL.md) -->", "none", "None yet"):
             with self.subTest(cell=cell):
                 text = self.table.replace("| None | None |", f"| {cell} | None |", 1)
                 self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
@@ -434,7 +447,8 @@ class SkillDisclosureCheckerTests(unittest.TestCase):
         ])
 
     def test_reports_duplicate_disclosure_sections(self):
-        for second in (self.table.replace("demo", "ghost"), DISCLOSURE_HEADING):
+        for second in (self.table.replace("demo", "ghost"), DISCLOSURE_HEADING,
+                       DISCLOSURE_HEADING + " ##\n", " " + DISCLOSURE_HEADING + " \n"):
             with self.subTest(second=second):
                 self.assertEqual(skill_disclosure_problems(self.table + "\n" + second, {"demo"}), [
                     "docs/skills.md:1:1: skill disclosure section appears more than once",
@@ -683,7 +697,8 @@ class DocsLinkTests(unittest.TestCase):
                 "[case differs](target.MD#Intro)\n"
                 "[past the duplicates](target.MD#intro-2)\n"
                 "[percent-encoded](target.MD#%69ntro)\n"
-                "[no headings](plain.md#intro)\n",
+                "[no headings](plain.md#intro)\n"
+                "[folder](folder.md#intro)\n",
                 encoding="utf-8",
             )
             (root / "target.MD").write_text(
@@ -691,6 +706,7 @@ class DocsLinkTests(unittest.TestCase):
             )
             (root / "code.txt").write_text("example\n", encoding="utf-8")
             (root / "plain.md").write_text("No headings here.\n", encoding="utf-8")
+            (root / "folder.md").mkdir()
             self.assertEqual(relative_link_problems([page], root), [
                 "source.md:4 -> target.MD#missing",
                 "source.md:5 -> target.MD#hidden",
@@ -718,7 +734,11 @@ class DocsLinkTests(unittest.TestCase):
                 "   [ref]: missing.md#here\n"
                 "[literal \\]]: missing.md\n"
                 '<a HREF =\n'
-                '  "missing.md#here">\n',
+                '  "missing.md#here">\n'
+                "\n"
+                "    [indented-code]: missing.md\n"
+                "\n"
+                "[^1]: A footnote.\n",
                 encoding="utf-8",
             )
             message = "use inline Markdown links or put syntax examples in code spans or fences"

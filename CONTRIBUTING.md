@@ -70,7 +70,8 @@ Old records, kept as history and not maintained, are in the
    [Automated installer test summary](docs/verification.md#installer)
 
 To remove a skill, undo each step and remove its entries from `SKILL_URL_HOSTS`
-and `SKILL_URL_ALLOWLIST`. Installed copies stay in your profile until you
+and `SKILL_URL_ALLOWLIST`. For a pinned skill, also remove its `SOURCES` entry
+and its manifest rows. Installed copies stay in your profile until you
 delete their folders. [Update](README.md#update)
 
 ## Review an upstream update
@@ -147,7 +148,7 @@ reading it yourself.
    same commit in [Bundled materials](docs/references.md#bundled-materials).
    Stage the new skill files and run `python3 .github/scripts/check_upstream.py --write`.
    After regenerating the manifest, read its diff. Name each file that lost
-   its row and say why.
+   its row, and each file of a new skill that has no row, and say why.
 
 For pin and manifest changes, see [Run the checks](#run-the-checks).
 
