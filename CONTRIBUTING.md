@@ -141,12 +141,18 @@ why in the pull request.
   entries and paths under the client folders and `.github/`.
 - `RESOURCE_HOSTS` lists permitted hosts. Remote scripts also need an
   `integrity` attribute, as do links that preload scripts.
+- `SKILL_URL_HOSTS` lists the hosts named in each skill's tracked text files.
+  Each listed host must still be named by that skill.
+- `SKILL_URL_ALLOWLIST` records exceptions for unreadable URL hosts by path,
+  rule and exact count. Each entry requires an upstream manifest row.
 - `IMPORT_EXCEPTIONS` lists import exceptions by path.
 
 The command scan prompts a review of each new occurrence it recognizes,
 and a passing scan can still leave other command forms for review.
-Review inline `fetch()`, inline `import()` and CSS `@import` separately
-from the remote-resource check of markup attributes.
+The URL host inventory covers hosts written out in inline `fetch()`,
+inline `import()` and CSS `@import`. The markup resource check handles
+integrity attributes. Hosts assembled at run time fall outside the inventory.
+Review the code that assembles them.
 The Python policy is a review aid for direct forms such as imports and calls.
 
 Look up the action tag and its target commit before bumping a pin.
