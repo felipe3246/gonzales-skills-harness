@@ -65,13 +65,13 @@ and its sandbox where it has one, apply to those actions.
 
 The Agent Skills specification says clients load every skill's name and
 description when a session starts. They load the `SKILL.md` body when the
-skill starts and its other files when the agent reads them. The loaded text
-goes to the client's model provider with the conversation.
+skill starts and its other files when the agent reads them.
 [Progressive disclosure](https://agentskills.io/specification#progressive-disclosure)
 
+Your client sends the loaded text to its model provider with the conversation.
 The Sends column covers other transfers. Runs also lists the skills and
-subagents a skill starts in your client. None means the files specify no
-action for that column.
+subagents a skill starts in your client. None means the files specify no action
+for that column.
 
 | Skill | Runs | Fetches | Sends | Writes |
 |---|---|---|---|---|
@@ -212,11 +212,14 @@ action for that column.
   benchmarks on `127.0.0.1` and opens `localhost` in the browser. Before
   binding, it sends `SIGTERM` to every process `lsof` lists for port 3117
   or the port given with `--port`. The port match alone selects the processes.
+  This includes programs connected to that port, such as a browser.
   The browser posts feedback while the user types and on submission. The
   server saves `feedback.json` in the iteration folder it serves.
   The server can outlive the review if the stop command loses the process ID.
   While it runs, any local program can read outputs and replace
   `feedback.json`, which the agent reads as your review.
+  The server accepts feedback without checking which page sent the request.
+  A page open in your browser may also be able to replace that file.
   In the static-file flow the viewer writes HTML at the supplied path, and
   submitting feedback downloads `feedback.json`. Users can also download
   embedded outputs. The browser runs SheetJS 0.20.3 only if the file
@@ -233,9 +236,11 @@ action for that column.
   the defaults, each iteration starts 60 sessions, 10 at a time, for up to
   five iterations. The loop can make up to eight more calls for rewrites
   and length retries. The scripts pass no tool or permission flags, so the
-  calls use the local Claude Code settings. Trigger tests stop once they can
-  classify the first tool call and have a 30-second timeout. Each rewrite
-  call has a 300-second timeout.
+  calls use the local Claude Code settings. Each session can also send what
+  Claude Code loads in its starting folder, such as instruction files.
+  Trigger tests start in the folder that holds `.claude/`. They stop once
+  they can classify the first tool call and have a 30-second timeout.
+  Each rewrite call has a 300-second timeout.
   [Description workflow](../skills/skill-creator/references/description-optimization.md) ·
   [Trigger evaluation](../skills/skill-creator/scripts/run_eval.py) ·
   [Rewrite calls](../skills/skill-creator/scripts/improve_description.py) ·

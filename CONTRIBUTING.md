@@ -57,18 +57,21 @@ Old records, kept as history and not maintained, are in the
    row to the [README catalog](README.md#skills). If the skill starts by name
    only, update the list and count of those skills there too.
 4. Add a row to [How a skill starts](docs/skills.md#how-a-skill-starts) and to
-   [What each skill needs](docs/skills.md#what-each-skill-needs). Add a row to
+   [What each skill needs](docs/skills.md#what-each-skill-needs). Add a row and
+   detail notes when needed to
    [What each skill runs, fetches, sends and writes](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes).
    Update the count and record the source and license in
    [Bundled materials](docs/references.md#bundled-materials).
 5. Update the fixed skill counts in `tests/test_setup.py` (per client and
    across all four clients) and `tests/test_skill_payloads.py` (project skills).
-6. Run the [checks](#run-the-checks).
+6. Run the [checks](#run-the-checks). If they report an unlisted URL host,
+   review it before adding it to `SKILL_URL_HOSTS` in `tests/test_integrity.py`.
    Update the skill count in the list of what the installer tests check.
    [Automated installer test summary](docs/verification.md#installer)
 
-To remove a skill, undo each step. Installed copies stay in your profile
-until you delete their folders. [Update](README.md#update)
+To remove a skill, undo each step and remove its entries from `SKILL_URL_HOSTS`
+and `SKILL_URL_ALLOWLIST`. Installed copies stay in your profile until you
+delete their folders. [Update](README.md#update)
 
 ## Review an upstream update
 
@@ -77,8 +80,9 @@ skill written by someone else, read the raw files to the last line. A rendered
 preview hides HTML comments. Long runs of blank lines can push text below
 the visible end of a file.
 
-The checks compare bytes and scan for patterns. Judging what the text asks
-an agent to do requires reading it yourself.
+The checks compare the bytes of files listed in the manifest with upstream
+and scan for patterns. Judging what the text asks an agent to do requires
+reading it yourself.
 
 1. For an update, read the change between the old and new pins for the paths
    this repository bundles. For a pinned source, `SOURCES` gives the upstream
@@ -91,50 +95,65 @@ an agent to do requires reading it yourself.
 
    On GitHub, open `https://github.com/OWNER/REPO/compare/OLD..NEW`.
    The two dots compare the pins directly. If the page hides files or long
-   diffs, or does not list a bundled path, run `git diff OLD..NEW -- PATH`
+   diffs, or does not list a bundled path, run `git diff --text OLD..NEW -- PATH`
    in a clone of the upstream repository. Read every changed line of the
    bundled files.
    In a VirusTotal study, 62% of 6,637 malicious skills carried the entire
    attack in plain-language instructions.
    [VirusTotal study](https://blog.virustotal.com/2026/10/from-automation-to-infection-part-iii.html)
-2. Look for five kinds of changes.
+2. Look for six kinds of changes.
 
    - New or changed commands the skill asks the agent or the user to run.
      Look at every installer and download, and at package launchers such
      as `npx` or `uvx` that run a package without an exact version.
+     A change to `drawio/scripts/validate-drawio.sh` or
+     `diagram-design/scripts/self_check.py` changes code the Diagram validator
+     hook runs after a matching file is written, without an instruction from
+     the skill. [Diagram validator](docs/hooks.md#diagram-validator)
    - New hosts and changed URLs. The suite fails when it reads a URL host
-     missing from the skill's list in `SKILL_URL_HOSTS`. It looks for `http`,
-     `https`, `ws`, `wss` and `ftp` URLs with two slash separators after the
-     scheme. It counts `/`, a backslash and `\/` as separators. It also
-     looks for scheme-relative URLs directly after a quote, a backtick,
-     `(` or `=`. Read for bare host names, other schemes and URLs with
-     fewer than two separators. Check for character references and escapes
-     other than `\/` in the scheme, separators or host. Read code that
-     assembles hosts at run time. Check new paths on listed hosts. Look
-     closely at unusual punctuation in or just after a host. The scan reads
-     common written forms, and a crafted URL can still pass. Add a host only
-     after you know why the skill uses it. [Integrity tests](tests/test_integrity.py)
+     missing from the skill's list in `SKILL_URL_HOSTS`. The scan reads the
+     host after `http://`, `https://`, `ws://`, `wss://` or `ftp://` wherever
+     those characters appear, including inside a longer scheme. It matches
+     those schemes in either case. It counts `/`, a backslash and `\/` as
+     separators after the scheme. It also looks for scheme-relative URLs with
+     `//` directly after a quote, a backtick, `(` or `=`. Read for bare host
+     names, other schemes, URLs with fewer than two separators, and
+     scheme-relative URLs in any other position or written with backslashes.
+     Check for character references and escapes other than `\/` in the scheme,
+     separators or host. Read code that assembles hosts at run time. Check new
+     paths on listed hosts. Look closely at unusual punctuation in or just
+     after a host. The scan reads common written forms, and a crafted URL
+     can still pass. Add a host only after you know why the skill uses it.
+     [Integrity tests](tests/test_integrity.py)
    - Text that asks the agent to skip a confirmation, hide output from the
      user, stay quiet about a step, or turn off a check or permission prompt.
    - Writes to files used in later sessions, such as instruction, memory or
      settings files, hook or MCP configuration, and shell profiles.
+   - Reads of credentials, keys, environment files or other private data, and
+     any step that puts user data into a request, a commit, an issue or a message.
    - Instructions fetched at run time. Look for steps that tell the agent
      to download text and follow it.
 
 3. If a finding has no good reason, keep the old pin or leave the new skill out.
    If the change looks malicious, also report it to the upstream project.
    [Security policy](SECURITY.md)
-4. Update the skill's row when what it runs, fetches, sends or writes changes.
+4. Update the skill's row and detail notes when what it runs, fetches, sends
+   or writes changes.
    [What each skill runs, fetches, sends and writes](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes)
 5. In the pull request, state which pins you compared, say that you read the
-   change, and report what you found for each of the five points. For a new
-   skill, give the source revision you reviewed.
+   change, and report what you found for each of the six points. For a new
+   skill, give the source revision you reviewed. For a new skill copied from
+   a public repository, add the source and commit to `SOURCES` and cite the
+   same commit in [Bundled materials](docs/references.md#bundled-materials).
+   Stage the new skill files and run `python3 .github/scripts/check_upstream.py --write`.
+   After regenerating the manifest, read its diff. Name each file that lost
+   its row and say why.
 
 For pin and manifest changes, see [Run the checks](#run-the-checks).
 
 Use the same review for upstream text you bring in again for `drawio`,
-`reflect`, `ub-mode` or `verification-planning`. Of these four skills,
-`SOURCES` lists only the `drawio` schema.
+`reflect`, `ub-mode`, `verification-planning` or `guidelines/AGENTS.md`.
+Among these, `SOURCES` lists only the `drawio` schema.
 [Bundled materials](docs/references.md#bundled-materials)
 
 ## Vocabulary
@@ -215,21 +234,23 @@ why in the pull request.
   entries and paths under the client folders and `.github/`.
 - `RESOURCE_HOSTS` lists permitted hosts. Remote scripts also need an
   `integrity` attribute, as do links that preload scripts.
-- `SKILL_URL_HOSTS` lists the hosts of URLs with the scheme `http`, `https`,
-  `ws`, `wss` or `ftp` in each skill's tracked text files. It also lists
-  hosts of scheme-relative URLs directly after a quote, a backtick, `(` or
-  `=`. Each listed host must still be named by that skill. Add a host only
-  after you know why the skill names it.
+- `SKILL_URL_HOSTS` lists the URL hosts each skill's tracked text files name.
+  Write each host in lower case without a port, user name, brackets or
+  trailing dot, for example `localhost` or `::1`. Each listed host must
+  still be named by that skill.
 - `SKILL_URL_ALLOWLIST` records exceptions for unreadable URL hosts by path,
   rule and exact count. Each entry requires an upstream manifest row.
+  The count records how many occurrences the exception covers without
+  identifying them.
+  When a file with an exception changes, read every unreadable URL in it again.
 - `IMPORT_EXCEPTIONS` lists import exceptions by path.
 
 The command scan prompts a review of each new occurrence it recognizes,
 and a passing scan can still leave other command forms for review.
-The URL host inventory names the host of a URL written out in an inline
-`fetch()`, an inline `import()` or a CSS `@import`. It checks host names
-only. Review what listed hosts serve. The markup check requires an
-`integrity` attribute only for remote scripts and script preloads.
+The markup check requires an `integrity` attribute only for remote scripts
+and script preloads. The text scans skip a `.png` file if it starts with the
+PNG signature and contains a NUL byte. Open each new or changed image as
+part of review.
 For the URL forms to check by hand, see
 [Review an upstream update](#review-an-upstream-update).
 The Python policy is a review aid for direct forms such as imports and calls.

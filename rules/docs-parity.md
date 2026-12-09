@@ -3,6 +3,7 @@ description: Editing README or docs that describe client support (honest per-cli
 globs:
   - "README.md"
   - "CONTRIBUTING.md"
+  - "SECURITY.md"
   - "docs/**"
   - "hooks/README.md"
 ---

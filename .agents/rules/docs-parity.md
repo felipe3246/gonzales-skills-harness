@@ -1,7 +1,7 @@
 ---
 trigger: glob
 description: "Editing README or docs that describe client support (honest per-client parity)."
-globs: "README.md, CONTRIBUTING.md, docs/**, hooks/README.md"
+globs: "README.md, CONTRIBUTING.md, SECURITY.md, docs/**, hooks/README.md"
 ---
 
 <!-- Generated from rules/docs-parity.md by scripts/sync_project_configs.py. Edit the source and re-run the script. -->

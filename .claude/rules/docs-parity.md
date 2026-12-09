@@ -2,6 +2,7 @@
 paths:
   - "README.md"
   - "CONTRIBUTING.md"
+  - "SECURITY.md"
   - "docs/**"
   - "hooks/README.md"
 ---
