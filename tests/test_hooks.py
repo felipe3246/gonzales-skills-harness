@@ -1544,7 +1544,7 @@ class InstallerTest(TempDirTest):
 
         def intruder(target):
             if target == claude:
-                shutil.rmtree(root)
+                root.rename(root.with_name("moved-harness"))
                 root.mkdir()
                 raise OSError("disk full")
 

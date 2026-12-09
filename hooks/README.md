@@ -343,6 +343,8 @@ The "already warned" marker is created with
 
 ## Known limitations
 
+- On file systems that reuse inode numbers, installer rollback can remove an empty
+  folder that another process recreated.
 - **Codex:**
   - In Codex a hook runs only after you review and trust it in `/hooks`, and
     again whenever its definition changes. Codex documents a new review after
