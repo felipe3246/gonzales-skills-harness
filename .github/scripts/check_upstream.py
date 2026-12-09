@@ -122,8 +122,13 @@ def tracked_skill_hashes():
 
 def download_archive(owner_repo, ref):
     url = f"https://codeload.github.com/{owner_repo}/tar.gz/{ref}"
-    with urlopen(url, timeout=30) as response:
-        return response.read()
+    for attempt in range(2):
+        try:
+            with urlopen(url, timeout=30) as response:
+                return response.read()
+        except (OSError, HTTPException):
+            if attempt == 1:
+                raise
 
 
 def pinned_rows(local_hashes):

@@ -18,7 +18,7 @@ import tarfile
 import tempfile
 import unicodedata
 import unittest
-from unittest.mock import Mock, patch
+from unittest.mock import Mock, call, patch
 from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
@@ -28,6 +28,22 @@ MANIFEST = "tests/data/upstream-identical.tsv"
 REFERENCES = "docs/references.md"
 UPSTREAM_CHECKER = ".github/scripts/check_upstream.py"
 PIN_LOCATION = f"See SOURCES and TAGS in {UPSTREAM_CHECKER}."
+TRACKED_TOP_LEVEL = {
+    ".agents", ".claude", ".codex", ".github", ".gitignore", ".kiro", "AGENTS.md",
+    "CONTRIBUTING.md", "LICENSE", "README.md", "agents", "docs", "guidelines",
+    "hooks", "rules", "scripts", "setup.sh", "skills", "tests",
+}
+PROJECT_HOOK_FILES = (
+    ".agents/hooks.json", ".claude/settings.json", ".codex/hooks.json",
+    ".kiro/hooks/gonzales-harness-project.json",
+)
+TRACKED_CONFIG_PATHS = {
+    *PROJECT_HOOK_FILES,
+    ".agents/agents/", ".agents/rules/", ".agents/skills/",
+    ".claude/agents/", ".claude/rules/", ".claude/skills/", ".codex/agents/",
+    ".kiro/agents/", ".kiro/skills/", ".kiro/steering/",
+    UPSTREAM_CHECKER, ".github/workflows/ci.yml", ".github/workflows/upstream.yml",
+}
 UNCHANGED_COPIES = {
     "skills/frontend-design/SKILL.md",
     "skills/drawio/references/mxfile.xsd",
@@ -37,7 +53,7 @@ PAYLOAD_DIRS = ("skills", "hooks", "agents", "guidelines", "scripts")
 COPIED_DIRS = ("skills", "agents", "hooks")
 SKILL_LINK_DIRS = (".claude/skills", ".agents/skills", ".kiro/skills")
 COPY_EXCLUDES = {".DS_Store", "__pycache__"}
-BINARY_EXTENSIONS = {".png"}
+BINARY_SIGNATURES = {".png": b"\x89PNG\r\n\x1a\n"}
 EXECUTABLES = {
     "setup.sh",
     "scripts/sync_project_configs.py",
@@ -53,7 +69,8 @@ UNICODE_ALLOWLIST = (
 )
 HIDDEN_CODEPOINTS = {
     0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, *range(0x180B, 0x1810), 0x3164, 0xFFA0,
-    *range(0xE0100, 0xE01F0),
+    0x2065, 0x2800, 0x16FE4, *range(0xFFF0, 0xFFF9), *range(0xFDD0, 0xFDF0),
+    0xFFFE, 0xFFFF, *range(0xE0080, 0xE1000),
 }
 TEXT_EMOJI_BASES = set("#*0123456789\u203c\u2049\u2139\u3030\u303d")
 COMMAND_ALLOWLIST = (
@@ -78,55 +95,55 @@ IMPORT_EXCEPTIONS = {
     "skills/skill-creator/scripts/quick_validate.py": {"yaml"},
     "tests/test_agents.py": {"yaml"},
 }
+PYTHON_SHEBANG = re.compile(r"\A#!(?:[^\n]*[/ \t])?python(?:[0-9]+(?:\.[0-9]+)*)?(?=[ \t\r\n]|$)")
 SHELL_SPACE = r"(?:[ \t]|\\\r?\n)"
-DOWNLOAD = r"\b(?:curl|wget)\b"
-COMMAND_PATH = r"(?:[\w.~+/-]*/)?"
-INTERPRETER = rf"{COMMAND_PATH}(?:sh|bash|zsh|dash|ksh|python3?)(?![\w.-])"
 SHELL_ESCAPE = r"\\(?:[^\r\n]|\r?\n)"
 SHELL_QUOTED = rf"""(?:'[^'\r\n]*'|"(?:[^"\\\r\n]|{SHELL_ESCAPE})*")"""
 SHELL_VALUE = rf"""(?:{SHELL_QUOTED}|[^"' \t\r\n\\|;&]+)"""
-ASSIGNMENT = rf"[A-Za-z_]\w*=(?:{SHELL_VALUE})?"
-WRAPPER_COMMAND = rf"{COMMAND_PATH}(?:sudo|env){SHELL_SPACE}+"
-WRAPPER_OPTION = (rf"-[\w-]+(?:={SHELL_VALUE}|"
-                  rf"{SHELL_SPACE}+(?!-|[A-Za-z_]\w*=|{WRAPPER_COMMAND}){SHELL_VALUE})?")
-WRAPPER = rf"{WRAPPER_COMMAND}(?:(?:{WRAPPER_OPTION}|{ASSIGNMENT}){SHELL_SPACE}+)*"
-PIPE = r"\|(?!\|)"
-PIPE_ARGUMENTS = rf"""(?:{SHELL_QUOTED}|{SHELL_ESCAPE}|[^"'|\\\r\n;&])*"""
+COMMAND_OPTION = rf"-[\w-]+(?:={SHELL_VALUE}|{SHELL_SPACE}+(?!-){SHELL_VALUE})?"
+COMMAND_GAP = rf"{SHELL_SPACE}+(?:{COMMAND_OPTION}{SHELL_SPACE}+)*"
+DECODE_FLAG = r"(?:--decode|-[A-Za-z]*[dD][A-Za-z]*)(?![\w-])"
 COMMAND_PATTERNS = (
-    ("download piped to shell",
-     re.compile(rf"{DOWNLOAD}{PIPE_ARGUMENTS}{PIPE}(?:{PIPE_ARGUMENTS}{PIPE})*"
-                rf"{SHELL_SPACE}*(?:{ASSIGNMENT}{SHELL_SPACE}+)*(?:{WRAPPER})*{INTERPRETER}")),
-    ("download run through substitution",
-     re.compile(rf"(?<![\w./$-])(?:(?:{INTERPRETER}{SHELL_SPACE}+-[A-Za-z]*c|eval)"
-                rf"{SHELL_SPACE}+[\"']?\$\(|(?:{INTERPRETER}|source|\.){SHELL_SPACE}+<\()"
-                rf"{SHELL_SPACE}*{DOWNLOAD}")),
-    ("base64 decode", re.compile(r"\bbase64[ \t]+(?:-[a-zA-Z]*[dD][a-zA-Z]*|--decode)(?![\w-])")),
+    ("download tool",
+     re.compile(r"\b(?:curl|wget|iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b", re.IGNORECASE)),
+    ("base64 decode", re.compile(rf"\b(?:openssl{COMMAND_GAP})?base64{COMMAND_GAP}{DECODE_FLAG}")),
+    ("openssl decode", re.compile(rf"\bopenssl{COMMAND_GAP}enc{COMMAND_GAP}{DECODE_FLAG}")),
+    ("base64.decodebytes", re.compile(r"\bbase64\.decodebytes\b")),
+    ("Buffer.from base64", re.compile(r"""\bBuffer\.from[ \t]*\([^;\n]*?,[ \t]*(['"])base64\1""")),
     ("b64decode", re.compile(r"b64decode\b")),
     ("atob", re.compile(r"\batob[ \t]*\(")),
-    ("npm install", re.compile(r"\bnpm[ \t]+(?:i|install|ci)\b")),
-    *((f"{command} add", re.compile(rf"\b{command}[ \t]+add\b"))
-      for command in ("uv", "yarn", "pnpm", "bun")),
-    *((command, re.compile(rf"\b{command}(?![\w-])")) for command in ("npx", "uvx")),
-    ("pipx run", re.compile(r"\bpipx[ \t]+run\b")),
-    ("git clone", re.compile(r"\bgit[ \t]+clone\b")),
+    *((command, re.compile(rf"\b{command}(?![\w-])")) for command in ("npx", "uvx", "bunx")),
+    *((command, re.compile(rf"\b{COMMAND_GAP.join(command.split())}\b"))
+      for command in ("pnpm dlx", "yarn dlx", "npm exec", "pipx run", "uv run", "uv tool run",
+                      "go run", "deno run", "docker run", "docker pull", "git clone", "gh repo clone")),
 )
 INSTALL_COMMAND = re.compile(
-    r"\b(uv[ \t]+(?:pip|tool|python)|pip3?|pipx|brew|apt(?:-get)?|gem|cargo|go|playwright)"
-    r"[ \t]+install\b"
+    rf"\b(?:(?P<uv>uv){COMMAND_GAP}(?:(?:pip|tool|python){COMMAND_GAP})?|"
+    rf"(?P<yarn>yarn){COMMAND_GAP}(?:global{COMMAND_GAP})?|"
+    rf"(?P<tool>pip3?|pipx|npm|pnpm|bun|brew|apt(?:-get)?|gem|cargo|go|playwright){COMMAND_GAP})"
+    r"(?P<verb>install|i|ci|add)\b"
 )
 RESOURCE_ATTRIBUTES = {
     "script": ("src", "href", "xlink:href"),
     "link": ("href",),
     "img": ("src", "srcset"),
     "iframe": ("src",),
+    "base": (),
+    "object": ("data",),
+    "embed": ("src",),
+    "source": ("src",),
+    "video": ("src",),
+    "audio": ("src",),
+    "use": ("href", "xlink:href"),
+    "image": ("href", "xlink:href"),
 }
-RESOURCE_TAG = re.compile(r"<(?:script|link|img|iframe)\b", re.IGNORECASE)
+RESOURCE_TAG = re.compile(rf"<(?:{'|'.join(RESOURCE_ATTRIBUTES)})\b", re.IGNORECASE)
 RESOURCE_HOSTS = {"fonts.googleapis.com", "fonts.gstatic.com", "cdn.sheetjs.com"}
 SRI_HASH = re.compile(r"sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}")
 ASCII_WHITESPACE = " \t\r\n\f\v"
 RAW_GITHUB_URL = re.compile(
-    r"""(?<![\w.-])(?:https?://|//)?(?:raw\.githubusercontent\.com(?::[0-9]+)?/[\w.-]+/[\w.-]+/"""
-    r"""|(?:www\.)?github\.com(?::[0-9]+)?/[\w.-]+/[\w.-]+/raw/)([^/\s<>"'()\[\]`?#]+)/""",
+    r"""(?<![\w.-])(?:https?://|//)?(?:raw\.github(?:usercontent)?\.com\.?(?::[0-9]+)?/+[\w.%$-]+/+[\w.%$-]+/+"""
+    r"""|(?:www\.)?github\.com\.?(?::[0-9]+)?/+[\w.%$-]+/+[\w.%$-]+/+raw/+)([^/\s<>"'()\[\]`?#]+)""",
     re.IGNORECASE,
 )
 BASH_ALLOWLIST = ()
@@ -143,8 +160,14 @@ BASH_PATTERNS = (
     ("negative array index", re.compile(r"\b[A-Za-z_]\w*\[[ \t]*-[0-9]+[ \t]*\]")),
 )
 WORKFLOW_FIELD = re.compile(
-    r"""^ *(?:- +)?(?P<field>(?P<quote>['"]?)(?P<key>[\w-]+)(?P=quote))[ \t]*:[ \t]*(?P<value>.*)$"""
+    r"""^ *(?:- +)?(?P<field>(?P<quote>['"]?)(?P<key>[\w-]+)(?P=quote)) *: *(?P<value>.*)$"""
 )
+WORKFLOW_NAME = re.compile(r"""(['"]?)[\w-]+\1""")
+WORKFLOW_LIST_ITEM = re.compile(
+    r"""^ *- +(?:'(?:[^'\\\t]|'')*'|"[^"\\\t]*"|(?!.*:(?:[ \t]|$))[^?!&*\\\t'"\[\]{}]+)$"""
+)
+WORKFLOW_QUOTED = r"""(?:'(?:[^']|'')*'|"(?:[^"\\]|\\.)*")"""
+WORKFLOW_COMMENT = re.compile(rf"""{WORKFLOW_QUOTED}|(?P<comment>(?<!\S)#)""")
 WORKFLOW_COMMIT_REF = re.compile(r"[^@\s]+@[0-9a-fA-F]{40}")
 WORKFLOW_TRIGGER = re.compile(
     r"""(?:^|[\[{,]|^- +)[ \t]*(['"]?)(pull_request_target|workflow_run)\1(?=[ \t]*(?:[:,}\]]|$))"""
@@ -152,8 +175,7 @@ WORKFLOW_TRIGGER = re.compile(
 WORKFLOW_FLOW_END = {"[": "]", "{": "}"}
 WORKFLOW_FLOW_START = re.compile(r"(?:[&!]\S+[ \t]+)*[\[{]")
 WORKFLOW_FLOW_TOKEN = re.compile(
-    r"""(?P<uses>(?P<quote>['"]?)uses(?P=quote))[ \t]*:|"""
-    r"""'(?:[^']|'')*'|"(?:[^"\\]|\\.)*"|[][{},:'"]|[^\s\[\]{},:]+"""
+    rf"""{WORKFLOW_QUOTED}|[][{{}},:'"]|[^\s\[\]{{}},:'"]+"""
 )
 
 
@@ -185,7 +207,8 @@ def count_problems(hits, allowlist, label=str):
 def text_payload(path, data):
     nul = data.find(b"\0")
     if nul != -1:
-        if Path(path).suffix.lower() in BINARY_EXTENSIONS:
+        signature = BINARY_SIGNATURES.get(Path(path).suffix.lower())
+        if signature and data.startswith(signature):
             return None, None
         prefix = data[:nul].decode("utf-8", errors="replace")
         return None, problem(path, "NUL is only allowed in approved binary files",
@@ -298,6 +321,10 @@ def manifest_source_problems(text, references, upstream):
                                     f"in {REFERENCES}. {PIN_LOCATION}"))
     problems.extend(problem(path, "unchanged copy must be in the manifest")
                     for path in sorted(UNCHANGED_COPIES - paths))
+    for name, allowlist in (("COMMAND_ALLOWLIST", COMMAND_ALLOWLIST),
+                            ("UNICODE_ALLOWLIST", UNICODE_ALLOWLIST)):
+        problems.extend(problem(path, f"{name} path must be in the upstream manifest")
+                        for path in sorted({entry[0] for entry in allowlist} - paths))
     return problems
 
 
@@ -307,7 +334,7 @@ def hidden_characters(path, text):
         for column, char in enumerate(content, 1):
             category = unicodedata.category(char)
             code = ord(char)
-            if (category in {"Cf", "Co", "Cs"} or (category == "Cc" and char not in "\t\r")
+            if (category in {"Cf", "Co", "Cs", "Zl", "Zp"} or (category == "Cc" and char not in "\t\r")
                     or code in HIDDEN_CODEPOINTS
                     or (0xFE00 <= code <= 0xFE0F and previous_category not in {"So", "Sm"}
                         and not (code >= 0xFE0E and previous_char in TEXT_EMOJI_BASES))):
@@ -323,7 +350,8 @@ def unicode_problems(payloads, allowlist):
             problems.append(error)
         if text is not None:
             hits.extend(hidden_characters(path, text))
-    return problems + count_problems(hits, allowlist, lambda code: f"hidden Unicode U+{code:04X}")
+    return problems + count_problems(hits, allowlist,
+                                    lambda code: f"hidden Unicode U+{code:04X} (see UNICODE_ALLOWLIST)")
 
 
 def path_set_problems(actual, expected, label):
@@ -331,13 +359,24 @@ def path_set_problems(actual, expected, label):
             + [problem(path, f"expected {label}") for path in sorted(expected - actual)])
 
 
+def tracked_layout_problems(tracked):
+    roots = {path.split("/", 1)[0] for path in tracked}
+    config_roots = {path.split("/", 1)[0] for path in TRACKED_CONFIG_PATHS}
+    prefixes = tuple(path for path in TRACKED_CONFIG_PATHS if path.endswith("/"))
+    configs = {path for path in tracked if path.split("/", 1)[0] in config_roots
+               and not path.startswith(prefixes)}
+    return (path_set_problems(roots, TRACKED_TOP_LEVEL, "tracked path (see TRACKED_TOP_LEVEL)")
+            + path_set_problems(configs, TRACKED_CONFIG_PATHS.difference(prefixes),
+                                "tracked path (see TRACKED_CONFIG_PATHS)"))
+
+
 def git_mode_problems(entries, executable_heads, expected):
     problems = [problem(path, f"unsupported Git mode {mode}") for path, mode in entries
                 if mode not in {"100644", "100755", "120000"}]
     executables = {path for path, mode in entries if mode == "100755"}
-    problems.extend(path_set_problems(executables, expected, "executable"))
-    problems.extend(problem(path, "executable must start with #!") for path in sorted(executables)
-                    if executable_heads.get(path) != b"#!")
+    problems.extend(path_set_problems(executables, expected, "executable (see EXECUTABLES)"))
+    problems.extend(problem(path, "executable must start with #! (see EXECUTABLES)")
+                    for path in sorted(executables) if executable_heads.get(path) != b"#!")
     return problems
 
 
@@ -412,7 +451,9 @@ def python_call_hits(tree):
                     modules[name.asname or name.name] = name.name
         elif isinstance(node, ast.ImportFrom) and not node.level and node.module in FORBIDDEN_MODULE_CALLS:
             for name in node.names:
-                if name.name in FORBIDDEN_MODULE_CALLS[node.module]:
+                if name.name == "*":
+                    yield node, f"wildcard import from {node.module} is forbidden"
+                elif name.name in FORBIDDEN_MODULE_CALLS[node.module]:
                     bare_calls[name.asname or name.name] = f"{node.module}.{name.name}"
     for node in ast.walk(tree):
         if isinstance(node, ast.Call):
@@ -440,6 +481,9 @@ def imported_modules(tree):
                     yield node, f"urllib.{name.name}"
             elif node.module:
                 yield node, node.module
+        elif (isinstance(node, ast.Attribute) and node.attr == "request"
+              and isinstance(node.value, ast.Name) and node.value.id == "urllib"):
+            yield node, "urllib.request"
 
 
 def stdlib_modules(names):
@@ -457,7 +501,8 @@ def python_import_hits(tree, path, stdlib, local_modules):
         root = module.split(".", 1)[0]
         network = root in NETWORK_MODULES or module == "urllib.request"
         if offline and network:
-            yield node, "network import is forbidden"
+            yield node, ("network access via urllib.request is forbidden" if isinstance(node, ast.Attribute)
+                         else "network import is forbidden")
         elif stdlib is not None and root not in stdlib and module not in local_modules:
             yield node, "import must be standard library or a local module"
     for module in sorted(exceptions - used):
@@ -487,9 +532,11 @@ def download_problems(sources, allowlist):
     for path, text in sources:
         hits.extend((path, rule, *location(text, match.start()))
                     for rule, pattern in COMMAND_PATTERNS for match in pattern.finditer(text))
-        hits.extend((path, f"{match[1].split()[0]} install", *location(text, match.start()))
-                    for match in INSTALL_COMMAND.finditer(text))
-    return count_problems(hits, allowlist)
+        for match in INSTALL_COMMAND.finditer(text):
+            tool = match["tool"] or match["uv"] or match["yarn"]
+            verb = "add" if match["verb"] == "add" else "install"
+            hits.append((path, f"{tool} {verb}", *location(text, match.start())))
+    return count_problems(hits, allowlist, lambda rule: f"{rule} (see COMMAND_ALLOWLIST)")
 
 
 class _StartTagFound(Exception):
@@ -499,25 +546,18 @@ class _StartTagFound(Exception):
 class ResourceParser(HTMLParser):
     def __init__(self):
         super().__init__()
-        self.resources = []
+        self.tag = None
+        self.attributes = {}
 
     def handle_starttag(self, tag, attributes):
-        if self.getpos() != (1, 0):
-            raise _StartTagFound
-        # For duplicate attributes, HTML uses the first value.
-        attrs = dict(reversed(attributes))
-        for attr in RESOURCE_ATTRIBUTES.get(tag, ()):
-            value = attrs.get(attr)
-            if not value:
-                continue
-            urls = [value]
-            if attr == "srcset":
-                urls = [candidate.split()[0] for candidate in value.split(",") if candidate.strip()]
-            self.resources.extend((tag, url, attrs.get("integrity")) for url in urls)
+        if self.getpos() == (1, 0):
+            self.tag = tag
+            # For duplicate attributes, HTML uses the first value.
+            self.attributes = dict(reversed(attributes))
         raise _StartTagFound
 
 
-def resource_problems(path, tag, url, integrity, line, column):
+def resource_problems(path, url, integrity, script, script_preload, line, column):
     url = url.strip(ASCII_WHITESPACE).replace("\\", "/")
     try:
         address = urlsplit(url)
@@ -530,10 +570,33 @@ def resource_problems(path, tag, url, integrity, line, column):
         return
     if address.hostname and address.hostname not in RESOURCE_HOSTS:
         yield problem(path, "remote resource host is not approved", line, column)
-    if (tag == "script" and address.hostname
+    if ((script_preload or script and address.hostname)
             and not any(SRI_HASH.fullmatch(token) for token in (integrity or "").split())):
-        rule = "remote script requires a SHA-256, SHA-384 or SHA-512 integrity attribute"
+        resource = "script preload" if script_preload else "remote script"
+        rule = f"{resource} requires a SHA-256, SHA-384 or SHA-512 integrity attribute"
         yield problem(path, rule, line, column)
+
+
+def tag_problems(path, tag, attrs, line, column):
+    if tag == "base" and "href" in attrs:
+        yield problem(path, "base href is forbidden", line, column)
+    if tag == "iframe" and "srcdoc" in attrs:
+        yield problem(path, "iframe srcdoc is forbidden", line, column)
+    rel = (attrs.get("rel") or "").lower().split()
+    script_preload = tag == "link" and (
+        "modulepreload" in rel or "preload" in rel and (attrs.get("as") or "").lower() == "script"
+    )
+    for attr in RESOURCE_ATTRIBUTES.get(tag, ()):
+        value = attrs.get(attr)
+        if not value:
+            continue
+        urls = [value]
+        if attr == "srcset":
+            urls = [candidate.split()[0] for candidate in value.split(",") if candidate.strip()]
+        for url in urls:
+            yield from resource_problems(
+                path, url, attrs.get("integrity"), tag == "script", script_preload, line, column
+            )
 
 
 def html_problems(path, text):
@@ -544,9 +607,7 @@ def html_problems(path, text):
         try:
             parser.feed(text[match.start():])
         except _StartTagFound:
-            line, column = location(text, match.start())
-            problems.extend(error for tag, url, integrity in parser.resources
-                            for error in resource_problems(path, tag, url, integrity, line, column))
+            problems.extend(tag_problems(path, parser.tag, parser.attributes, *location(text, match.start())))
     return problems
 
 
@@ -569,7 +630,8 @@ def workflow_lines(text):
         indent = len(raw) - len(raw.lstrip(" "))
         if block_indent >= 0 and indent > block_indent:
             continue
-        line = re.split(r"(?:^|[ \t])#", raw, maxsplit=1)[0].rstrip()
+        line = next((raw[:match.start()] for match in WORKFLOW_COMMENT.finditer(raw)
+                     if match["comment"]), raw).rstrip()
         if line:
             field = WORKFLOW_FIELD.fullmatch(line)
             block_indent = (field.start("field") if field and
@@ -589,45 +651,46 @@ def workflow_children(lines, start, parent_indent):
             yield entry
 
 
-def workflow_flow_uses(lines):
-    """Locate flow-style uses keys without interpreting their values."""
+def workflow_flow_problems(path, number, line, offset):
+    """Check a same-line flow collection with simple keys and scalar tokens."""
+    opening = WORKFLOW_FLOW_START.match(line, offset)
+    if not opening:
+        return
+    tokens = list(WORKFLOW_FLOW_TOKEN.finditer(line, opening.end() - 1))
     closers = []
-    previous = ""
-    for number, _, line, field in lines:
-        offset = 0
-        if not closers:
-            value_start = field.start("value") if field else re.match(r" *(?:- +)?", line).end()
-            start = WORKFLOW_FLOW_START.match(line, value_start)
-            if not start:
-                continue
-            offset = start.end() - 1
-        for match in WORKFLOW_FLOW_TOKEN.finditer(line, offset):
-            token = match[0]
-            if token in WORKFLOW_FLOW_END:
-                closers.append(WORKFLOW_FLOW_END[token])
-            elif token == closers[-1]:
-                closers.pop()
-                if not closers:
-                    break
-            elif match["uses"] and previous in {"[", "{", ","}:
-                yield number, match.start("uses") + 1
-            previous = token
-
-
-def unreadable_workflow_triggers(value):
-    if value.startswith(("&", "*", "!", "|", ">")):
-        return True
-    if value[:1] in WORKFLOW_FLOW_END:
-        tokens = [match[0] for match in WORKFLOW_FLOW_TOKEN.finditer(value)]
-        return ("'" in tokens or '"' in tokens or
-                any(tokens.count(start) != tokens.count(end)
-                    for start, end in WORKFLOW_FLOW_END.items()))
-    return False
+    for index, match in enumerate(tokens):
+        token = match[0]
+        if token in WORKFLOW_FLOW_END:
+            closers.append(WORKFLOW_FLOW_END[token])
+        elif token in ("]", "}"):
+            if token != closers.pop():
+                break
+            if not closers:
+                if index == len(tokens) - 1:
+                    return
+                break
+        elif (token in ("'", '"') or token.startswith(("?", "&", "!", "*"))
+              or token.startswith('"') and "\\" in token):
+            yield problem(path, "unsupported workflow YAML syntax", number, match.start() + 1)
+            return
+        elif index + 1 < len(tokens) and tokens[index + 1][0] == ":":
+            key = token.strip("'\"")
+            rules = {
+                "uses": "workflow uses must be written as a block mapping key",
+                "permissions": "workflow permissions are allowed only at the top level",
+            }
+            rule = rules.get(key)
+            if (key == "secrets" and index + 2 < len(tokens)
+                    and tokens[index + 2][0].strip("'\"") == "inherit"):
+                rule = "workflow secrets must not use inherit"
+            if rule:
+                yield problem(path, rule, number, match.start() + 1)
+    yield problem(path, "workflow flow collection must close on the same line", number, opening.end())
 
 
 def workflow_trigger_problems(path, number, field, children):
     value = field["value"]
-    if unreadable_workflow_triggers(value):
+    if value and value[:1] not in WORKFLOW_FLOW_END and not WORKFLOW_NAME.fullmatch(value):
         yield problem(path, "use a plain event or a block list or map for workflow triggers",
                       number, field.start("value") + 1)
         return
@@ -637,6 +700,27 @@ def workflow_trigger_problems(path, number, field, children):
     for line, margin, event in events:
         for match in WORKFLOW_TRIGGER.finditer(event):
             yield problem(path, "forbidden workflow trigger", line, margin + match.start(2) + 1)
+
+
+def workflow_permission_problems(path, number, field, children):
+    """Require a top-level mapping whose scope values are read or none."""
+    value = field["value"]
+    header = "workflow must declare a top-level permissions block"
+    scope_rule = "workflow permission scopes must be read or none"
+    if value:
+        if not (value.startswith("{") and value.endswith("}")):
+            yield problem(path, f"{header} with read or none values", number)
+            return
+        mapping = value[1:-1].strip()
+        scopes = ((number, 1, WORKFLOW_FIELD.fullmatch(scope.strip()))
+                  for scope in mapping.split(",") if mapping)
+    else:
+        if not children:
+            yield problem(path, header, number)
+        scopes = ((line, indent + 1, item) for line, indent, _, item in children)
+    for line, column, item in scopes:
+        if not item or item["value"].strip("'\"") not in {"read", "none"}:
+            yield problem(path, scope_rule, line, column)
 
 
 def workflow_reference_problem(ref):
@@ -668,26 +752,38 @@ def checkout_credentials_disabled(lines, index, field_indent):
 
 
 def workflow_problems(path, text):
-    """Check block-style fields and short trigger lists and report unsupported forms."""
+    """Check a subset of workflow YAML and report lines outside that subset."""
     lines = list(workflow_lines(text))
-    flow_uses = list(workflow_flow_uses(lines))
-    flow_uses_lines = {line for line, _ in flow_uses}
-    problems = [problem(path, "workflow uses must be written as a block mapping key", line, column)
-                for line, column in flow_uses]
+    problems = []
     has_permissions = False
-    for index, (number, _, _, field) in enumerate(lines):
+    for index, (number, margin, line, field) in enumerate(lines):
+        offset = field.start("value") if field else re.match(r" *(?:- +)?", line).end()
+        flow = list(workflow_flow_problems(path, number, line, offset))
+        problems.extend(flow)
         if not field:
+            if not flow and not WORKFLOW_LIST_ITEM.fullmatch(line):
+                problems.append(problem(path, "unsupported workflow YAML syntax", number, margin + 1))
             continue
         key, value = field.group("key", "value")
         indent = field.start("field")
-        if key == "permissions" and indent == 0:
-            has_permissions = ((value.startswith("{") and value.endswith("}")) or
-                               (not value and any(item for _, _, _, item in
-                                                  workflow_children(lines, index, 0))))
-        elif key == "on" and indent == 0:
+        if key == "permissions":
+            if indent:
+                problems.append(problem(path, "workflow permissions are allowed only at the top level",
+                                        number, indent + 1))
+            else:
+                if has_permissions:
+                    problems.append(problem(path, "duplicate top-level permissions block", number))
+                has_permissions = True
+                problems.extend(workflow_permission_problems(
+                    path, number, field, list(workflow_children(lines, index, 0))
+                ))
+        elif key == "on" and indent == 0 and not flow:
             problems.extend(workflow_trigger_problems(path, number, field,
                                                       workflow_children(lines, index, 0)))
-        elif key == "uses" and number not in flow_uses_lines:
+        elif key == "secrets" and value and not value.startswith("{"):
+            problems.append(problem(path, "workflow secrets must use a mapping and cannot inherit",
+                                    number, indent + 1))
+        elif key == "uses":
             ref = value.strip("'\"")
             reason = workflow_reference_problem(ref)
             if reason:
@@ -714,7 +810,7 @@ def git_output(root, *args):
 
 def git_entries(root):
     if not (root / ".git").exists():
-        raise unittest.SkipTest("No .git entry in source export; tracked file checks require Git")
+        raise unittest.SkipTest("No .git entry in source export: ten tracked-file checks did not run")
     stdout, stderr = git_output(root, "rev-parse", "--show-toplevel")
     top_level = os.fsdecode(stdout.removesuffix(b"\n"))
     if not top_level or Path(top_level).resolve() != root.resolve():
@@ -750,10 +846,14 @@ class TrackedIntegrityTests(unittest.TestCase):
 
     def text_sources(self, include):
         for path, data in self.payloads(include):
-            text, error = text_payload(path, data)
-            self.assertIsNone(error, error)
+            # The tracked text check reports invalid payloads. Scan the other files too.
+            text, _ = text_payload(path, data)
             if text is not None:
                 yield path, text
+
+    def python_sources(self, include):
+        return ((path, text) for path, text in self.text_sources(include)
+                if path.endswith(".py") or PYTHON_SHEBANG.match(text))
 
     def test_tracked_text_is_utf8_without_hidden_unicode(self):
         self.assertEqual(unicode_problems(self.payloads(lambda _: True), UNICODE_ALLOWLIST), [])
@@ -771,18 +871,19 @@ class TrackedIntegrityTests(unittest.TestCase):
         skills = {path.name for path in (ROOT / "skills").iterdir() if path.is_dir()}
         self.assertEqual(symlink_mode_problems(self.entries, skills), [])
 
-    def test_files_copied_from_packaged_directories_are_tracked(self):
-        self.assertEqual(untracked_payload_problems(ROOT, self.tracked), [])
+    def test_copied_files_are_tracked_and_tracked_paths_follow_layout(self):
+        self.assertEqual(untracked_payload_problems(ROOT, self.tracked)
+                         + tracked_layout_problems(self.tracked), [])
 
     def test_python_does_not_call_dynamic_execution_or_shell(self):
-        sources = self.text_sources(lambda path: path.endswith(".py") and not path.startswith("tests/"))
+        sources = self.python_sources(lambda path: not path.startswith("tests/"))
         self.assertEqual([error for path, text in sources
                           for error in python_call_problems(path, text)], [])
 
     def test_python_imports_follow_payload_and_test_policy(self):
         stdlib = stdlib_modules(getattr(sys, "stdlib_module_names", None))
         folders = ("hooks/", "scripts/", "skills/", "tests/")
-        sources = dict(self.text_sources(lambda path: path.startswith(folders) and path.endswith(".py")))
+        sources = dict(self.python_sources(lambda path: path.startswith(folders)))
         paths = sorted(sources.keys() | IMPORT_EXCEPTIONS.keys())
         self.assertEqual([error for path in paths for error in python_import_problems(
             path, sources.get(path, ""), stdlib, local_python_modules(path, self.tracked)
@@ -822,6 +923,24 @@ class TrackedIntegrityTests(unittest.TestCase):
 
 
 class PayloadIntegrityTests(unittest.TestCase):
+    def test_project_hook_files_match_fresh_install(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary).resolve()
+            home, temp, project = (root / name for name in ("home", "tmp", "project"))
+            for folder in (home, temp, project):
+                folder.mkdir()
+            result = subprocess.run(
+                [sys.executable, "-B", "hooks/install_hooks.py", "--client", "all",
+                 "--project", str(project)],
+                cwd=ROOT, env={"HOME": str(home), "TMPDIR": str(temp), "PATH": os.defpath},
+                capture_output=True, text=True, timeout=30,
+            )
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for path in PROJECT_HOOK_FILES:
+                with self.subTest(path=path):
+                    self.assertTrue((ROOT / path).read_bytes() == (project / path).read_bytes(),
+                                    problem(path, "must match a fresh project hook install byte for byte"))
+
     def test_workflows_use_pinned_actions_and_restricted_triggers(self):
         paths = sorted((ROOT / ".github/workflows").iterdir())
         self.assertEqual([
@@ -845,21 +964,48 @@ class PayloadIntegrityTests(unittest.TestCase):
 
 
 class IntegrityCheckerTests(unittest.TestCase):
+    def test_tracked_layout_rejects_unlisted_root_and_client_paths(self):
+        roots = {"skills", ".claude", ".github"}
+        configs = {".claude/agents/", ".claude/settings.json", ".github/workflows/ci.yml"}
+        paths = {"skills/demo/SKILL.md", ".claude/agents/demo.md",
+                 ".claude/settings.json", ".github/workflows/ci.yml"}
+        with patch.multiple(__name__, TRACKED_TOP_LEVEL=roots, TRACKED_CONFIG_PATHS=configs):
+            self.assertEqual(tracked_layout_problems(paths), [])
+            for path, constant in (
+                (".mcp.json", "TRACKED_TOP_LEVEL"),
+                (".claude/settings.local.json", "TRACKED_CONFIG_PATHS"),
+                (".github/workflows/extra.yml", "TRACKED_CONFIG_PATHS"),
+            ):
+                with self.subTest(path=path):
+                    self.assertEqual(tracked_layout_problems(paths | {path}), [
+                        f"{path}:1:1: unexpected tracked path (see {constant})",
+                    ])
+            self.assertEqual(tracked_layout_problems(paths - {".claude/settings.json"}), [
+                ".claude/settings.json:1:1: expected tracked path (see TRACKED_CONFIG_PATHS)",
+            ])
+
+    def test_png_requires_a_binary_signature_before_exempting_nul(self):
+        path = "skills/demo/fixture.png"
+        self.assertEqual(text_payload(path, b"\x89PNG\r\n\x1a\n\0"), (None, None))
+        self.assertEqual(text_payload(path, b"#!/bin/sh\nexit 1\0"), (
+            None, f"{path}:2:7: NUL is only allowed in approved binary files",
+        ))
+
     def test_flags_hidden_unicode_and_invalid_utf8(self):
         payloads = [
             ("text.md", "\t\r\nx\u200b\ue000\x7f".encode("utf-8")),
             ("bad.md", b"\xc3\xa9\n \xff"),
-            ("image.png", b"\0\xff"),
+            ("image.png", b"\x89PNG\r\n\x1a\n\0\xff"),
             ("nul.md", b"\xc3\xa9\n\xc3\xa9\0remaining text"),
             ("text.png", "\u200b".encode("utf-8")),
         ]
         self.assertEqual(unicode_problems(payloads, ()), [
             "bad.md:2:2: text must be valid UTF-8",
             "nul.md:2:2: NUL is only allowed in approved binary files",
-            "text.md:2:2: hidden Unicode U+200B",
-            "text.md:2:3: hidden Unicode U+E000",
-            "text.md:2:4: hidden Unicode U+007F",
-            "text.png:1:1: hidden Unicode U+200B",
+            "text.md:2:2: hidden Unicode U+200B (see UNICODE_ALLOWLIST)",
+            "text.md:2:3: hidden Unicode U+E000 (see UNICODE_ALLOWLIST)",
+            "text.md:2:4: hidden Unicode U+007F (see UNICODE_ALLOWLIST)",
+            "text.png:1:1: hidden Unicode U+200B (see UNICODE_ALLOWLIST)",
         ])
 
     def test_flags_invisible_fillers_and_selectors_outside_symbol_context(self):
@@ -871,6 +1017,17 @@ class IntegrityCheckerTests(unittest.TestCase):
         self.assertEqual(list(hidden_characters("text.md", "\u27a1\ufe0f+\ufe0e")), [])
         self.assertEqual(list(hidden_characters("text.md", "\u27a1\n\ufe0f")),
                          [("text.md", 0xFE0F, 2, 1)])
+
+    def test_flags_unicode_line_separators_ignorables_and_noncharacters(self):
+        for code in (0x2028, 0x2029, 0x2800, 0x16FE4, 0x2065, 0xFFF0, 0xFFF8,
+                     0xE0080, 0xE00FF, 0xE01F0, 0xE0FFF, 0xFDD0, 0xFDEF, 0xFFFE, 0xFFFF):
+            with self.subTest(code=f"U+{code:04X}"):
+                self.assertEqual(list(hidden_characters("text.md", "A" + chr(code))),
+                                 [("text.md", code, 1, 2)])
+        self.assertEqual(list(hidden_characters("text.md", "\U0001FAE9")), [])
+        self.assertEqual(list(hidden_characters("text.md", "\U0001FAE9\ufe0f")),
+                         [] if unicodedata.category("\U0001FAE9") == "So"
+                         else [("text.md", 0xFE0F, 1, 2)])
 
     def test_accepts_standard_emoji_presentation_after_text_bases(self):
         self.assertEqual(list(hidden_characters("text.md", "1\ufe0f\u20e3")), [])
@@ -891,7 +1048,7 @@ class IntegrityCheckerTests(unittest.TestCase):
     def test_git_skips_only_for_source_exports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            with self.assertRaisesRegex(unittest.SkipTest, "source export"):
+            with self.assertRaisesRegex(unittest.SkipTest, "source export.*ten tracked-file checks did not run"):
                 git_entries(root)
             (root / ".git").touch()
             with patch("subprocess.run", side_effect=FileNotFoundError):
@@ -918,11 +1075,11 @@ class IntegrityCheckerTests(unittest.TestCase):
         self.assertEqual(unicode_problems([("allowed.md", bom)], allowlist), [])
         self.assertEqual(unicode_problems([("allowed.md", bom * 2), ("other.md", bom)],
                                           allowlist), [
-            "allowed.md:1:2: hidden Unicode U+FEFF",
-            "other.md:1:1: hidden Unicode U+FEFF",
+            "allowed.md:1:2: hidden Unicode U+FEFF (see UNICODE_ALLOWLIST)",
+            "other.md:1:1: hidden Unicode U+FEFF (see UNICODE_ALLOWLIST)",
         ])
         self.assertEqual(unicode_problems([], allowlist), [
-            "allowed.md:1:1: expected 1 occurrence(s) of hidden Unicode U+FEFF, found 0",
+            "allowed.md:1:1: expected 1 occurrence(s) of hidden Unicode U+FEFF (see UNICODE_ALLOWLIST), found 0",
         ])
 
     def test_flags_unsupported_modes_wrong_executable_paths_and_missing_shebang(self):
@@ -934,11 +1091,24 @@ class IntegrityCheckerTests(unittest.TestCase):
         ]
         self.assertEqual(git_mode_problems(entries, {"extra.sh": b"xx"}, {"required.sh"}), [
             "submodule:1:1: unsupported Git mode 160000",
-            "extra.sh:1:1: unexpected executable",
-            "required.sh:1:1: expected executable",
-            "extra.sh:1:1: executable must start with #!",
+            "extra.sh:1:1: unexpected executable (see EXECUTABLES)",
+            "required.sh:1:1: expected executable (see EXECUTABLES)",
+            "extra.sh:1:1: executable must start with #! (see EXECUTABLES)",
         ])
         self.assertEqual(git_mode_problems([("normal.py", "100644")], {}, set()), [])
+
+    def test_allowlist_findings_name_the_constant_to_edit(self):
+        findings = (
+            (git_mode_problems([("extra.sh", "100755")], {"extra.sh": b"#!"}, set()),
+             "EXECUTABLES"),
+            (unicode_problems([("text.md", "\u200d".encode("utf-8"))], ()),
+             "UNICODE_ALLOWLIST"),
+            (download_problems([("text.md", "npx demo")], ()), "COMMAND_ALLOWLIST"),
+        )
+        for errors, constant in findings:
+            with self.subTest(constant=constant):
+                error, = errors
+                self.assertIn(constant, error)
 
     def test_flags_missing_skill_link_and_unexpected_tracked_link(self):
         entries = [
@@ -1009,6 +1179,14 @@ class IntegrityCheckerTests(unittest.TestCase):
                 self.assertEqual(python_call_problems("scripts/check.py", f"{statement}\n{call}"),
                                  [f"scripts/check.py:2:1: forbidden call to {name}"])
 
+    def test_flags_wildcard_imports_of_shell_execution_modules(self):
+        path = "scripts/check.py"
+        for module in ("os", "subprocess"):
+            with self.subTest(module=module):
+                self.assertEqual(python_call_problems(path, f"from {module} import *\n"), [
+                    f"{path}:1:1: wildcard import from {module} is forbidden",
+                ])
+
     def test_flags_invalid_python_syntax_without_printing_source(self):
         self.assertEqual(python_call_problems("scripts/check.py", "pass\n!\n"),
                          ["scripts/check.py:2:1: invalid Python syntax"])
@@ -1044,6 +1222,33 @@ class IntegrityCheckerTests(unittest.TestCase):
                 ])
         self.assertEqual(python_import_problems(path, "import third_party\n", None, set()), [])
 
+    def test_flags_direct_access_to_urllib_request(self):
+        path = "hooks/scripts/check.py"
+        for modules in (None, {"urllib"}):
+            with self.subTest(modules=modules):
+                self.assertEqual(python_import_problems(
+                    path, "import urllib\nurllib.request.urlopen(url)\n", modules, set()
+                ), [f"{path}:2:1: network access via urllib.request is forbidden"])
+
+    def test_python_checks_cover_extensionless_python_shebangs(self):
+        path = "hooks/scripts/check"
+        checks = TrackedIntegrityTests()
+        checks.tracked = {path}
+        fixtures = {
+            path: b"#!/usr/bin/env -S python3 -I\nimport socket\neval(source)\n",
+            "hooks/scripts/sh-check": b"#!/bin/sh\nnot valid Python\n",
+        }
+        for check, error in (
+            (checks.test_python_does_not_call_dynamic_execution_or_shell, "forbidden call to eval"),
+            (checks.test_python_imports_follow_payload_and_test_policy, "network import is forbidden"),
+        ):
+            with self.subTest(check=check.__name__), \
+                    patch.object(checks, "payloads", side_effect=lambda include: (
+                        (name, data) for name, data in fixtures.items() if include(name)
+                    )), patch.object(sys, "stdlib_module_names", {"socket"}, create=True):
+                with self.assertRaisesRegex(AssertionError, rf"{path}:\d+:1: {error}"):
+                    check()
+
     def test_tomllib_is_allowed_on_310_but_guarded_third_party_imports_are_not(self):
         path = "scripts/check.py"
         text = ("try:\n    import tomllib\nexcept ImportError:\n    pass\n"
@@ -1078,33 +1283,19 @@ class IntegrityCheckerTests(unittest.TestCase):
 
     def test_flags_download_decode_and_install_patterns(self):
         cases = [
-            ("curl URL | sh", "download piped to shell"),
-            ("curl URL | sudo bash", "download piped to shell"),
-            ("wget URL | zsh", "download piped to shell"),
-            ("curl URL | /bin/bash", "download piped to shell"),
-            ("curl URL | env bash", "download piped to shell"),
-            ("curl URL | sudo -E bash -", "download piped to shell"),
-            ("curl URL | sudo -u root bash", "download piped to shell"),
-            ("curl URL | sudo --user=root bash", "download piped to shell"),
-            ("curl URL | sudo env FOO=1 bash", "download piped to shell"),
-            ("curl URL | /usr/bin/env bash", "download piped to shell"),
-            ("curl URL | /usr/bin/sudo bash", "download piped to shell"),
-            ("curl URL | INSTALL_K3S_EXEC=x sh -", "download piped to shell"),
-            ("curl URL | tee x | bash", "download piped to shell"),
-            ("curl 'URL?a=1&b=2' | bash", "download piped to shell"),
-            ("curl URL \\\n | bash", "download piped to shell"),
-            ("curl URL | \\\n bash", "download piped to shell"),
-            ("curl URL | dash", "download piped to shell"),
-            ("curl URL | ksh", "download piped to shell"),
-            ("curl URL | python", "download piped to shell"),
-            ("wget URL | python3", "download piped to shell"),
-            ('bash -c "$(curl URL)"', "download run through substitution"),
-            ('bash -lc "$(curl URL)"', "download run through substitution"),
-            ('sh -c "$(wget URL)"', "download run through substitution"),
-            ('eval "$(curl URL)"', "download run through substitution"),
-            ("bash <(curl URL)", "download run through substitution"),
-            ("source <(curl URL)", "download run through substitution"),
-            (". <(curl URL)", "download run through substitution"),
+            *((source, "download tool") for source in (
+                "curl URL | sh", "curl URL | sudo bash", "wget URL | zsh", "curl URL | /bin/bash",
+                "curl URL | env bash", "curl URL | sudo -E bash -", "curl URL | sudo -u root bash",
+                "curl URL | sudo --user=root bash", "curl URL | sudo env FOO=1 bash",
+                "curl URL | /usr/bin/env bash", "curl URL | /usr/bin/sudo bash",
+                "curl URL | INSTALL_K3S_EXEC=x sh -", "curl URL | tee x | bash",
+                "curl 'URL?a=1&b=2' | bash", "curl URL \\\n | bash", "curl URL | \\\n bash",
+                "curl URL | dash", "curl URL | ksh", "curl URL | python", "wget URL | python3",
+                'bash -c "$(curl URL)"', 'bash -lc "$(curl URL)"', 'sh -c "$(wget URL)"',
+                'eval "$(curl URL)"', "bash <(curl URL)", "source <(curl URL)", ". <(curl URL)",
+                "curl URL || bash", "curl URL | sudo tee", "curl URL | tar xz",
+                "curl URL | tee || bash", "curl URL | tee; bash",
+            )),
             ("base64 -d", "base64 decode"),
             ("base64 -D", "base64 decode"),
             ("base64 -di", "base64 decode"),
@@ -1120,6 +1311,7 @@ class IntegrityCheckerTests(unittest.TestCase):
             ("uv pip install thing", "uv install"),
             ("uv tool install thing", "uv install"),
             ("uv python install thing", "uv install"),
+            ("uv install thing", "uv install"),
             ("uv add thing", "uv add"),
             ("uvx thing", "uvx"),
             ("pipx run thing", "pipx run"),
@@ -1141,11 +1333,12 @@ class IntegrityCheckerTests(unittest.TestCase):
         ]
         for source, rule in cases:
             with self.subTest(source=source):
-                column = source.index("b64decode") + 1 if rule == "b64decode" else 1
+                start = "wget" if "wget" in source else "curl" if rule == "download tool" else "b64decode"
+                column = source.index(start) + 1 if rule in {"download tool", "b64decode"} else 1
                 self.assertEqual(download_problems([("skills/demo/a.md", "\n" + source)], ()),
-                                 [f"skills/demo/a.md:2:{column}: {rule}"])
-        for source in ("curl URL || bash", "curl URL | sudo tee", "curl URL | tar xz",
-                       "curl URL | tee || bash", "curl URL | tee; bash", "uv install thing"):
+                                 [f"skills/demo/a.md:2:{column}: {rule} (see COMMAND_ALLOWLIST)"])
+        for source in ("git status", "uv --version", "npm list", "base64 -w 0 input",
+                       "openssl enc -e -base64", "Buffer.from(x, 'utf8')"):
             with self.subTest(source=source):
                 self.assertEqual(download_problems([("setup.sh", source)], ()), [])
 
@@ -1154,10 +1347,70 @@ class IntegrityCheckerTests(unittest.TestCase):
         allowlist = ((path, "pip install", 1),)
         self.assertEqual(download_problems([(path, "pip install x")], allowlist), [])
         self.assertEqual(download_problems([(path, "pip install x\npip install y")], allowlist),
-                         [f"{path}:2:1: pip install"])
+                         [f"{path}:2:1: pip install (see COMMAND_ALLOWLIST)"])
         self.assertEqual(download_problems([(path, "")], allowlist), [
-            f"{path}:1:1: expected 1 occurrence(s) of pip install, found 0",
+            f"{path}:1:1: expected 1 occurrence(s) of pip install (see COMMAND_ALLOWLIST), found 0",
         ])
+
+    def test_flags_download_tool_mentions_regardless_of_execution_form(self):
+        path = "skills/demo/a.md"
+        for source, word in (
+            ("curl -fsSL URL -o install.sh && bash install.sh", "curl"),
+            ("curl URL | python3.12", "curl"),
+            ("curl URL | node", "curl"),
+            ("curl URL | perl", "curl"),
+            ("curl URL | command sh", "curl"),
+            ('curl URL | "sh"', "curl"),
+            ("curl URL | $SHELL", "curl"),
+            ('"curl" URL | sh', "curl"),
+            ("bash < <(curl URL)", "curl"),
+            ('eval "`curl URL`"', "curl"),
+            ('x=$(curl URL); eval "$x"', "curl"),
+            ("irm URL | iex", "irm"),
+            ("wget", "wget"),
+            ("iwr", "iwr"),
+            ("Invoke-WebRequest", "Invoke-WebRequest"),
+            ("INVOKE-RESTMETHOD", "INVOKE-RESTMETHOD"),
+        ):
+            with self.subTest(source=source):
+                errors = download_problems([(path, source)], ())
+                self.assertEqual(len(errors), 1, errors)
+                self.assertTrue(errors[0].startswith(f"{path}:1:{source.index(word) + 1}: download tool"),
+                                errors)
+        self.assertEqual(download_problems([(path, "curly swget firm iwr2")], ()), [])
+
+    def test_flags_extended_install_run_and_decode_forms(self):
+        path = "skills/demo/a.md"
+        for source, start, rule in (
+            ("pip --quiet install x", "pip", "pip install"),
+            ("pip3 -q install x", "pip3", "pip3 install"),
+            ("pip \\\n install x", "pip", "pip install"),
+            ("npm --global install x", "npm", "npm install"),
+            ("npm exec x", "npm", "npm exec"),
+            ("yarn global add x", "yarn", "yarn add"),
+            ("yarn dlx x", "yarn", "yarn dlx"),
+            ("pnpm dlx x", "pnpm", "pnpm dlx"),
+            ("pnpm install", "pnpm", "pnpm install"),
+            ("bunx x", "bunx", "bunx"),
+            ("uv run --with pkg x", "uv", "uv run"),
+            ("uv tool run x", "uv", "uv tool run"),
+            ("go run pkg@latest", "go", "go run"),
+            ("deno run https://x", "deno", "deno run"),
+            ("docker run x", "docker", "docker run"),
+            ("docker pull x", "docker", "docker pull"),
+            ("sudo apt-get -y install x", "apt-get", "apt-get install"),
+            ("git -C x clone URL", "git", "git clone"),
+            ("gh repo clone o/r", "gh", "gh repo clone"),
+            ("base64 -i in --decode", "base64", "base64 decode"),
+            ("openssl enc -d -base64", "openssl", "openssl decode"),
+            ("openssl base64 -d", "openssl", "base64 decode"),
+            ("base64.decodebytes(x)", "base64", "base64.decodebytes"),
+            ("Buffer.from(x, 'base64')", "Buffer", "Buffer.from base64"),
+        ):
+            with self.subTest(source=source):
+                errors = download_problems([(path, source)], ())
+                self.assertEqual(len(errors), 1, errors)
+                self.assertTrue(errors[0].startswith(f"{path}:1:{source.index(start) + 1}: {rule}"), errors)
 
     def test_flags_unapproved_remote_hosts_and_missing_integrity(self):
         path = "skills/demo/a.html"
@@ -1235,6 +1488,44 @@ class IntegrityCheckerTests(unittest.TestCase):
         self.assertEqual(html_problems(path, r'<img src="  HTTPS:\\UNAPPROVED.EXAMPLE\x  ">'),
                          [f"{path}:1:1: remote resource host is not approved"])
 
+    def test_flags_base_href_srcdoc_and_remote_media_attributes(self):
+        path = "skills/demo/a.md"
+        for markup, rule in (
+            ('<base href="https://unapproved.example/"><script src="x.js"></script>',
+             "base href is forbidden"),
+            ('<base href="">', "base href is forbidden"),
+            ('<iframe srcdoc="&lt;script src=x.js&gt;">', "iframe srcdoc is forbidden"),
+            ('<object data="https://unapproved.example/x">', "remote resource host is not approved"),
+            ('<embed src="https://unapproved.example/x">', "remote resource host is not approved"),
+            ('<source src="https://unapproved.example/x">', "remote resource host is not approved"),
+            ('<video src="https://unapproved.example/x">', "remote resource host is not approved"),
+            ('<audio src="https://unapproved.example/x">', "remote resource host is not approved"),
+            ('<svg><use href="https://unapproved.example/x#id">', "remote resource host is not approved"),
+            ('<use xlink:href="https://unapproved.example/x#id">', "remote resource host is not approved"),
+            ('<image href="https://unapproved.example/x">', "remote resource host is not approved"),
+            ('<image xlink:href="https://unapproved.example/x">', "remote resource host is not approved"),
+        ):
+            with self.subTest(markup=markup):
+                column = 6 if markup.startswith("<svg>") else 1
+                self.assertEqual(html_problems(path, markup), [f"{path}:1:{column}: {rule}"])
+        self.assertEqual(html_problems(path, '<base><use href="#id"><object id="drawio">'), [])
+
+    def test_script_preload_links_require_integrity(self):
+        path = "skills/demo/a.html"
+        for rel in ('rel="modulepreload"', 'rel="preload" as="script"', 'rel="PRELOAD" as="SCRIPT"'):
+            with self.subTest(rel=rel):
+                tag = f'<link href="https://cdn.sheetjs.com/x.js" {rel}'
+                self.assertEqual(html_problems(path, tag + ">"), [
+                    f"{path}:1:1: script preload requires a SHA-256, SHA-384 or SHA-512 integrity attribute",
+                ])
+                self.assertEqual(html_problems(path, tag + ' integrity="sha384-YWJj">'), [])
+        self.assertEqual(html_problems(path, '<link href="x.js" rel="modulepreload">'), [
+            f"{path}:1:1: script preload requires a SHA-256, SHA-384 or SHA-512 integrity attribute",
+        ])
+        self.assertEqual(html_problems(
+            path, '<link href="https://cdn.sheetjs.com/x.css" rel="preload" as="style">'
+        ), [])
+
     def test_raw_github_urls_require_commit_refs(self):
         path = "skills/demo/a.md"
         bases = ("https://raw.githubusercontent.com/owner/repo/",
@@ -1250,6 +1541,22 @@ class IntegrityCheckerTests(unittest.TestCase):
                                      [f"{path}:1:3: raw GitHub URL must use a 40-hex commit"])
             self.assertEqual(branch_url_problems(path, f"{base}{'aB' * 20}/file"), [])
         self.assertEqual(branch_url_problems(path, "https://github.com/owner/repo/blob/main/file"), [])
+
+    def test_detects_more_raw_github_hosts_paths_and_refs_without_a_tail(self):
+        path = "skills/demo/a.md"
+        for url in (
+            "https://raw.githubusercontent.com./o/r/main/f.sh",
+            "https://raw.githubusercontent.com//o/r/main/f.sh",
+            "https://raw.githubusercontent.com/o%2dx/r/main/f.sh",
+            "raw.githubusercontent.com/$OWNER/$REPO/main/f.sh",
+            "https://raw.githubusercontent.com/o/r/main",
+            "https://raw.github.com/o/r/main/f.sh",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(branch_url_problems(path, f"See [{url}]"), [
+                    f"{path}:1:6: raw GitHub URL must use a 40-hex commit",
+                ])
+                self.assertEqual(branch_url_problems(path, f"See [{url.replace('/main', '/' + 'a0' * 20)}]"), [])
 
     def test_flags_bash_32_incompatible_constructs(self):
         for source, rule in [
@@ -1303,6 +1610,51 @@ class WorkflowCheckerTests(unittest.TestCase):
     PIN = "a0" * 20
     HEADER = "on: pull_request\npermissions:\n  contents: read\njobs:\n"
 
+    def test_rejects_workflow_forms_that_hide_action_references(self):
+        for step in (
+            r'- "us\x65s": evil/action@main',
+            "- ? uses\n  : evil/action@main",
+            "- !!str uses: evil/action@main",
+            "- &k uses: evil/action@main",
+            "-\tuses: evil/action@main",
+            '- {name: "x #", uses: evil/action@main}',
+        ):
+            with self.subTest(step=step):
+                self.assertTrue(workflow_problems(
+                    self.PATH, self.HEADER + "  test:\n    steps:\n"
+                    + "".join(f"      {line}\n" for line in step.split("\n"))
+                ))
+
+    def test_rejects_workflow_forms_that_hide_triggers(self):
+        for triggers in (
+            "on:\n  [pull_request,\n   workflow_run, pull_request_target]",
+            'on:\n  "pull_request\\x5ftarget":',
+            "on:\n  ? pull_request_target\n  : {}",
+            "on:\n  &a pull_request_target: {}",
+            "on:\n  - !!str pull_request_target",
+            r'"o\x6e": pull_request_target',
+            "? on\n: pull_request_target",
+        ):
+            with self.subTest(triggers=triggers):
+                self.assertTrue(workflow_problems(self.PATH, "permissions: {}\n" + triggers + "\n"))
+
+    def test_rejects_write_permissions_and_inherited_secrets(self):
+        for text, rule in (
+            ("permissions:\n  contents: write\n", "read or none"),
+            ("permissions:\n  id-token: write\n", "read or none"),
+            ("permissions:\n  contents: write\n  id-token: write\n", "read or none"),
+            ("permissions: {contents: write}\n", "read or none"),
+            (self.HEADER + "  test:\n    permissions: write-all\n", "top level"),
+            (self.HEADER + "  test: {permissions: write-all}\n", "top level"),
+            ("permissions: write-all\npermissions:\n  contents: read\n", "duplicate"),
+            (self.HEADER + f"  reuse:\n    uses: o/r/.github/workflows/w.yml@{self.PIN}\n"
+             "    secrets: inherit\n", "secrets"),
+            (self.HEADER + "  reuse: {secrets: inherit}\n", "secrets"),
+            (self.HEADER + "  reuse:\n    secrets: !!str inherit\n", "secrets"),
+        ):
+            with self.subTest(text=text):
+                self.assertTrue(any(rule in error for error in workflow_problems(self.PATH, text)))
+
     def test_accepts_full_commit_pins_and_local_paths(self):
         text = self.HEADER + (
             "  test:\n"
@@ -1345,14 +1697,17 @@ class WorkflowCheckerTests(unittest.TestCase):
                 ])
 
     def test_requires_permissions_at_top_level(self):
-        for text in ("jobs:\n  test:\n    permissions: {}\n",
-                     "# permissions: {}\njobs: {}\n",
+        for text in ("# permissions: {}\njobs: {}\n",
                      "permissions: # no permissions mapping\njobs: {}\n"):
             with self.subTest(text=text):
                 self.assertEqual(workflow_problems(self.PATH, text), [
                     f"{self.PATH}:1:1: workflow must declare a top-level permissions block",
                 ])
-        self.assertEqual(workflow_problems(self.PATH, "permissions: {contents: read}\n"), [])
+        self.assertEqual(workflow_problems(self.PATH, "jobs:\n  test:\n    permissions: {}\n"), [
+            f"{self.PATH}:3:5: workflow permissions are allowed only at the top level",
+            f"{self.PATH}:1:1: workflow must declare a top-level permissions block",
+        ])
+        self.assertEqual(workflow_problems(self.PATH, "permissions: {contents: read, actions: none}\n"), [])
 
     def test_flags_forbidden_triggers_in_the_trigger_block(self):
         for triggers, line, column in (
@@ -1387,22 +1742,30 @@ env:
             ("on: !custom workflow_run\n", 1),
             ("on: |\n  pull_request_target\n", 1),
             ("on: >-\n  workflow_run\n", 1),
-            ("on: [pull_request,\n  workflow_run]\n", 1),
-            ("on: {pull_request: {},\n  workflow_run: {}}\n", 1),
-            ('on: {pull_request: {paths: ["src/**"]}\n  }\n', 1),
-            ("on: {pull_request: {paths: ['doc]}}\n  /**']}, workflow_run: {}}\n", 1),
         ):
             with self.subTest(triggers=triggers):
                 self.assertEqual(workflow_problems(self.PATH, triggers + "permissions: {}\n"), [
                     f"{self.PATH}:{line}:5: use a plain event or a block list or map for workflow triggers",
                 ])
 
+    def test_rejects_flow_collections_that_span_lines(self):
+        for text, line, column, rule in (
+            ("on: [pull_request,\n  workflow_run]\n", 1, 5, "workflow flow collection must close on the same line"),
+            ("on: {pull_request: {},\n  workflow_run: {}}\n", 1, 5, "workflow flow collection must close on the same line"),
+            ('on: {pull_request: {paths: ["src/**"]}\n  }\n', 1, 5, "workflow flow collection must close on the same line"),
+            ("on: {pull_request: {paths: ['doc]}}\n  /**']}, workflow_run: {}}\n", 1, 29, "unsupported workflow YAML syntax"),
+            (f"jobs:\n  test:\n    steps:\n      - {{\n        uses: owner/action@{self.PIN}\n      }}\n",
+             4, 9, "workflow flow collection must close on the same line"),
+        ):
+            with self.subTest(text=text):
+                errors = workflow_problems(self.PATH, text + "permissions: {}\n")
+                self.assertIn(f"{self.PATH}:{line}:{column}: {rule}", errors)
+
     def test_requires_block_style_for_uses_in_flow_mappings(self):
         for steps, line, column in (
             (f"    steps:\n      - {{uses: owner/action@{self.PIN}}}\n", 7, 10),
             (f"    steps: [{{'uses' : owner/action@{self.PIN}}}]\n", 6, 14),
             (f"    steps: &steps [{{uses: owner/action@{self.PIN}}}]\n", 6, 21),
-            (f"    steps:\n      - {{\n        uses: owner/action@{self.PIN}\n      }}\n", 8, 9),
         ):
             with self.subTest(steps=steps):
                 self.assertEqual(workflow_problems(self.PATH, self.HEADER + "  test:\n" + steps), [
@@ -1590,7 +1953,8 @@ class UpstreamManifestTests(unittest.TestCase):
         ]
         pin_location = "SOURCES and TAGS in .github/scripts/check_upstream.py"
         with patch.multiple(self.upstream, SOURCES=sources, TAGS={"b" * 40: "v1.3.1"}), \
-                patch(f"{__name__}.UNCHANGED_COPIES", {"skills/demo/file"}):
+                patch.multiple(__name__, UNCHANGED_COPIES={"skills/demo/file"},
+                               COMMAND_ALLOWLIST=(), UNICODE_ALLOWLIST=()):
             check = self.upstream.format_manifest
             self.assertEqual(manifest_source_problems(check(rows), references, self.upstream), [])
             for wrong in (
@@ -1619,6 +1983,43 @@ class UpstreamManifestTests(unittest.TestCase):
                     error, = manifest_source_problems(check(rows), wrong_path, self.upstream)
                     self.assertIn("other/subdir/", error)
 
+    def test_unicode_and_command_allowlists_require_manifest_rows(self):
+        command = "skills/demo/commands.md"
+        unicode_path = "skills/demo/unicode.md"
+        rows = [
+            (self.HASH, path, "owner/repo", self.COMMIT, "src/" + path.rsplit("/", 1)[1])
+            for path in (command, unicode_path)
+        ]
+        sources = [("owner/repo", self.COMMIT, "src/", "skills/demo/")]
+        references = f"[source](https://github.com/owner/repo/tree/{self.COMMIT}/src)\n"
+        with patch.multiple(self.upstream, SOURCES=sources, TAGS={}), \
+                patch.multiple(__name__, UNCHANGED_COPIES=set(),
+                               COMMAND_ALLOWLIST=((command, "pip install", 1),),
+                               UNICODE_ALLOWLIST=((unicode_path, 0xFEFF, 1),)):
+            self.assertEqual(manifest_source_problems(
+                self.upstream.format_manifest(rows), references, self.upstream
+            ), [])
+            for index, constant in enumerate(("COMMAND_ALLOWLIST", "UNICODE_ALLOWLIST")):
+                with self.subTest(constant=constant):
+                    self.assertEqual(manifest_source_problems(
+                        self.upstream.format_manifest([rows[1 - index]]), references, self.upstream
+                    ), [f"{rows[index][1]}:1:1: {constant} path must be in the upstream manifest"])
+
+    def test_retries_once_when_archive_open_or_read_fails(self):
+        url = "https://codeload.github.com/owner/repo/tar.gz/" + self.COMMIT
+        interrupted = io.BytesIO()
+        interrupted.read = Mock(side_effect=IncompleteRead(b"partial"))
+        for first_attempt in (OSError("temporarily unavailable"), interrupted):
+            with self.subTest(error=type(first_attempt).__name__):
+                with patch.object(self.upstream, "urlopen", side_effect=[
+                        first_attempt, io.BytesIO(b"complete"),
+                ]) as urlopen:
+                    self.assertEqual(self.upstream.download_archive("owner/repo", self.COMMIT), b"complete")
+                self.assertEqual(urlopen.call_count, 2)
+                for attempt in urlopen.call_args_list:
+                    self.assertEqual(attempt.args, (url,))
+                    self.assertEqual(attempt.kwargs, {"timeout": 30})
+
     def test_main_handles_failed_and_damaged_downloads_in_one_line(self):
         url = "https://codeload.github.com/owner/repo/tar.gz/" + self.COMMIT
         sources = [("owner/repo", self.COMMIT, "src/", "skills/demo/")]
@@ -1626,17 +2027,17 @@ class UpstreamManifestTests(unittest.TestCase):
         self.addCleanup(not_found.close)
         interrupted = io.BytesIO()
         interrupted.read = Mock(side_effect=IncompleteRead(b"partial", 30))
-        for response, cause in (
-            (not_found, "HTTP Error 404"),
-            (io.BytesIO(self.upstream_archive(self.COMMIT)[:-8]), "damaged gzip"),
-            (interrupted, "IncompleteRead"),
+        for attempts, cause in (
+            ([not_found, not_found], "HTTP Error 404"),
+            ([io.BytesIO(self.upstream_archive(self.COMMIT)[:-8])], "damaged gzip"),
+            ([interrupted, IncompleteRead(b"partial", 30)], "IncompleteRead"),
         ):
             with self.subTest(cause=cause), patch.multiple(self.upstream, SOURCES=sources, TAGS={}):
                 with patch.object(self.upstream, "tracked_skill_hashes", return_value={}), \
-                        patch.object(self.upstream, "urlopen", side_effect=[response]) as urlopen, \
+                        patch.object(self.upstream, "urlopen", side_effect=attempts) as urlopen, \
                         redirect_stderr(io.StringIO()) as stderr:
                     self.assertEqual(self.upstream.main([]), 1)
-                urlopen.assert_called_once_with(url, timeout=30)
+                self.assertEqual(urlopen.call_args_list, [call(url, timeout=30)] * len(attempts))
                 self.assertEqual(len(stderr.getvalue().splitlines()), 1)
                 self.assertIn(f"owner/repo@{self.COMMIT}", stderr.getvalue())
                 self.assertIn(cause, stderr.getvalue())
@@ -1702,7 +2103,8 @@ class UpstreamManifestTests(unittest.TestCase):
             "skills/drawio/references/mxfile.xsd",
             "skills/skill-creator/LICENSE.txt",
         )
-        with patch.multiple(self.upstream, SOURCES=sources, TAGS={}):
+        with patch.multiple(self.upstream, SOURCES=sources, TAGS={}), \
+                patch.multiple(__name__, COMMAND_ALLOWLIST=(), UNICODE_ALLOWLIST=()):
             for missing in copies:
                 with self.subTest(missing=missing):
                     rows = [(self.HASH, path, "owner/repo", self.COMMIT,

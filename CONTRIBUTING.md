@@ -88,6 +88,8 @@ For the meanings of Observed, Installed, Documented and Pending, see
 
 Run `python3 -B -m unittest discover -s tests` for the full suite.
 Run the suite with `/usr/bin/python3` on macOS to cover Python 3.9.
+Python 3.9 has older Unicode data, so its check is stricter for newer
+emoji such as `U+1FAE9` followed by `U+FE0F`, which passes on Python 3.15.
 The tracked-file checks in `tests/test_integrity.py` need a clone with its
 `.git` folder or a linked worktree with its `.git` file. A source export
 skips them.
@@ -99,17 +101,24 @@ support has to be stated separately. Run the other
 The first hosted workflow runs are Pending. The workflows are configured to
 run these checks. [Verification status](docs/verification.md#no-specific-client)
 
-- Run the full suite on macOS and Ubuntu with Python `3.9` and `3.x`.
-  Check generated configs, Bash syntax, an installer dry run in an empty
-  test profile, and a clean working tree.
-- Run ShellCheck, byte-compile tracked Python with warnings as errors, and
-  lint the workflows with actionlint and zizmor.
-- Scan the working tree and Git history with Gitleaks.
-- Check the manifest against the pinned upstream archives in a separate
-  workflow that needs network access and runs weekly. GitHub disables
-  scheduled workflows in public repositories after 60 days without
-  repository activity. To re-enable this one, select it on the **Actions**
-  tab and click **Enable workflow**. [GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows#enabling-a-workflow)
+- The tests job runs the full suite on macOS and Ubuntu with Python `3.9`
+  and `3.x`. It checks generated configs, Bash syntax, an installer dry
+  run in an empty test profile, and a clean working tree including ignored files.
+- The lint job runs ShellCheck, byte-compiles tracked Python with warnings
+  as errors, and lints the workflows with actionlint and zizmor.
+- The secrets job scans the working tree and Git history with Gitleaks.
+- The upstream workflow checks the manifest against the pinned archives
+  over the network. It runs weekly and on pull requests that change the
+  bundled skills, the manifest, the checker, `docs/references.md` or the
+  workflow file. A failed weekly run appears on the **Actions** tab and in
+  GitHub's email to whoever last edited the schedule, with no issue opened
+  automatically. GitHub disables scheduled workflows in public repositories
+  after 60 days without repository activity. To re-enable this one, select
+  it on the **Actions** tab and click **Enable workflow**. [GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows#enabling-a-workflow)
+
+The offline workflow policy checks action pins, triggers, permissions,
+inherited secrets and checkout credentials, and zizmor checks for injection
+in `run:` steps in the lint job.
 
 If you intentionally adapt a file listed in `tests/data/upstream-identical.tsv`,
 delete its row. If that was the source's last row, remove its entry from
@@ -127,10 +136,18 @@ why in the pull request.
 
 - `EXECUTABLES` lists executable paths.
 - `UNICODE_ALLOWLIST` and `COMMAND_ALLOWLIST` record the path, the code
-  point or rule, and the exact count.
+  point or rule, and the exact count. Both require an upstream manifest row.
+- `TRACKED_TOP_LEVEL` and `TRACKED_CONFIG_PATHS` list the allowed root
+  entries and paths under the client folders and `.github/`.
 - `RESOURCE_HOSTS` lists permitted hosts. Remote scripts also need an
-  `integrity` attribute.
+  `integrity` attribute, as do links that preload scripts.
 - `IMPORT_EXCEPTIONS` lists import exceptions by path.
+
+The command scan prompts a review of each new occurrence it recognizes,
+and a passing scan can still leave other command forms for review.
+Review inline `fetch()`, inline `import()` and CSS `@import` separately
+from the remote-resource check of markup attributes.
+The Python policy is a review aid for direct forms such as imports and calls.
 
 Look up the action tag and its target commit before bumping a pin.
 
