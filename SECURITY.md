@@ -27,13 +27,18 @@ channel. Keep the details of the problem for that channel.
 
 ## Confirmed reports about bundled skills
 
-When a report about a bundled skill is confirmed, open a pull request to
-remove the skill from `skills/` or restore the last reviewed pin. Explain
-why in that pull request.
+When a report about a bundled skill is confirmed, the fix is a pull request
+that removes the skill from `skills/` or returns it to its last reviewed
+version. The pull request says why.
 
 A skill removed from `skills/` stays in your profile when you run setup
-again. Delete its folder for each client where you installed it.
-[Update](README.md#update) · [Uninstall, step 2](README.md#uninstall)
+again. Delete that skill's `<name>/` folder from each client's skills folder
+where you installed it, such as `~/.claude/skills/<name>/`.
+[Skills folders](README.md#what-a-run-changes-in-your-profile)
+
+When the fix restores the last reviewed version, run `git pull` in your
+clone and run `./setup.sh` again with the same options to replace the
+changed managed copy. [Update](README.md#update)
 
 ## Client and upstream issues
 
@@ -42,8 +47,8 @@ Each client's CLI installs its third-party plugins. [Plugins](docs/plugins.md)
 
 ## Checks and review
 
-The project checks and upstream review help you assess a skill. A passing
-run leaves the skill's behavior to verify.
+The project checks and the upstream review are review aids. Verifying what
+a skill does takes evidence of its behavior beyond a passing run.
 [Run the checks](CONTRIBUTING.md#run-the-checks) ·
 [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) ·
 [What each skill runs, fetches, sends and writes](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes)

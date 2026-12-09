@@ -49,6 +49,8 @@ Old records, kept as history and not maintained, are in the
    only, set `disable-model-invocation: true` in `SKILL.md` and add
    `agents/openai.yaml` with `policy.allow_implicit_invocation: false`; change
    both together. [Skill authoring rules](rules/skill-authoring.md)
+   For a skill written by someone else, review its full contents first.
+   [Review an upstream update](#review-an-upstream-update)
 2. Add `<name>` as a symbolic link to `../../skills/<name>` in each of
    `.claude/skills/`, `.agents/skills/` and `.kiro/skills/`. Include all three in your PR.
 3. Update the skill count in [What you get](README.md#what-you-get) and add a
@@ -71,16 +73,25 @@ until you delete their folders. [Update](README.md#update)
 ## Review an upstream update
 
 Use this review when updating a bundled file from upstream. When adding a
-skill written by someone else, review its full contents. The checks compare
-bytes and scan for patterns. Read the text to understand what it asks an
-agent to do.
+skill written by someone else, read the raw files to the last line. A rendered
+preview hides HTML comments. Long runs of blank lines can push text below
+the visible end of a file.
+
+The checks compare bytes and scan for patterns. Judging what the text asks
+an agent to do requires reading it yourself.
 
 1. For an update, read the change between the old and new pins for the paths
-   this repository bundles. If the source is pinned here, look up the pins in
-   `SOURCES` in [`.github/scripts/check_upstream.py`](.github/scripts/check_upstream.py)
-   and in [Bundled materials](docs/references.md#bundled-materials).
-   On GitHub, start with `https://github.com/OWNER/REPO/compare/OLD...NEW`.
-   If the pins diverged or you are rolling back, use `OLD..NEW`.
+   this repository bundles. For a pinned source, `SOURCES` gives the upstream
+   repository, old pin and bundled upstream path. The new pin is the upstream
+   commit you plan to take. The upstream paths of individual files also appear
+   in the manifest's last column.
+   [Source pins](.github/scripts/check_upstream.py) ·
+   [Bundled materials](docs/references.md#bundled-materials) ·
+   [Manifest](tests/data/upstream-identical.tsv)
+
+   On GitHub, open `https://github.com/OWNER/REPO/compare/OLD..NEW`.
+   The two dots compare the pins directly. If the page hides files or long
+   diffs, run `git diff OLD..NEW -- PATH` in a clone of the upstream repository.
    Read every changed line of bundled scripts. Read the changed prose too.
    In a VirusTotal study, 62% of 6,637 malicious skills carried the entire
    attack in plain-language instructions.
@@ -88,11 +99,14 @@ agent to do.
 2. Look for five kinds of changes.
 
    - New or changed commands the skill asks the agent or the user to run.
-     Look for installers, downloads and package launchers that omit an
-     exact version.
-   - New hosts and changed URLs. The suite fails when a skill names a host
-     missing from its list in `SKILL_URL_HOSTS`. Add a host only after you
-     know why the skill names it. [Integrity tests](tests/test_integrity.py)
+     Look at every installer and download, and at package launchers such
+     as `npx` or `uvx` that run a package without an exact version.
+   - For new hosts and changed URLs, the suite fails if a host is missing
+     from the skill's `SKILL_URL_HOSTS` list and appears in an `http`,
+     `https`, `ws`, `wss` or `ftp` URL or a scheme-relative URL in code or
+     markup. Read for hosts written without a scheme, new paths on listed
+     hosts and hosts that code assembles at run time. Add a host only after
+     you know why the skill uses it. [Integrity tests](tests/test_integrity.py)
    - Text that asks the agent to skip a confirmation, hide output from the
      user, stay quiet about a step, or turn off a check or permission prompt.
    - Writes to files used in later sessions, such as instruction, memory or
@@ -101,6 +115,8 @@ agent to do.
      to download text and follow it.
 
 3. If a finding has no good reason, keep the old pin or leave the new skill out.
+   If the change looks malicious, also report it to the upstream project.
+   [Security policy](SECURITY.md)
 4. Update the skill's row when what it runs, fetches, sends or writes changes.
    [What each skill runs, fetches, sends and writes](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes)
 5. In the pull request, state which pins you compared, say that you read the

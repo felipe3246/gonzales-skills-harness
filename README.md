@@ -250,7 +250,7 @@ For a first setup, start with [Install](#install).
 | Check the evidence and see what still needs a run | [Verification](docs/verification.md) |
 | Use Claude Code output styles, append `guidelines/unattended-append.md` for one run, or set model and effort per client | [Steering modes](docs/steering-modes.md) |
 | Find upstream sources, licenses and notices | [References and credits](docs/references.md) |
-| Report a problem, send a pull request, add a skill, look up the vocabulary or run the checks | [Contributing guide](CONTRIBUTING.md) · [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) |
+| Report a problem, send a pull request, add a skill, review an upstream update, look up the vocabulary or run the checks | [Contributing guide](CONTRIBUTING.md) · [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) |
 
 ## Contributing
 
