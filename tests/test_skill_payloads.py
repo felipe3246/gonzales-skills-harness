@@ -19,6 +19,8 @@ TOKEN_WARNING = 4500
 SKILL_BODY_BUDGETS = {"diagram-design": 14000, "drawio": 12000, "skill-creator": 14000}
 DESCRIPTION_BUDGET = 320
 BLOCK_SCALARS = (">", ">-", ">+", "|", "|-", "|+")
+SKILL_FIELDS = {"name", "description", "license", "metadata", "argument-hint",
+                "disable-model-invocation"}
 INLINE_LINK = re.compile(
     r"\]\(\s*(?:<([^>\n]*)>|([^)\s]+))(?:\s+(?:\"[^\"]*\"|'[^']*'))?\s*\)")
 REFERENCE_LINK = re.compile(r"^ {0,3}\[[^\]]+\]:\s*(?:<([^>\n]*)>|(\S+))")
@@ -41,21 +43,19 @@ def parse_scalar(raw):
         raise ValueError(str(exc)) from None
 
 
-def parse_frontmatter(data):
-    """Split SKILL.md bytes into (top-level frontmatter dict, body bytes).
-
-    Stdlib-only subset of YAML: top-level `key: value` pairs with plain,
-    single- or double-quoted scalars, and folded/literal block scalars.
-    Indented lines under a key (nested maps, block text) are joined into
-    that key's value. Duplicate keys and unclosed quotes raise ValueError.
-    """
+def split_frontmatter(data):
     if not data.startswith(b"---\n"):
         raise ValueError("frontmatter must start with '---' on the first line")
     front, separator, body = data[4:].partition(b"\n---\n")
     if not separator:
         raise ValueError("frontmatter has no closing '---' line")
+    return front.decode("utf-8").split("\n"), body
+
+
+def parse_fields(lines):
+    """Decode top-level YAML pairs, joining indented lines into their key's value."""
     fields, key = {}, None
-    for line in front.decode("utf-8").split("\n"):
+    for line in lines:
         if line[:1] in (" ", "\t") or not line.strip():
             if key is not None and line.strip():
                 fields[key] = (fields[key] + " " + line.strip()).strip()
@@ -65,7 +65,22 @@ def parse_frontmatter(data):
             raise ValueError(f"bad or duplicate frontmatter line: {line!r}")
         value = value.strip()
         fields[key] = "" if value in BLOCK_SCALARS else parse_scalar(value)
-    return fields, body
+    return fields
+
+
+def parse_frontmatter(data):
+    """Split SKILL.md bytes into (top-level frontmatter dict, body bytes)."""
+    lines, body = split_frontmatter(data)
+    return parse_fields(lines), body
+
+
+def frontmatter_key_problems(path, lines):
+    problems = []
+    for number, line in enumerate(lines, 2):
+        key, separator, _ = line.partition(":")
+        if separator and line[:1] not in (" ", "\t") and key not in SKILL_FIELDS:
+            problems.append(f"{path}:{number}:1: unsupported frontmatter key {key!r}")
+    return problems
 
 
 def outside_fences(markdown):
@@ -164,8 +179,13 @@ def link_problems(skill_dir, text):
 
 
 def skill_problems(skill_dir):
+    path = skill_dir / "SKILL.md"
     try:
-        fields, body = parse_frontmatter((skill_dir / "SKILL.md").read_bytes())
+        lines, body = split_frontmatter(path.read_bytes())
+        problems = frontmatter_key_problems(path, lines)
+        if problems:
+            return problems
+        fields = parse_fields(lines)
         text = body.decode("utf-8")
     except UnicodeDecodeError as exc:
         return [f"not valid UTF-8: {exc}"]
@@ -403,6 +423,14 @@ class SkillCheckerTests(unittest.TestCase):
     def test_body_at_limit_is_accepted(self):
         self.write("name: demo\ndescription: d\n", "x" * BODY_LIMIT)
         self.assertEqual(skill_problems(self.skill), [])
+
+    def test_rejects_undeclared_frontmatter_keys(self):
+        path = self.skill / "SKILL.md"
+        self.write("name: demo\ndescription: d\nallowed-tools: Bash\nhooks: {}\n")
+        self.assertEqual(skill_problems(self.skill), [
+            f"{path}:4:1: unsupported frontmatter key 'allowed-tools'",
+            f"{path}:5:1: unsupported frontmatter key 'hooks'",
+        ])
 
     def test_byte_limit_counts_utf8_bytes_not_characters(self):
         self.write("name: demo\ndescription: d\n", "é" * (BODY_LIMIT // 2))
