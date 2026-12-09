@@ -236,7 +236,9 @@ def _recorded_folder(fd, name):
         st = os.fstat(handle.fileno())
         if not owned_regular_file(st) or st.st_size > MAX_SNAPSHOT_BYTES:
             return None
-        data = json.loads(handle.read(MAX_SNAPSHOT_BYTES).decode("utf-8"))
+        # Numeric metadata is unused. Skip converting potentially large literals.
+        data = json.loads(handle.read(MAX_SNAPSHOT_BYTES).decode("utf-8"),
+                          parse_int=lambda s: 0, parse_float=lambda s: 0.0)
     if not isinstance(data, dict) or data.get("folder_present") is not True:
         return None
     repository = data.get("repository")

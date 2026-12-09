@@ -1491,6 +1491,12 @@ class InstallerTest(TempDirTest):
         self.assertEqual(summary(), f"{display}: remove (hook temporary files)\n")
         self.assertFalse(folder.exists())
 
+    def test_cleanup_removes_hook_temp_with_stdout_closed(self):
+        folder = self.seed_hook_temp()
+        with mock.patch.object(sys, "stdout", None):
+            install_hooks.cleanup_hook_temp(str(folder.parent))
+        self.assertEqual(list(folder.parent.iterdir()), [])
+
     def test_cleanup_rejects_missing_or_relative_temp_base(self):
         with mock.patch.object(hook_io, "private_path", side_effect=AssertionError("invalid temp base used")):
             for base in (None, "", "relative/path"):
@@ -2414,8 +2420,10 @@ class PruneHookFilesTest(TempDirTest):
         recent = [self.snapshot(name, data, 1) for name, data in cases.items()]
         old = [self.snapshot(f"old-{name}", data, 15) for name, data in cases.items()]
         removed = self.snapshot("valid", valid, 1)
+        long_integer = encoded[:-1] + b', "extra": ' + b"9" * 200000 + b"}"
+        removed_with_integer = self.snapshot("large-integer", long_integer, 1)
         self.assertCountEqual(hook_io.prune_snapshots(self.private, check_recorded_folders=True),
-                              [p.name for p in old + [removed]])
+                              [p.name for p in old + [removed, removed_with_integer]])
         self.assertCountEqual(self.precompact.iterdir(), recent)
 
     def test_prune_stats_each_recorded_folder_once_per_pass(self):

@@ -878,7 +878,7 @@ def cleanup_hook_temp(base, *, dry_run=False):
                     f"kept {len(kept)} other entries: {shown})")
         else:
             line = f"{folder}: {prefix}remove (hook temporary files)"
-    encoding = sys.stdout.encoding or "utf-8"
+    encoding = getattr(sys.stdout, "encoding", None) or "utf-8"
     print(line.encode(encoding, "backslashreplace").decode(encoding))
 
 
