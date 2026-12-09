@@ -2353,15 +2353,26 @@ class PruneHookFilesTest(TempDirTest):
             ("path-is-file", {"repository": str(self.write("regular", ""))}, 1, False),
             ("dangling-symlink", {"repository": str(link)}, 1, False),
         ]
-        snapshots = [(self.snapshot(name, data, days), remove) for name, data, days, remove in cases]
+        snapshots = [(self.snapshot(name, dict(data, folder_present=True), days), remove)
+                     for name, data, days, remove in cases]
         removed = hook_io.prune_snapshots(self.private, check_recorded_folders=True)
         self.assertCountEqual(removed, [path.name for path, remove in snapshots if remove])
         for path, remove in snapshots:
             with self.subTest(name=path.name):
                 self.assertEqual(path.exists(), not remove)
 
+    def test_prune_requires_folder_present_to_remove_fresh_snapshots(self):
+        missing = {"repository": str(self.tmp / "gone")}
+        present = self.snapshot("present", dict(missing, folder_present=True), 1)
+        kept = [self.snapshot("legacy", missing, 1)]
+        kept.extend(self.snapshot(name, dict(missing, folder_present=value), 1)
+                    for name, value in (("false", False), ("integer", 1), ("string", "true")))
+        self.assertEqual(hook_io.prune_snapshots(self.private, check_recorded_folders=True),
+                         [present.name])
+        self.assertCountEqual(self.precompact.iterdir(), kept)
+
     def test_prune_snapshots_by_age_without_reading_recorded_folders(self):
-        fresh = self.snapshot("fresh", {"repository": str(self.tmp / "gone")}, 1)
+        fresh = self.snapshot("fresh", {"repository": str(self.tmp / "gone"), "folder_present": True}, 1)
         old = self.snapshot("old", {}, 15)
         with mock.patch.object(hook_io, "_recorded_folder", wraps=hook_io._recorded_folder) as read:
             removed = hook_io.prune_snapshots(self.private)
@@ -2376,28 +2387,29 @@ class PruneHookFilesTest(TempDirTest):
         self.addCleanup(parent.chmod, 0o700)
         if os.access(parent, os.X_OK):
             self.skipTest("this user can search mode-000 folders")
-        snapshot = self.snapshot("unsearchable", {"repository": str(parent / "gone")}, 1)
+        snapshot = self.snapshot("unsearchable",
+                                 {"repository": str(parent / "gone"), "folder_present": True}, 1)
         self.assertEqual(hook_io.prune_snapshots(self.private, check_recorded_folders=True), [])
         self.assertTrue(snapshot.exists())
 
     def test_prune_ages_out_unreadable_or_unproven_snapshots(self):
         missing = str(self.tmp / "gone")
-        valid = {"repository": missing}
+        valid = {"repository": missing, "folder_present": True}
         encoded = json.dumps(valid).encode()
         cases = {
             "truncated": b'{"repository":',
             "invalid-utf8": encoded[:-1] + b', "extra": "\xff"}',
             "array": [valid],
-            "zero": {"repository": 0, "cwd": missing},
-            "list": {"repository": ["x"], "cwd": missing},
-            "null": {"repository": None, "cwd": missing},
-            "relative": {"repository": os.path.relpath(self.tmp / "gone")},
-            "nul": {"repository": missing + "\0"},
-            "long-name": {"repository": str(self.tmp / ("x" * 5000))},
+            "zero": dict(valid, repository=0, cwd=missing),
+            "list": dict(valid, repository=["x"], cwd=missing),
+            "null": dict(valid, repository=None, cwd=missing),
+            "relative": dict(valid, repository=os.path.relpath(self.tmp / "gone")),
+            "nul": dict(valid, repository=missing + "\0"),
+            "long-name": dict(valid, repository=str(self.tmp / ("x" * 5000))),
             "deeply-nested": b"[" * 200000 + b"0" + b"]" * 200000,
             "oversize": encoded + b" " * (2 * 1024 * 1024 - len(encoded)),
             "fields-missing": {},
-            "repository-missing": {"cwd": missing},
+            "repository-missing": {"cwd": missing, "folder_present": True},
         }
         recent = [self.snapshot(name, data, 1) for name, data in cases.items()]
         old = [self.snapshot(f"old-{name}", data, 15) for name, data in cases.items()]
@@ -2408,9 +2420,9 @@ class PruneHookFilesTest(TempDirTest):
 
     def test_prune_stats_each_recorded_folder_once_per_pass(self):
         repo = str(self.tmp / "gone")
-        first = self.snapshot("one", {"repository": repo}, 1)
-        second = self.snapshot("two", {"repository": "", "cwd": repo}, 1)
-        other = self.snapshot("three", {"repository": str(Path(repo) / "child")}, 1)
+        first = self.snapshot("one", {"repository": repo, "folder_present": True}, 1)
+        second = self.snapshot("two", {"repository": "", "cwd": repo, "folder_present": True}, 1)
+        other = self.snapshot("three", {"repository": str(Path(repo) / "child"), "folder_present": True}, 1)
         with mock.patch.object(os, "stat", wraps=os.stat) as stat_call, \
                 mock.patch.object(os, "lstat", wraps=os.lstat) as lstat_call:
             removed = hook_io.prune_snapshots(self.private, check_recorded_folders=True)
@@ -2592,7 +2604,7 @@ class PruneHookFilesTest(TempDirTest):
                 self.assertFalse((original / name).exists())
 
     def test_prune_keeps_replaced_fifo_and_directory_without_leaking_descriptors(self):
-        missing = {"repository": str(self.tmp / "gone")}
+        missing = {"repository": str(self.tmp / "gone"), "folder_present": True}
         fifo = self.snapshot("fifo", missing, 1)
         directory = self.snapshot("directory", missing, 1)
         swaps = {fifo.name: os.mkfifo, directory.name: Path.mkdir}
@@ -2922,13 +2934,28 @@ class PreCompactSnapshotTest(TempDirTest):
         deleted = self.tmp / "deleted"
         deleted.mkdir()
         deleted.rmdir()
-        result = run_hook("precompact_snapshot.py", "claude", dict(self.payload, cwd=str(deleted)),
-                          dict(os.environ, TMPDIR=str(self.tmp)))
-        self.assertEqual((result.returncode, result.stdout), (0, ""))
-        snapshot, = (hook_io.private_path(str(self.tmp)) / "precompact").iterdir()
-        self.assertEqual(result.stderr, f"precompact snapshot: {snapshot}\n")
-        recorded = json.loads(snapshot.read_text())
-        self.assertEqual((recorded["repository"], recorded["cwd"]), ("", str(deleted)))
+        snapshots = hook_io.private_path(str(self.tmp)) / "precompact"
+        for session in ("first", "second"):
+            result = run_hook("precompact_snapshot.py", "claude",
+                              dict(self.payload, cwd=str(deleted), session_id=session),
+                              dict(os.environ, TMPDIR=str(self.tmp)))
+            self.assertEqual((result.returncode, result.stdout), (0, ""))
+            snapshot, = snapshots.glob(f"{session}-*.json")
+            self.assertEqual(result.stderr, f"precompact snapshot: {snapshot}\n")
+            recorded = json.loads(snapshot.read_text())
+            self.assertEqual((recorded["repository"], recorded["cwd"]), ("", str(deleted)))
+        self.assertEqual(len(list(snapshots.iterdir())), 2)
+
+    def test_precompact_keeps_snapshots_for_repository_with_trailing_newline(self):
+        repo = self.repo.rename(self.repo.with_name("repo-nl\n"))
+        for session in ("first", "second"):
+            result = run_hook("precompact_snapshot.py", "claude",
+                              dict(self.payload, cwd=str(repo), session_id=session),
+                              dict(os.environ, TMPDIR=str(self.tmp)))
+            self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+        self.assertTrue(repo.is_dir())
+        snapshots = hook_io.private_path(str(self.tmp)) / "precompact"
+        self.assertEqual(len(list(snapshots.glob("*.json"))), 2)
 
     def test_precompact_keeps_its_result_when_pruning_fails(self):
         result = run_hook_with_prune_failure("precompact_snapshot.py", "claude", "PreCompact",
@@ -3095,7 +3122,7 @@ class ScratchCleanupStopTest(TempDirTest):
     def test_stop_prunes_old_files_for_each_client(self):
         snapshots = self.private / "precompact"
         snapshots.mkdir(mode=0o700)
-        missing = json.dumps({"repository": str(self.tmp / "gone")})
+        missing = json.dumps({"repository": str(self.tmp / "gone"), "folder_present": True})
         fresh = age_file(self.write("fresh-20260101T000000Z.json", missing, snapshots), 1)
         fresh_temp = age_file(self.write(".snapshot.fresh.tmp", "", snapshots), 1)
         quiet = {"claude": "", "codex": "{}\n", "kiro": "",

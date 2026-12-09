@@ -237,7 +237,7 @@ def _recorded_folder(fd, name):
         if not owned_regular_file(st) or st.st_size > MAX_SNAPSHOT_BYTES:
             return None
         data = json.loads(handle.read(MAX_SNAPSHOT_BYTES).decode("utf-8"))
-    if not isinstance(data, dict):
+    if not isinstance(data, dict) or data.get("folder_present") is not True:
         return None
     repository = data.get("repository")
     path = data.get("cwd") if repository == "" else repository
@@ -259,7 +259,7 @@ def _path_status(path, lookup, statuses):
 
 
 def prune_snapshots(folder, *, check_recorded_folders=False, keep_name=None):
-    """Remove expired snapshot files. PreCompact also checks recorded folders."""
+    """Remove expired snapshot files. PreCompact checks folders present at capture."""
     removed, statuses = [], {}
     now = time.time()
 

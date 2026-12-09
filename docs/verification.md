@@ -401,8 +401,11 @@ profiles and repositories:
   preservation of the hook's output during concurrent runs and cleanup failures.
 - Installed (hook tests). PreCompact pruning in Claude Code, including the
   snapshot of a removed Git worktree and preservation of the just-written
-  snapshot. Coverage of retention limits, malformed snapshots, dangling
-  symlinks, FIFOs, file ownership and directory swaps.
+  snapshot. Newer snapshots stay when they lack confirmation that the
+  recorded folder existed at capture, including legacy snapshots, a missing
+  working folder and a repository with a trailing newline in its name.
+  Coverage of retention limits, malformed snapshots, dangling symlinks,
+  FIFOs, file ownership and directory swaps.
 - Installed (hook tests). Temporary-file cleanup after the last client is
   successfully uninstalled from the account's default profile. Removal of a
   snapshot, registry and warning marker created by the hooks, preservation of

@@ -373,13 +373,15 @@ files by age, using the same 14-day limit. Stop does not prune on a Stop-hook
 continuation, or when the folder or registry is ignored.
 
 After saving a snapshot, PreCompact in Claude Code keeps the new file and
-prunes other snapshot files past 14 days. It also removes a newer snapshot
-if its recorded repository (or working folder outside Git) is missing and
-its parent still exists as a directory. A dangling symlink at the recorded
-path counts as an existing entry. Snapshots of a removed Git worktree go
-at the next PreCompact by the same account using the same temporary folder,
-or, once older than 14 days, at the next Stop or PreCompact that uses that
-folder. The system may clear its temporary folder sooner.
+prunes other snapshot files past 14 days. It checks a newer snapshot's
+recorded repository (or working folder outside Git) only if that folder
+was present when the snapshot was saved. It removes the snapshot if the
+path is missing and its parent still exists as a directory. Snapshots
+without confirmation that the folder was present expire by age. A dangling
+symlink at the recorded path counts as an existing entry. A snapshot that
+confirmed a Git worktree's presence can go at the next PreCompact after the
+worktree is removed. That run must use the same account and temporary folder.
+The system may clear its temporary folder sooner.
 
 Pruning removes only regular files you own with names the hooks write in
 folders that pass the checks above, leaving symlinks, FIFOs, folders and other

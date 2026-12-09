@@ -56,11 +56,11 @@ files at each finished turn. It never deletes a registered file.
 Before Claude Code compacts a conversation, this hook saves a record of the
 branch, commit and `git status` in a private temporary folder,
 `$TMPDIR/gonzales-harness-<uid>/precompact/`, and prints the file's path to
-stderr. It keeps the snapshot it just wrote and prunes old snapshot files
-and snapshots whose recorded folder is proven gone. A removed worktree's
-snapshots go at the next PreCompact in any Claude Code session of the same
-account using the same temporary folder, or, once older than 14 days, at the
-next Stop or PreCompact that uses that folder.
+stderr. It keeps the snapshot it just wrote and prunes old snapshot files.
+It also prunes a newer snapshot if its folder existed at capture and is
+now proven gone. Any Claude Code session of the same account using the
+same temporary folder can prune these snapshots at PreCompact. Snapshots
+older than 14 days go at the next Stop or PreCompact that uses that folder.
 The system may clear its temporary folder sooner. Pruning is Installed (hook
 tests), with session checks Pending.
 [Cleanup rules](../hooks/README.md#scratch-registry-stop) · [Verification](verification.md#hooks)
