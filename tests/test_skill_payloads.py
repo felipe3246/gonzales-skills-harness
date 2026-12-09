@@ -54,22 +54,31 @@ def split_frontmatter(data):
     return front.decode("utf-8").split("\n"), body
 
 
+class FrontmatterSyntaxError(ValueError):
+    def __init__(self, line, rule):
+        super().__init__(rule)
+        self.line = line
+
+
 def parse_fields(lines, allowed_keys=None):
     """Decode top-level YAML pairs, joining indented lines into their key's value."""
     fields, key = {}, None
-    for line in lines:
+    for number, line in enumerate(lines, 2):
         if line[:1] in (" ", "\t") or not line.strip():
             if key is not None and line.strip():
                 fields[key] = (fields[key] + " " + line.strip()).strip()
             continue
         key, sep, value = line.partition(":")
         if not sep or key in fields:
-            raise ValueError("bad or duplicate frontmatter line")
+            raise FrontmatterSyntaxError(number, "bad or duplicate frontmatter line")
         if allowed_keys is not None and key not in allowed_keys:
             key = None
             continue
         value = value.strip()
-        fields[key] = "" if value in BLOCK_SCALARS else parse_scalar(value)
+        try:
+            fields[key] = "" if value in BLOCK_SCALARS else parse_scalar(value)
+        except ValueError:
+            raise FrontmatterSyntaxError(number, "invalid scalar") from None
     return fields
 
 
@@ -203,6 +212,8 @@ def skill_problems(skill_dir):
         text = body.decode("utf-8")
     except UnicodeDecodeError:
         return problems + [skill_problem(path, "not valid UTF-8")]
+    except FrontmatterSyntaxError as exc:
+        return problems + [skill_problem(path, f"frontmatter: {exc}", exc.line)]
     except (OSError, ValueError) as exc:
         return problems + [skill_problem(path, f"frontmatter: {exc}")]
     if fields.get("name") != skill_dir.name:
@@ -522,12 +533,22 @@ class SkillCheckerTests(unittest.TestCase):
         self.assertTrue(over_token_warning(b"x" * (TOKEN_WARNING * 4 + 1)))
 
     def test_rejects_malformed_frontmatter(self):
-        for label, text in {"no opener": "name: demo\n---\n", "no closer": "---\nname: demo\n",
-                            "duplicate": "---\nname: demo\nname: x\n---\n"}.items():
+        cases = (
+            ("no opener", "name: demo\n---\n", 1, "frontmatter must start with"),
+            ("no closer", "---\nname: demo\n", 1, "frontmatter has no closing"),
+            ("duplicate", "---\nname: demo\nname: private-marker\n---\n", 3, "bad or duplicate"),
+            ("missing colon", "---\nname: demo\n\nprivate-marker\n---\n", 4, "bad or duplicate"),
+            ("malformed scalar", '---\nname: demo\ndescription: "private-marker\n---\n', 3,
+             "invalid scalar"),
+        )
+        for label, text, line, reason in cases:
             with self.subTest(label=label):
-                (self.skill / "SKILL.md").write_text(text)
-                self.assertTrue(skill_problems(self.skill)[0].startswith(
-                    f"{self.skill / 'SKILL.md'}:1:1: frontmatter:"))
+                path = self.skill / "SKILL.md"
+                path.write_text(text)
+                message, = skill_problems(self.skill)
+                self.assertTrue(message.startswith(f"{path}:{line}:1: frontmatter: {reason}"),
+                                message)
+                self.assertNotIn("private-marker", message)
 
 
 if __name__ == "__main__":

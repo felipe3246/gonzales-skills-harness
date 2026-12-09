@@ -21,9 +21,12 @@ fileMatchPattern: ["skills/*/SKILL.md", "skills/*/agents/openai.yaml"]
   change both together.
 - `skills/skill-creator/scripts/quick_validate.py` allows only the upstream
   Agent Skills keys (`name`, `description`, `license`, `allowed-tools`,
-  `metadata`, `compatibility`). The repository gates bundled skill frontmatter
-  with `SKILL_FIELDS` in `tests/test_skill_payloads.py`. Adding a key there
-  requires explicit review.
+  `metadata`, `compatibility`). Keep this upstream copy byte-identical.
+  `package_skill.py` imports it, so both reject `argument-hint` and
+  `disable-model-invocation`, which bundled skills use. The repository gates
+  bundled skill frontmatter with `SKILL_FIELDS` in `tests/test_skill_payloads.py`,
+  which deliberately omits `allowed-tools`. Adding a key there requires
+  explicit review.
 - Edit only `skills/`; `.claude/skills/`, `.agents/skills/` and `.kiro/skills/`
   are symlinks. Verify with `python3 -m unittest tests.test_skill_payloads`.
 - When you add, remove or rename a skill, or change what its description
