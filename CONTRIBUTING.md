@@ -208,18 +208,25 @@ why in the pull request.
   entries and paths under the client folders and `.github/`.
 - `RESOURCE_HOSTS` lists permitted hosts. Remote scripts also need an
   `integrity` attribute, as do links that preload scripts.
-- `SKILL_URL_HOSTS` lists the hosts named in each skill's tracked text files.
-  Each listed host must still be named by that skill.
+- `SKILL_URL_HOSTS` lists the hosts of URLs with the scheme `http`, `https`,
+  `ws`, `wss` or `ftp` in each skill's tracked text files. It also lists
+  hosts of scheme-relative URLs directly after a quote, a backtick, `(` or
+  `=`. Each listed host must still be named by that skill. Add a host only
+  after you know why the skill names it.
 - `SKILL_URL_ALLOWLIST` records exceptions for unreadable URL hosts by path,
   rule and exact count. Each entry requires an upstream manifest row.
 - `IMPORT_EXCEPTIONS` lists import exceptions by path.
 
 The command scan prompts a review of each new occurrence it recognizes,
 and a passing scan can still leave other command forms for review.
-The URL host inventory covers hosts written out in inline `fetch()`,
-inline `import()` and CSS `@import`. The markup resource check handles
-integrity attributes. Hosts assembled at run time fall outside the inventory.
-Review the code that assembles them.
+The URL host inventory names the host of a URL written out in an inline
+`fetch()`, an inline `import()` or a CSS `@import`. It checks host names
+only. Review what listed hosts serve. The markup check requires an
+`integrity` attribute only for remote scripts and script preloads.
+During review, look for bare host names and URLs with other schemes.
+Look for URLs written with one slash, or with escapes or character
+references in the scheme or host. Read the code that assembles host names
+at run time.
 The Python policy is a review aid for direct forms such as imports and calls.
 
 Look up the action tag and its target commit before bumping a pin.

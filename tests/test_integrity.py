@@ -158,10 +158,13 @@ SKILL_URL_ALLOWLIST = (
     ("skills/diagram-design/scripts/self_check.py", "URL host cannot be read", 2),
 )
 SKILL_URL_START = re.compile(
-    r"""(?<![\w+.-])(?ai:https?|wss?|ftp)://|(?<=["'`(=])//(?=[^\s<>"'`()\]/\\?#,;!])"""
+    # Skip JSON forms that escape either or both of the two forward slashes.
+    r"(?<![A-Za-z0-9])(?ai:https?|wss?|ftp):(?!\\/\\/|\\//|/\\/)[/\\]{2}"
+    r"""|(?<=["'`(=])//(?=[^\s<>"'`()\]/\\?#,;!])"""
 )
 # A backslash ends the authority just like a slash.
 SKILL_URL_AUTHORITY = re.compile(r"""[^\s<>"`/\\?#]*""")
+SKILL_URL_CLOSERS = {'"': '"', "'": "'", "`": "`", "<": ">"}
 SRI_HASH = re.compile(r"sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}")
 ASCII_WHITESPACE = " \t\r\n\f\v"
 RAW_GITHUB_URL = re.compile(
@@ -660,8 +663,21 @@ def skill_url_hosts(text):
         # Apostrophes can occur in userinfo as well as delimit a URL string.
         if before == "'":
             authority = authority.partition("'")[0]
-        elif before not in ('"', "`", "<") and not text.startswith(("/", "\\", "?", "#"), token.end()):
-            authority = authority.rstrip("),;!'")
+        end = match.end() + len(authority)
+        if not text.startswith(("/", "\\", "?", "#"), end):
+            closer = SKILL_URL_CLOSERS.get(before)
+            if closer:
+                if not text.startswith(closer, end):
+                    yield offset, None
+                    continue
+            else:
+                # A quote or angle bracket can also interrupt a bare Markdown destination.
+                if (text[offset - 2:offset] == "](" and not authority.endswith(")")
+                        and text.startswith(('"', "`", "<", ">"), end)):
+                    yield offset, None
+                    continue
+                emphasis = before if before in ("*", "_", "~") else ""
+                authority = authority.rstrip("),;!'" + emphasis)
         yield offset, skill_url_host(authority)
 
 
@@ -676,7 +692,10 @@ def skill_url_problems(sources, inventory, skill_folders, allowlist=()):
                 named[skill].add(host)
                 continue
             line, column = location(text, offset)
-            if host is None:
+            if not separator:
+                problems.append(problem(path, "URL in a file outside a skill folder (move it into a skill)",
+                                        line, column))
+            elif host is None:
                 unreadable.append((path, "URL host cannot be read", line, column))
             else:
                 problems.append(problem(
@@ -686,9 +705,11 @@ def skill_url_problems(sources, inventory, skill_folders, allowlist=()):
         path = f"skills/{skill}"
         if skill not in skill_folders:
             problems.append(problem(path, "skill folder listed in SKILL_URL_HOSTS does not exist"))
-        for host in sorted(hosts - named[skill]):
+        for host in sorted(set(hosts) - named[skill]):
             problems.append(problem(path, f"URL host {host} is listed but no longer named (see SKILL_URL_HOSTS)"))
-    return problems + count_problems(unreadable, allowlist)
+    return problems + count_problems(
+        unreadable, allowlist, lambda rule: f"{rule} (see SKILL_URL_ALLOWLIST)"
+    )
 
 
 def branch_url_problems(path, text):
@@ -1189,6 +1210,8 @@ class IntegrityCheckerTests(unittest.TestCase):
             (unicode_problems([("text.md", "\u200d".encode("utf-8"))], ()),
              "UNICODE_ALLOWLIST"),
             (download_problems([("text.md", "npx demo")], ()), "COMMAND_ALLOWLIST"),
+            (skill_url_problems([("skills/demo/check.py", 'prefix = "https://"')], {}, {"demo"}),
+             "SKILL_URL_ALLOWLIST"),
         )
         for errors, constant in findings:
             with self.subTest(constant=constant):
@@ -1620,6 +1643,11 @@ class IntegrityCheckerTests(unittest.TestCase):
             ("page.html", '<script>fetch("', '/x")</script>'),
             ("page.html", "@import url(", "/a.css)"),
             ("page.html", "<!-- ", "/p -->"),
+            ("guide.md", "详见", "/docs"),
+            ("guide.md", "café", "/docs"),
+            ("guide.md", "_", "/_"),
+            ("guide.md", "guide.", ""),
+            ("guide.md", "guide-", ""),
         ):
             with self.subTest(filename=filename, prefix=prefix):
                 path = f"skills/demo/{filename}"
@@ -1633,9 +1661,17 @@ class IntegrityCheckerTests(unittest.TestCase):
         for text, column, host in (
             ("see https://a.example.", 5, "a.example"),
             ("(https://a.example)", 2, "a.example"),
+            ("**https://a.example**", 3, "a.example"),
+            ("_https://a.example_", 2, "a.example"),
+            ("~~https://a.example~~", 3, "a.example"),
+            ("https://a.example_", 1, "a.example_"),
             ("https://a.example, and", 1, "a.example"),
             ("https://a.example,/x", 1, "a.example,"),
             ('fetch("https://a.example,")', 8, "a.example,"),
+            ("x = 'https://a.example'+path", 6, "a.example"),
+            (r'fetch("https://a.example\path")', 8, "a.example"),
+            ('[docs](https://a.example "Title")', 8, "a.example"),
+            ('[docs](https://a.example)"', 8, "a.example"),
             ("HTTPS://A.Example./", 1, "a.example"),
             ("https://a.example../", 1, "a.example."),
             ("http://localhost:3117/", 1, "localhost"),
@@ -1644,7 +1680,10 @@ class IntegrityCheckerTests(unittest.TestCase):
             ("WS://a.example/x", 1, "a.example"),
             ("wSs://a.example/x", 1, "a.example"),
             ("FtP://a.example/x", 1, "a.example"),
+            (r'<a href="https:\\a.example/x">', 10, "a.example"),
+            (r"http:/\a.example/x", 1, "a.example"),
             ("https://github.com@evil.example/", 1, "evil.example"),
+            ("https://github.com]@evil.example/", 1, "evil.example"),
             (r"https://evil.example\@github.com/", 1, "evil.example"),
             ("https://github.com(user)@evil.example/", 1, "evil.example"),
             ("""fetch("https://user'name@evil.example/")""", 8, "evil.example"),
@@ -1655,17 +1694,46 @@ class IntegrityCheckerTests(unittest.TestCase):
                 self.assertEqual(skill_url_problems(sources, {}, {"demo"}), [
                     f"{path}:1:{column}: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
                 ])
+        text = "urls = ['https://a.example','https://b.example']"
+        self.assertEqual(skill_url_problems([(path, text)], {"demo": {"a.example", "b.example"}}, {"demo"}), [])
 
     def test_skill_urls_reject_unreadable_hosts(self):
         path = "skills/demo/guide.md"
         for url in (
             "https://<your-host>/", "https://{host}/x", "https://$HOST/", "https://%s/",
             "https://", "https:///path", "https://?q=x", "https://[not-an-ip]/",
-            "https://[::1]tail/", "https://bad[::1]/",
+            "https://[::1]tail/", "https://bad[::1]/", "https://[1:2:3]/",
+            "https://(host)/",
         ):
             with self.subTest(url=url):
                 self.assertEqual(skill_url_problems([(path, f"  {url}")], {}, {"demo"}), [
-                    f"{path}:1:3: URL host cannot be read",
+                    f"{path}:1:3: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+                ])
+        self.assertEqual(skill_url_problems([(path, "**https://**")], {}, {"demo"}), [
+            f"{path}:1:3: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+        ])
+
+    def test_skill_urls_reject_delimiters_that_truncate_authority(self):
+        path = "skills/demo/guide.md"
+        for text in (
+            """fetch('https://a.example"@b.example/x')""",
+            'import(`https://a.example"@b.example/x.js`)',
+            'fetch("https://a.example\t.b.example/x")',
+            'fetch(`https://a.example\n.b.example/x`)',
+            'fetch("https://a.example\r.b.example/x")',
+            '<a href="https://a.example @b.example/">',
+            '<a href="https://a.example<@b.example/">',
+            '<a href="https://a.example',
+            "[docs](<https://a.example @b.example/>)",
+            '[docs](https://a.example"@b.example/)',
+            "[docs](https://a.example`@b.example/)",
+            "[docs](https://a.example<@b.example/)",
+        ):
+            with self.subTest(text=text):
+                sources = [(path, f"https://a.example/\n{text}")]
+                column = text.index("https://") + 1
+                self.assertEqual(skill_url_problems(sources, {"demo": {"a.example"}}, {"demo"}), [
+                    f"{path}:2:{column}: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
                 ])
 
     def test_skill_urls_limit_unreadable_exceptions_to_exact_path_rule_and_count(self):
@@ -1678,13 +1746,13 @@ class IntegrityCheckerTests(unittest.TestCase):
         self.assertEqual(skill_url_problems(
             [(path, prefixes + assembled_url), (other, assembled_url)], {}, {"demo"}, allowlist
         ), [
-            f"{path}:2:8: URL host cannot be read",
-            f"{other}:1:8: URL host cannot be read",
+            f"{path}:2:8: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+            f"{other}:1:8: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
         ])
         self.assertEqual(skill_url_problems(
             [(path, 'prefixes = ("http://", "//")')], {}, {"demo"}, allowlist
         ), [
-            f"{path}:1:1: expected 2 occurrence(s) of URL host cannot be read, found 1",
+            f"{path}:1:1: expected 2 occurrence(s) of URL host cannot be read (see SKILL_URL_ALLOWLIST), found 1",
         ])
         self.assertEqual(skill_url_problems(
             [(path, prefixes + 'url = "https://unlisted.example/"')], {}, {"demo"}, allowlist
@@ -1718,8 +1786,14 @@ class IntegrityCheckerTests(unittest.TestCase):
             "javascript://comment.example mailto:user@mail.example\n"
             "sftp://remote.example git+https://composite.example\n"
             "https://a.example/x\n"
+            "tftp://remote.example xhttps://remote.example 1https://remote.example httpſ://remote.example\n"
+            "https:/remote.example https:remote.example https%3A%2F%2Fremote.example\n"
+            r'{"url": "https:\/\/remote.example\/x"}' "\n"
+            r'{"url": "https:\//remote.example/x"}' "\n"
+            r'{"url": "https:/\/remote.example/x"}' "\n"
         )
         self.assertEqual(skill_url_problems([(path, text)], {}, {"demo"}), [
+            f"{path}:6:27: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
             f"{path}:7:1: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
         ])
 
@@ -1734,8 +1808,8 @@ class IntegrityCheckerTests(unittest.TestCase):
 
     def test_skill_urls_reject_stale_inventory_entries(self):
         sources = [("skills/demo/guide.md", "https://live.example")]
-        inventory = {"demo": {"live.example", "old.example"}, "gone": {"other.example"}}
-        self.assertEqual(skill_url_problems(sources, inventory, {"demo"}), [
+        inventory = {"demo": {"live.example", "old.example"}, "empty": {}, "gone": {"other.example"}}
+        self.assertEqual(skill_url_problems(sources, inventory, {"demo", "empty"}), [
             "skills/demo:1:1: URL host old.example is listed but no longer named (see SKILL_URL_HOSTS)",
             "skills/gone:1:1: skill folder listed in SKILL_URL_HOSTS does not exist",
             "skills/gone:1:1: URL host other.example is listed but no longer named (see SKILL_URL_HOSTS)",
@@ -1745,10 +1819,12 @@ class IntegrityCheckerTests(unittest.TestCase):
         sources = [
             ("skills/guide.md", "https://a.example"),
             ("skills/text.md", "A file with no URLs"),
+            ("skills/other.md", "https://"),
             ("skills/demo/guide.md", "https://a.example"),
         ]
         self.assertEqual(skill_url_problems(sources, {"demo": {"a.example"}}, {"demo"}), [
-            "skills/guide.md:1:1: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+            "skills/guide.md:1:1: URL in a file outside a skill folder (move it into a skill)",
+            "skills/other.md:1:1: URL in a file outside a skill folder (move it into a skill)",
         ])
 
     def test_raw_github_urls_require_commit_refs(self):
