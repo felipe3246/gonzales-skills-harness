@@ -142,6 +142,13 @@ BASH_PATTERNS = (
     ("parameter transformation", re.compile(rf"\$\{{!?{BASH_PARAMETER}@[A-Za-z]\}}")),
     ("negative array index", re.compile(r"\b[A-Za-z_]\w*\[[ \t]*-[0-9]+[ \t]*\]")),
 )
+WORKFLOW_FIELD = re.compile(
+    r"""^ *(?:- +)?(?P<field>(?P<quote>['"]?)(?P<key>[\w-]+)(?P=quote)):[ \t]*(?P<value>.*)$"""
+)
+WORKFLOW_COMMIT_REF = re.compile(r"[^@\s]+@[0-9a-fA-F]{40}")
+WORKFLOW_TRIGGER = re.compile(
+    r"""(?:^|[\[{,]|^- +)[ \t]*(['"]?)(pull_request_target|workflow_run)\1(?=[ \t]*(?:[:,}\]]|$))"""
+)
 
 
 def problem(path, rule, line=1, column=1):
@@ -550,6 +557,87 @@ def bash_problems(sources, allowlist):
     return count_problems(hits, allowlist, lambda rule: f"Bash 3.2 does not support {rule}")
 
 
+def workflow_lines(text):
+    block_indent = -1
+    for number, raw in enumerate(text.splitlines(), 1):
+        indent = len(raw) - len(raw.lstrip(" "))
+        if block_indent >= 0 and indent > block_indent:
+            continue
+        line = re.split(r"(?:^|[ \t])#", raw, maxsplit=1)[0].rstrip()
+        if line:
+            field = WORKFLOW_FIELD.fullmatch(line)
+            block_indent = (field.start("field") if field and
+                            re.fullmatch(r"[|>][1-9+-]{0,2}", field["value"]) else -1)
+            yield number, indent, line, field
+
+
+def workflow_children(lines, start, parent_indent):
+    child_indent = None
+    for entry in lines[start + 1:]:
+        indent = entry[1]
+        if indent <= parent_indent:
+            break
+        if child_indent is None:
+            child_indent = indent
+        if indent == child_indent:
+            yield entry
+
+
+def checkout_credentials_disabled(lines, index, field_indent):
+    start = index
+    while start > 0 and lines[start][1] >= field_indent:
+        start -= 1
+    if not re.match(r" *-(?: |$)", lines[start][2]):
+        return False
+
+    for position in range(start, len(lines)):
+        _, indent, _, field = lines[position]
+        if position != start and indent < field_indent:
+            break
+        if field and field.start("field") == field_indent and field["key"] == "with":
+            return any(item and item["key"] == "persist-credentials"
+                       and item["value"].strip("'\"") == "false"
+                       for _, _, _, item in workflow_children(lines, position, field_indent))
+    return False
+
+
+def workflow_problems(path, text):
+    """Scan block-style workflow fields and short trigger lists as text."""
+    lines = list(workflow_lines(text))
+    problems = []
+    has_permissions = False
+    for index, (number, _, _, field) in enumerate(lines):
+        if not field:
+            continue
+        key, value = field.group("key", "value")
+        indent = field.start("field")
+        if key == "permissions" and indent == 0:
+            has_permissions = ((value.startswith("{") and value.endswith("}")) or
+                               (not value and any(item for _, _, _, item in
+                                                  workflow_children(lines, index, 0))))
+        if key == "on" and indent == 0:
+            events = [(number, field.start("value"), value)] if value else [
+                (line, margin, event[margin:])
+                for line, margin, event, _ in workflow_children(lines, index, 0)
+            ]
+            for line, margin, event in events:
+                for match in WORKFLOW_TRIGGER.finditer(event):
+                    problems.append(problem(path, "forbidden workflow trigger",
+                                            line, margin + match.start(2) + 1))
+        if key == "uses":
+            ref = value.strip("'\"")
+            if not (ref.startswith("./") and len(ref) > 2) and not WORKFLOW_COMMIT_REF.fullmatch(ref):
+                problems.append(problem(path, "workflow uses must be local or pinned to a 40-hex commit",
+                                        number, indent + 1))
+            if (ref.split("@")[0].lower() == "actions/checkout"
+                    and not checkout_credentials_disabled(lines, index, indent)):
+                problems.append(problem(path, "checkout must set persist-credentials to false",
+                                        number, indent + 1))
+    if not has_permissions:
+        problems.append(problem(path, "workflow must declare a top-level permissions block"))
+    return problems
+
+
 def git_output(root, *args):
     try:
         result = subprocess.run(["git", *args], cwd=root, capture_output=True)
@@ -671,6 +759,13 @@ class TrackedIntegrityTests(unittest.TestCase):
 
 
 class PayloadIntegrityTests(unittest.TestCase):
+    def test_workflows_use_pinned_actions_and_restricted_triggers(self):
+        paths = sorted((ROOT / ".github/workflows").iterdir())
+        self.assertEqual([
+            error for path in paths if path.suffix in {".yml", ".yaml"} and path.is_file()
+            for error in workflow_problems(path.relative_to(ROOT), path.read_text(encoding="utf-8"))
+        ], [])
+
     def test_packaged_directories_have_no_symlinks(self):
         self.assertEqual(symlink_problems(walk_files(ROOT, PAYLOAD_DIRS)), [])
 
@@ -1138,6 +1233,89 @@ class IntegrityCheckerTests(unittest.TestCase):
             f"other.sh:1:23: {message}",
             f"{path}:1:1: expected 1 occurrence(s) of {message}, found 0",
         ])
+
+
+class WorkflowCheckerTests(unittest.TestCase):
+    PATH = ".github/workflows/demo.yml"
+    PIN = "a0" * 20
+    HEADER = "on: pull_request\npermissions:\n  contents: read\njobs:\n"
+
+    def test_accepts_full_commit_pins_and_local_paths(self):
+        text = self.HEADER + (
+            "  test:\n"
+            "    steps:\n"
+            f"      - 'uses': 'actions/checkout@{self.PIN}' # v1\n"
+            "        with:\n"
+            "          persist-credentials: false\n"
+            "      - uses: ./.github/actions/check\n"
+            "      - run: |\n"
+            "          uses: commands can mention an unpinned action\n"
+            "  reusable:\n"
+            f"    uses: owner/repo/.github/workflows/other.yml@{self.PIN}\n"
+        )
+        self.assertEqual(workflow_problems(self.PATH, text), [])
+
+    def test_requires_full_commit_pins_for_remote_references(self):
+        for ref in ("actions/checkout@v1", "owner/action@abc123", f"owner/action@{self.PIN}0"):
+            with self.subTest(ref=ref):
+                text = self.HEADER + f"  test:\n    steps:\n      - uses: {ref}\n"
+                if ref.startswith("actions/checkout"):
+                    text += "        with:\n          persist-credentials: false\n"
+                self.assertEqual(workflow_problems(self.PATH, text), [
+                    f"{self.PATH}:7:9: workflow uses must be local or pinned to a 40-hex commit",
+                ])
+
+    def test_requires_permissions_at_top_level(self):
+        for text in ("jobs:\n  test:\n    permissions: {}\n",
+                     "# permissions: {}\njobs: {}\n",
+                     "permissions: # no permissions mapping\njobs: {}\n"):
+            with self.subTest(text=text):
+                self.assertEqual(workflow_problems(self.PATH, text), [
+                    f"{self.PATH}:1:1: workflow must declare a top-level permissions block",
+                ])
+        self.assertEqual(workflow_problems(self.PATH, "permissions: {contents: read}\n"), [])
+
+    def test_flags_forbidden_triggers_in_the_trigger_block(self):
+        for triggers, line, column in (
+            ("on:\n  pull_request_target:\n", 2, 3),
+            ('"on":\n  - "workflow_run"\n', 2, 6),
+            ("on: [pull_request, workflow_run]\n", 1, 20),
+            ("on: pull_request_target\n", 1, 5),
+            ("on: {workflow_run: {workflows: [CI]}}\n", 1, 6),
+        ):
+            with self.subTest(triggers=triggers):
+                self.assertEqual(workflow_problems(self.PATH, triggers + "permissions: {}\n"), [
+                    f"{self.PATH}:{line}:{column}: forbidden workflow trigger",
+                ])
+        text = """on:
+  pull_request:
+    paths:
+      - workflow_run
+permissions: {}
+# on: workflow_run
+"""
+        self.assertEqual(workflow_problems(self.PATH, text), [])
+
+    def test_checks_checkout_inputs_on_the_same_step(self):
+        step = (
+            self.HEADER + "  test:\n    steps:\n      - name: Checkout\n"
+            f"        uses: actions/checkout@{self.PIN}\n"
+        )
+        for misplaced in (
+            "",
+            "        with:\n          persist-credentials: true\n",
+            "        env:\n          persist-credentials: false\n",
+            "      - uses: ./elsewhere\n        with:\n          persist-credentials: false\n",
+        ):
+            with self.subTest(misplaced=misplaced):
+                self.assertEqual(workflow_problems(self.PATH, step + misplaced), [
+                    f"{self.PATH}:8:9: checkout must set persist-credentials to false",
+                ])
+        self.assertEqual(workflow_problems(self.PATH, self.HEADER + (
+            "  test:\n    steps:\n      - with:\n"
+            '          persist-credentials: "false"\n'
+            f"        uses: actions/checkout@{self.PIN}\n"
+        )), [])
 
 
 class UpstreamManifestTests(unittest.TestCase):

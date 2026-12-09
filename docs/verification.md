@@ -242,6 +242,17 @@ See the references page for [license terms that still need confirmation](referen
 
 ### No specific client
 
+- **GitHub Actions.** Pending. The first hosted runs need to confirm these
+  checks.
+  - The four test legs pass. Check `macos-latest` with Python `3.x`,
+    `macos-15-intel` with `3.9`, and `ubuntu-24.04` with both. These Ubuntu
+    legs will check whether the full suite passes on Linux.
+  - The version logs show `/bin/bash` 3.2.57 on both macOS runners.
+  - ShellCheck 0.9.0 on Ubuntu agrees with the local ShellCheck 0.12.0
+    result for both shell scripts.
+  - The actionlint and Gitleaks downloads match the pinned SHA-256 checksums.
+    Actionlint and zizmor pass on both workflows, and both Gitleaks scans pass.
+  - The separate upstream workflow matches the manifest to the pinned archives.
 - **Installer.** Pending. Run setup with the real util-linux `flock` program.
   [Lock helper checks](#installer)
 

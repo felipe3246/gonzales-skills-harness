@@ -241,6 +241,7 @@ For a first setup, start with [Install](#install).
 Report problems or propose changes in [GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
 Submit ready changes through [Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
 For the process and checks, see the [contributing guide](CONTRIBUTING.md).
+The first hosted CI run is Pending. [Verification status](docs/verification.md#no-specific-client)
 
 ## License
 

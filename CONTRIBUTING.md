@@ -86,12 +86,38 @@ For the meanings of Observed, Installed, Documented and Pending, see
 
 ## Run the checks
 
-Run `python3 -m unittest discover -s tests` for the full suite.
+Run `python3 -B -m unittest discover -s tests` for the full suite.
 Run the suite with `/usr/bin/python3` on macOS to cover Python 3.9.
+The tracked-file checks in `tests/test_integrity.py` require a Git checkout.
 The suite depends on Python's `pty` module and POSIX symbolic links, so a
 passing run says nothing about Windows (native, Git Bash or WSL); Windows
 support has to be stated separately. Run the other
 [project checks](AGENTS.md#verify-before-you-claim-done) too.
+
+The first hosted workflow runs are Pending. The workflows are configured to
+run these checks. [Verification status](docs/verification.md#no-specific-client)
+
+- Run the full suite on macOS and Ubuntu with Python `3.9` and `3.x`.
+  Check generated configs, Bash syntax, an installer dry run in an empty
+  test profile, and a clean working tree.
+- Run ShellCheck, byte-compile tracked Python with warnings as errors, and
+  lint the workflows with actionlint and zizmor.
+- Scan the working tree and Git history with Gitleaks.
+- Check the manifest against the pinned upstream archives in a separate
+  workflow that needs network access.
+
+If you intentionally adapt a file listed in `tests/data/upstream-identical.tsv`,
+delete its row. If you update it from upstream, update the pin in
+`.github/scripts/check_upstream.py` and `docs/references.md`, then run
+`python3 .github/scripts/check_upstream.py --write`. This needs network
+access. Never edit a hash by hand. For a file documented as an unchanged
+copy, restore it or update that statement and `UNCHANGED_COPIES` in
+`tests/test_integrity.py` together. Any allowlist entry in
+`tests/test_integrity.py` requires explicit review.
+
+When bumping a workflow action, update its full commit SHA and the tag in
+its trailing comment together. For a downloaded tool, update its version
+and SHA-256 together. Use the checksum from the tool's release checksum file.
 
 Never test a change to `setup.sh`, `hooks/install_hooks.py` or
 `scripts/install_agents.py` against your own profile. For a manual installer
