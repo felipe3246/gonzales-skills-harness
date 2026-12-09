@@ -44,6 +44,11 @@ owner.
 
 See the references page for [license terms that still need confirmation](references.md#terms-still-unconfirmed).
 
+- **Hook cleanup.** Pending. Confirm in a session of each client whether
+  its Stop hook sees the same temporary folder as Claude Code's PreCompact
+  hook and whether the hook can stat a folder recorded in a snapshot.
+  [Hook checks](#hooks)
+
 ### Claude Code
 
 - **Project instructions.** Pending. Check root `AGENTS.md` discovery in an
@@ -372,6 +377,10 @@ Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
 - the stdin and stdout shapes that each vendor's documentation describes;
+- Installed. PreCompact prunes snapshots in Claude Code, and Stop prunes
+  registries, warning markers and snapshots for all four clients. The
+  tests cover retention, a removed Git worktree, malformed files,
+  symlinks and FIFOs, and concurrent Stop invocations.
 - the installer.
 
 Where the documentation is silent, the tests encode the shape adopted here,

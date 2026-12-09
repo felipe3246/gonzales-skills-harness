@@ -10,6 +10,11 @@ registry a regular file owned by the user; anything else is ignored. At Stop
 this hook lists the registered paths that still exist and asks the agent,
 once, to delete them or explain why they stay.
 
+On a finished turn the hook refreshes the session's registry and prunes old
+registries, their markers and old PreCompact files in this temporary folder.
+The hooks use a 14-day retention limit. The system may clear its temporary
+folder sooner.
+
 Stop condition (no infinite Stop loop):
   * never continues when the client says this turn is already a Stop-hook
     continuation (claude/codex `stop_hook_active`, antigravity
@@ -52,6 +57,10 @@ def leftovers(registry):
     hook_io.check_private(registry, directory=False)
     with open(registry, encoding="utf-8", errors="replace") as handle:
         lines = handle.read(1024 * 1024).splitlines()
+    try:
+        os.utime(registry, follow_symlinks=False)
+    except (OSError, NotImplementedError):
+        pass
     found = []
     for line in lines:
         path = line.strip()
@@ -71,23 +80,33 @@ def first_warning(registry, remaining):
     return True
 
 
-def handle(event, args):
-    if event.stop_active:
-        return hook_io.noop(event)
-    try:
-        registry = registry_path(event.session_id)
-        remaining = leftovers(registry)
-        if not remaining or not first_warning(registry, remaining):
-            return hook_io.noop(event)
-    except (hook_io.UnsafePath, OSError) as exc:
-        sys.stderr.write(f"scratch registry ignored: {exc}\n")
-        return hook_io.noop(event)
+def reminder(event, registry, remaining):
     listed = "\n".join(f"  - {p}" for p in remaining[:MAX_LISTED])
     more = f"\n  ... and {len(remaining) - MAX_LISTED} more" if len(remaining) > MAX_LISTED else ""
     return hook_io.stop_continue(event, (
         "Scratch files registered for this session still exist (Principle 5: clean up "
         f"temporary work):\n{listed}{more}\nDelete the ones you created as scratch, or say in "
         f"your report why they stay. Registry: {registry}. This reminder is shown only once."))
+
+
+def handle(event, args):
+    if event.stop_active:
+        return hook_io.noop(event)
+    try:
+        registry = registry_path(event.session_id)
+        remaining = leftovers(registry)
+        warn = remaining and first_warning(registry, remaining)
+    except (hook_io.UnsafePath, OSError) as exc:
+        sys.stderr.write(f"scratch registry ignored: {exc}\n")
+        return hook_io.noop(event)
+    decision = reminder(event, registry, remaining) if warn else hook_io.noop(event)
+    try:
+        keep = {registry.name, "scratch-" + hook_io.safe_name(event.session_id)}
+        hook_io.prune_scratch(registry.parent, keep)
+        hook_io.prune_snapshots(registry.parent)
+    except Exception:
+        pass
+    return decision
 
 
 if __name__ == "__main__":

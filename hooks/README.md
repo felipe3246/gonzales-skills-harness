@@ -13,8 +13,8 @@ clients in the profile. Use `--no-hooks` to skip this part.
 | `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch or an unknown destination |
 | `scripts/guard_canonical_sources.py` | `PreToolUse` (write): project scope only; blocks edits in generated rule and subagent copies and the skill symlink trees |
 | `scripts/validate_diagram_output.py` | `PostToolUse` (write): runs `validate-drawio.sh` on `.drawio` files and diagram-design `self_check.py` on HTML that carries the design-system signature |
-| `scripts/precompact_snapshot.py` | `PreCompact` (Claude Code): saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` |
-| `scripts/check_scratch_cleanup.py` | `Stop`: warns once if registered scratch files remain |
+| `scripts/precompact_snapshot.py` | `PreCompact` in Claude Code saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` and prunes snapshot files |
+| `scripts/check_scratch_cleanup.py` | `Stop` in all four clients warns once if registered scratch files remain and prunes registries, warning markers and snapshot files |
 | `templates/ub-mode-post-edit.json` | Opt-in, per-project quality-gate example; never installed |
 | `install_hooks.py` | Installs, updates and removes managed entries (profile or `--project`) |
 
@@ -341,8 +341,25 @@ these holds:
 The "already warned" marker is created with
 `O_CREAT | O_EXCL | O_NOFOLLOW`.
 
+Stop in Claude Code, Codex, Kiro and Antigravity refreshes the current
+registry after a finished turn. On a cleanup run it removes registries
+past the 14-day limit and markers whose registry is gone. Stop also prunes
+snapshot files, as does PreCompact in Claude Code after saving a snapshot.
+They remove snapshot files past the same limit. A newer snapshot can go
+when its recorded repository (or working folder if outside Git) is missing
+and its parent can still be found as a directory. The system may clear its
+temporary folder sooner.
+
 ## Known limitations
 
+- **Temporary files:**
+  - A recorded folder on an empty mount point can count as removed.
+    Checking a path on a stalled network mount can delay the Stop hook.
+  - A session that goes 14 days without a finished turn can lose its
+    registry on another session's Stop. Appending a path later starts a
+    new registry.
+  - Hooks using different temporary folders see only their own
+    `gonzales-harness-<uid>/` folder.
 - **Codex:**
   - In Codex a hook runs only after you review and trust it in `/hooks`, and
     again whenever its definition changes. Codex documents a new review after

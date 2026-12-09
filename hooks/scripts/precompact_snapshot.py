@@ -9,6 +9,10 @@ directory), or is not private to the user (symlink, other owner, group or
 other permission bits), the hook skips with a note. It never blocks the
 compaction.
 
+After saving, Claude Code's PreCompact hook prunes old snapshot files and
+snapshots of folders proven gone. The 14-day limit applies when cleanup
+runs. The system may clear its temporary folder sooner.
+
 Usage: precompact_snapshot.py --client claude
 """
 import datetime
@@ -22,7 +26,6 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import hook_io  # noqa: E402
 
-FOLDER = "precompact"
 MAX_STATUS_LINES = 200
 
 
@@ -41,7 +44,7 @@ def inside(path, folder):
 
 
 def snapshot_folder(base):
-    folder = hook_io.private_dir(str(base)) / FOLDER
+    folder = hook_io.private_dir(str(base)) / hook_io.SNAPSHOT_DIR
     try:
         os.mkdir(folder, 0o700)
     except FileExistsError:
@@ -86,6 +89,10 @@ def handle(event, args):
         handle_out.write("\n")
     os.replace(tmp, folder / name)
     sys.stderr.write(f"precompact snapshot: {folder / name}\n")
+    try:
+        hook_io.prune_snapshots(folder.parent)
+    except Exception:
+        pass
     return hook_io.noop(event)
 
 

@@ -109,8 +109,12 @@ subagent has every tool of the session that called it.
 |---|---|---|---|
 | Git guard | Before a shell command | Denies a `git commit` or `gh pr create` command whose message credits an AI. For a push to the default branch, or one whose destination or default branch it cannot work out locally, Claude Code and Antigravity ask you to confirm and Codex and Kiro deny it | All four |
 | Diagram validator | After a file is written | Checks `.drawio` files and `diagram-design` HTML with the validators bundled in those two skills. It runs after the file is written, so it cannot stop the write. The report is returned to the agent in Claude Code and Codex, shown as a warning in Kiro, and in Antigravity only printed to stderr | All four |
-| Scratch reminder | When the agent stops | Reminds the agent once about temporary files listed in the session's scratch registry that still exist. Silent in a default session: setup creates no registry | All four |
-| PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) in a private temporary folder. Nothing reads it back; it is a record you can open yourself | Claude Code |
+| Scratch reminder | When the agent stops | Reminds the agent once about registered files that still exist. Refreshes the session's registry and prunes old registries, warning markers and snapshots | All four |
+| PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) you can open from a private temporary folder. Prunes old snapshot files and snapshots of folders proven gone | Claude Code |
+
+The hooks use a 14-day retention limit when cleanup runs. The system may
+clear its temporary folder sooner. Cleanup is Installed, with session
+checks Pending. [Verification](docs/verification.md#hooks)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
 again whenever its definition changes. So far a hook has been seen running

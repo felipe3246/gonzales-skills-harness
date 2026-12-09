@@ -52,7 +52,12 @@ reminder is silent in a default session. [Register temporary files](#register-te
 Before Claude Code compacts a conversation, this hook saves a record of the
 branch, commit and `git status` in a private temporary folder,
 `$TMPDIR/gonzales-harness-<uid>/precompact/`, and prints the file's path to
-stderr.
+stderr. PreCompact in Claude Code and Stop in Claude Code, Codex, Kiro and
+Antigravity prune snapshots and unfinished snapshot files past the 14-day
+limit when they run. They also prune newer snapshots when the recorded
+repository or working folder is proven gone. The system may clear its
+temporary folder sooner. This cleanup is Installed, with session checks
+Pending. [Verification](verification.md#hooks)
 
 ## Turn hooks off
 
@@ -98,6 +103,9 @@ registry=$(python3 -B "$scratch_hook" --new-registry) &&
 The same convention works when the launcher passes the variable to both
 the hook and the agent's shell. The installed guidelines tell the agent to
 append one absolute scratch path per line. Each launch gets its own
-registry. At Stop, the hook reports each set of remaining paths once.
-After the session closes, the launcher can remove its registry and any
-adjacent `<registry>.warned-*` files.
+registry. At Stop in all four clients, the hook reports each set of
+remaining paths once and refreshes the registry after a finished turn.
+A later Stop removes registries past the 14-day limit and their warning
+markers. The system may clear its temporary folder sooner. If you want
+immediate cleanup, the launcher can remove its registry and adjacent
+`<registry>.warned-*` files after the session closes.

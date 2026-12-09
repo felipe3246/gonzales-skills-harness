@@ -7,6 +7,7 @@ TMPDIR) and never touches the real profile.
 import json
 import os
 import re
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import signal
@@ -17,6 +18,7 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 import io
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
 import install_hooks  # noqa: E402
@@ -410,6 +412,12 @@ def tree_state(root):
             else:
                 state[str(path.relative_to(root))] = ("dir", None, None)
     return state
+
+
+def age_file(path, days, *, follow_symlinks=True):
+    when = time.time() - days * 86400
+    os.utime(path, (when, when), follow_symlinks=follow_symlinks)
+    return path
 
 
 class PushContextTest(TempDirTest):
@@ -1736,6 +1744,11 @@ class HookIoDialectTest(unittest.TestCase):
 
 
 class PrivateTempDirTest(TempDirTest):
+    def test_private_path_does_not_create_folder(self):
+        path = hook_io.private_path(str(self.tmp))
+        self.assertEqual(path, self.tmp / f"gonzales-harness-{os.getuid()}")
+        self.assertFalse(path.exists())
+
     def test_private_dir_is_created_owner_only(self):
         base = self.tmp / "t"
         base.mkdir()
@@ -1758,6 +1771,195 @@ class PrivateTempDirTest(TempDirTest):
         target.chmod(0o755)
         with self.assertRaises(hook_io.UnsafePath):
             hook_io.private_dir(str(base))
+
+
+class PruneHookFilesTest(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        self.private = hook_io.private_dir(str(self.tmp))
+        self.precompact = self.private / "precompact"
+        self.precompact.mkdir(mode=0o700)
+
+    def snapshot(self, name, data, days):
+        path = self.precompact / f"{name}-20260101T000000Z.json"
+        path.write_bytes(data if isinstance(data, bytes) else json.dumps(data).encode())
+        return age_file(path, days)
+
+    def test_prune_snapshots_by_age_and_recorded_folder(self):
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        missing = str(self.tmp / "gone")
+        cases = [
+            ("old", {"repository": str(repo)}, 15, True),
+            ("recent", {"repository": str(repo)}, 13, False),
+            ("future", {"repository": str(repo)}, -1, False),
+            ("removed", {"repository": missing}, 1, True),
+            ("cwd-removed", {"repository": "", "cwd": missing}, 1, True),
+            ("cwd-present", {"repository": "", "cwd": str(repo)}, 1, False),
+            ("subfolder-removed", {"repository": str(repo), "cwd": str(repo / "gone")}, 1, False),
+            ("parent-removed", {"repository": str(self.tmp / "unmounted" / "gone")}, 1, False),
+            ("path-is-file", {"repository": str(self.write("regular", ""))}, 1, False),
+        ]
+        snapshots = [(self.snapshot(name, data, days), remove) for name, data, days, remove in cases]
+        removed = hook_io.prune_snapshots(self.private)
+        self.assertCountEqual(removed, [path.name for path, remove in snapshots if remove])
+        for path, remove in snapshots:
+            with self.subTest(name=path.name):
+                self.assertEqual(path.exists(), not remove)
+
+    def test_prune_keeps_snapshot_under_unsearchable_parent(self):
+        parent = self.tmp / "no-access"
+        parent.mkdir()
+        parent.chmod(0)
+        self.addCleanup(parent.chmod, 0o700)
+        if os.access(parent, os.X_OK):
+            self.skipTest("this user can search mode-000 folders")
+        snapshot = self.snapshot("unsearchable", {"repository": str(parent / "gone")}, 1)
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertTrue(snapshot.exists())
+
+    def test_prune_ages_out_unreadable_or_unproven_snapshots(self):
+        missing = str(self.tmp / "gone")
+        valid = {"repository": missing}
+        encoded = json.dumps(valid).encode()
+        cases = {
+            "truncated": b'{"repository":',
+            "invalid-utf8": encoded[:-1] + b', "extra": "\xff"}',
+            "array": [valid],
+            "zero": {"repository": 0, "cwd": missing},
+            "list": {"repository": ["x"], "cwd": missing},
+            "null": {"repository": None, "cwd": missing},
+            "relative": {"repository": "relative/path"},
+            "nul": {"repository": missing + "\0"},
+            "long-name": {"repository": str(self.tmp / ("x" * 5000))},
+            "deeply-nested": b"[" * 200000 + b"0" + b"]" * 200000,
+            "oversize": encoded + b" " * (2 * 1024 * 1024 - len(encoded)),
+            "fields-missing": {},
+            "repository-missing": {"cwd": missing},
+        }
+        recent = [self.snapshot(name, data, 1) for name, data in cases.items()]
+        old = [self.snapshot(f"old-{name}", data, 15) for name, data in cases.items()]
+        removed = self.snapshot("valid", valid, 1)
+        self.assertCountEqual(hook_io.prune_snapshots(self.private), [p.name for p in old + [removed]])
+        self.assertCountEqual(self.precompact.iterdir(), recent)
+
+    def test_prune_stats_each_recorded_folder_once_per_pass(self):
+        repo = str(self.tmp / "gone")
+        first = self.snapshot("one", {"repository": repo}, 1)
+        second = self.snapshot("two", {"repository": "", "cwd": repo}, 1)
+        other = self.snapshot("three", {"repository": str(Path(repo) / "child")}, 1)
+        with mock.patch.object(os, "stat", wraps=os.stat) as stat_call:
+            removed = hook_io.prune_snapshots(self.private)
+        self.assertCountEqual(removed, [first.name, second.name])
+        self.assertTrue(other.exists())
+        self.assertEqual(stat_call.call_args_list.count(mock.call(repo)), 1)
+
+    def test_prune_ages_out_snapshot_temporary_files(self):
+        fd, generated = tempfile.mkstemp(prefix=".snapshot.", suffix=".tmp", dir=self.precompact)
+        os.close(fd)
+        old = age_file(Path(generated), 15)
+        self.assertRegex(old.name, r"^\.snapshot\.[A-Za-z0-9_]+\.tmp$")
+        fresh = self.precompact / ".snapshot.short_1.tmp"
+        fresh.touch()
+        age_file(fresh, 1)
+        self.assertEqual(hook_io.prune_snapshots(self.private), [old.name])
+        self.assertEqual(list(self.precompact.iterdir()), [fresh])
+
+    def test_prune_uses_registry_age_and_exact_keep_names_for_markers(self):
+        digest = ".warned-" + "a" * 32
+        old = age_file(self.write("scratch-old", "", self.private), 15)
+        old_marker = age_file(self.write(old.name + digest, "", self.private), 1)
+        live = age_file(self.write("scratch-live", "", self.private), 13)
+        live_marker = age_file(self.write(live.name + digest, "", self.private), 15)
+        orphan = age_file(self.write("scratch-orphan" + digest, "", self.private), 1)
+        current = age_file(self.write("scratch-s1", "", self.private), 15)
+        current_marker = age_file(self.write(current.name + digest, "", self.private), 15)
+        similar = age_file(self.write("scratch-s10", "", self.private), 15)
+        kept = [live, live_marker, current, current_marker, self.precompact]
+        self.assertCountEqual(hook_io.prune_scratch(self.private, {"scratch-s1"}),
+                              [p.name for p in (old, old_marker, orphan, similar)])
+        self.assertCountEqual(self.private.iterdir(), kept)
+
+    def test_prune_only_unlinks_matching_owned_regular_entries(self):
+        other = [
+            self.write("notes.txt", "note", self.private),
+            self.write("scratch", "note", self.private),
+            self.write("x.json", "note", self.private),
+            self.write("readme.md", "note", self.precompact),
+            self.write("x.json.bak", "note", self.precompact),
+        ]
+        dirs = [self.private / "scratch-dir", self.precompact / "dir-20260101T000000Z.json"]
+        targets = [self.write("outside-registry", "r"), self.write("outside-snapshot", "s")]
+        links = [self.private / "scratch-link", self.precompact / "link-20260101T000000Z.json"]
+        for folder in dirs:
+            folder.mkdir()
+            other.append(self.write("child", "note", folder))
+        for path, target in zip(links, targets):
+            path.symlink_to(target)
+        marker = self.write(links[0].name + ".warned-" + "b" * 32, "", self.private)
+        other += dirs + links + targets + [marker]
+        for path in other:
+            age_file(path, 30, follow_symlinks=not path.is_symlink())
+        hard_target = self.write("outside-hardlink", "hard-linked content")
+        hard = self.private / "scratch-hard"
+        os.link(hard_target, hard)
+        age_file(hard, 15)
+        before = tree_state(self.tmp)
+        self.assertEqual(hook_io.prune_scratch(self.private, set()), [hard.name])
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        del before[str(hard.relative_to(self.tmp))]
+        self.assertEqual(tree_state(self.tmp), before)
+
+    def test_prune_refuses_unsafe_folders_and_never_creates_or_removes_them(self):
+        old_registry = age_file(self.write("scratch-old", "", self.private), 15)
+        old_snapshot = self.snapshot("old", {}, 15)
+        self.precompact.chmod(0o755)
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertEqual(self.precompact.stat().st_mode & 0o777, 0o755)
+        self.precompact.chmod(0o700)
+        outside = self.tmp / "outside"
+        self.precompact.rename(outside)
+        self.precompact.symlink_to(outside)
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertTrue((outside / old_snapshot.name).exists())
+        self.precompact.unlink()
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertFalse(self.precompact.exists())
+        outside.rename(self.precompact)
+        self.private.chmod(0o755)
+        self.assertEqual(hook_io.prune_scratch(self.private, set()), [])
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertEqual(self.private.stat().st_mode & 0o777, 0o755)
+        self.private.chmod(0o700)
+        self.private.rename(outside)
+        self.private.symlink_to(outside)
+        self.assertEqual(hook_io.prune_scratch(self.private, set()), [])
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertTrue((outside / "precompact" / old_snapshot.name).exists())
+        self.assertTrue((outside / old_registry.name).exists())
+        self.private.unlink()
+        outside.rename(self.private)
+        self.assertEqual(hook_io.prune_scratch(self.private, set()), [old_registry.name])
+        self.assertEqual(hook_io.prune_snapshots(self.private), [old_snapshot.name])
+        self.assertEqual(list(self.private.iterdir()), [self.precompact])
+        self.assertEqual(list(self.precompact.iterdir()), [])
+
+    def test_prune_continues_after_an_entry_fails(self):
+        kept = self.snapshot("busy", {}, 15)
+        removed = self.snapshot("removable", {}, 15)
+        unlink = os.unlink
+
+        def sometimes_fail(name, *, dir_fd):
+            if name == kept.name:
+                raise PermissionError("busy")
+            unlink(name, dir_fd=dir_fd)
+
+        stderr, stdout = io.StringIO(), io.StringIO()
+        with mock.patch.object(os, "unlink", side_effect=sometimes_fail):
+            with redirect_stderr(stderr), redirect_stdout(stdout):
+                self.assertEqual(hook_io.prune_snapshots(self.private), [removed.name])
+        self.assertEqual((stderr.getvalue(), stdout.getvalue()), ("", ""))
+        self.assertEqual(list(self.precompact.iterdir()), [kept])
 
 
 class GuardCanonicalSourcesTest(TempDirTest):
@@ -2027,6 +2229,61 @@ class PreCompactSnapshotTest(TempDirTest):
         self.assertIn("inside the workspace", result.stderr)
         self.assertEqual(list(inner.iterdir()), [])
 
+    def test_write_prunes_old_snapshots_and_keeps_scratch_files(self):
+        private = hook_io.private_dir(str(self.tmp))
+        snapshots = private / "precompact"
+        snapshots.mkdir(mode=0o700)
+        old = age_file(self.write("old-20260101T000000Z.json", "{}", snapshots), 15)
+        registry = age_file(self.write("scratch-other", "", private), 15)
+        result = run_hook("precompact_snapshot.py", "claude", self.payload,
+                          dict(os.environ, TMPDIR=str(self.tmp)))
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+        self.assertFalse(old.exists())
+        new, = snapshots.iterdir()
+        self.assertEqual(result.stderr, f"precompact snapshot: {new}\n")
+        self.assertEqual(json.loads(new.read_text())["session_id"], self.payload["session_id"])
+        self.assertTrue(registry.exists())
+
+    def test_skipped_snapshot_does_not_prune(self):
+        for base, unsafe in ((self.tmp, True), (self.repo / "tmp", False)):
+            with self.subTest(base=base):
+                base.mkdir(exist_ok=True)
+                private = hook_io.private_dir(str(base))
+                snapshots = private / "precompact"
+                snapshots.mkdir(mode=0o700)
+                age_file(self.write("old-20260101T000000Z.json", "{}", snapshots), 15)
+                age_file(self.write("scratch-old", "", private), 15)
+                if unsafe:
+                    private.chmod(0o755)
+                before = tree_state(private)
+                result = run_hook("precompact_snapshot.py", "claude", self.payload,
+                                  dict(os.environ, TMPDIR=str(base)))
+                self.assertEqual((result.returncode, result.stdout), (0, ""))
+                self.assertIn("precompact snapshot skipped:", result.stderr)
+                self.assertEqual(tree_state(private), before)
+
+    def test_stop_prunes_snapshot_after_git_worktree_is_removed(self):
+        git(self.repo, "add", "dirty.txt")
+        git(self.repo, "commit", "-qm", "fixture")
+        worktree = self.tmp / "worktree"
+        git(self.repo, "worktree", "add", "--detach", str(worktree))
+        env = dict(os.environ, TMPDIR=str(self.tmp))
+        env.pop("GONZALES_SCRATCH_REGISTRY", None)
+        for cwd, session in ((self.repo, "main"), (worktree, "worktree")):
+            result = run_hook("precompact_snapshot.py", "claude",
+                              dict(self.payload, cwd=str(cwd), session_id=session), env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("precompact snapshot:", result.stderr)
+        snapshots = hook_io.private_dir(str(self.tmp)) / "precompact"
+        main, = snapshots.glob("main-*.json")
+        removed, = snapshots.glob("worktree-*.json")
+        self.assertEqual(json.loads(removed.read_text())["repository"], str(worktree))
+        git(self.repo, "worktree", "remove", str(worktree))
+        result = run_hook("check_scratch_cleanup.py", "codex",
+                          {"hook_event_name": "Stop", "session_id": "stop", "cwd": str(self.repo)}, env)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertEqual(list(snapshots.iterdir()), [main])
+
 
 class ScratchCleanupStopTest(TempDirTest):
     def setUp(self):
@@ -2047,7 +2304,7 @@ class ScratchCleanupStopTest(TempDirTest):
                        "fullyIdle": True, "cwd": str(self.tmp)}
         else:
             payload = {"hook_event_name": "Stop", "session_id": session, "cwd": str(self.tmp)}
-            if client in ("claude", "codex"):
+            if active or client in ("claude", "codex"):
                 payload["stop_hook_active"] = active
         return run_hook("check_scratch_cleanup.py", client, payload, self.env)
 
@@ -2129,6 +2386,133 @@ class ScratchCleanupStopTest(TempDirTest):
     def test_bounded_even_if_called_repeatedly(self):
         results = [self.continues("kiro", self.stop("kiro")) for _ in range(5)]
         self.assertEqual(results, [True, False, False, False, False])
+
+    def test_stop_prunes_old_files_for_each_client(self):
+        snapshots = self.private / "precompact"
+        snapshots.mkdir(mode=0o700)
+        quiet = {"claude": "", "codex": "{}\n", "kiro": "",
+                 "antigravity": '{"decision": "stop"}\n'}
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                old = age_file(self.write("scratch-old", "", self.private), 15)
+                snapshot = age_file(self.write("old-20260101T000000Z.json", "{}", snapshots), 15)
+                result = self.stop(client, session="other")
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, quiet[client], ""))
+                self.assertFalse(old.exists())
+                self.assertFalse(snapshot.exists())
+
+    def test_poisoned_temp_entries_keep_stop_output_for_all_clients(self):
+        snapshots = self.private / "precompact"
+        for client in CLIENTS:
+            for warning in (False, True):
+                with self.subTest(client=client, warning=warning):
+                    session = "s1" if warning else "other"
+                    clean = self.stop(client, session=session)
+                    self.assertEqual(self.continues(client, clean), warning)
+                    for poison in ("entries", "symlink"):
+                        with self.subTest(poison=poison):
+                            for marker in self.private.glob("scratch-s1.warned-*"):
+                                marker.unlink()
+                            child = snapshots if poison == "entries" else self.tmp / "snapshots"
+                            child.mkdir(mode=0o700)
+                            old = age_file(self.write("old-20260101T000000Z.json", "{}", child), 15)
+                            fifo_registry = self.private / "scratch-fifo"
+                            os.mkfifo(fifo_registry)
+                            age_file(fifo_registry, 15)
+                            if poison == "entries":
+                                fifo_snapshot = child / "fifo-20260101T000000Z.json"
+                                os.mkfifo(fifo_snapshot)
+                                age_file(fifo_snapshot, 15)
+                                invalid = self.write("bad-20260101T000000Z.json", "{", child)
+                            else:
+                                snapshots.symlink_to(child)
+                            result = self.stop(client, session=session)
+                            fifo_registry_kept = fifo_registry.exists()
+                            old_kept = old.exists()
+                            if poison == "entries":
+                                poison_kept = fifo_snapshot.exists() and invalid.exists()
+                            else:
+                                poison_kept = snapshots.is_symlink()
+                                snapshots.unlink()
+                            fifo_registry.unlink(missing_ok=True)
+                            shutil.rmtree(child)
+                            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                             (clean.returncode, clean.stdout, clean.stderr))
+                            self.assertTrue(fifo_registry_kept)
+                            self.assertTrue(poison_kept)
+                            self.assertEqual(old_kept, poison == "symlink")
+                    for marker in self.private.glob("scratch-s1.warned-*"):
+                        marker.unlink()
+
+    def test_active_stop_and_ignored_registry_skip_pruning(self):
+        snapshots = self.private / "precompact"
+        snapshots.mkdir(mode=0o700)
+        age_file(self.write("old-20260101T000000Z.json", "{}", snapshots), 15)
+        age_file(self.write("scratch-old", "", self.private), 15)
+        before = tree_state(self.private)
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                result = self.stop(client, active=True)
+                self.assertFalse(self.continues(client, result))
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(tree_state(self.private), before)
+        self.env["GONZALES_SCRATCH_REGISTRY"] = str(self.tmp / "scratch-outside")
+        result = self.stop("claude")
+        self.assertFalse(self.continues("claude", result))
+        self.assertEqual(result.stderr, "scratch registry ignored: "
+                         f"GONZALES_SCRATCH_REGISTRY must name a scratch file inside {self.private}\n")
+        self.assertEqual(tree_state(self.private), before)
+
+    def test_stop_keeps_supplied_and_session_registries_and_their_markers(self):
+        launcher = self.write("scratch-launcher", "", self.private)
+        self.env["GONZALES_SCRATCH_REGISTRY"] = str(launcher)
+        marker = ".warned-" + "1" * 32
+        keep = [self.registry, launcher, self.write(self.registry.name + marker, "", self.private),
+                self.write(launcher.name + marker, "", self.private)]
+        similar = age_file(self.write("scratch-s10", "", self.private), 15)
+        for path in keep:
+            age_file(path, 15)
+        result = self.stop("codex")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertFalse(similar.exists())
+        self.assertCountEqual(self.private.iterdir(), keep)
+
+    def test_stop_keeps_current_registry_with_a_marker_like_name(self):
+        session = "s1.warned-" + "3" * 32
+        registry = self.private / f"scratch-{session}"
+        self.registry.rename(registry)
+        age_file(registry, 15)
+        result = self.stop("claude", session=session)
+        self.assertTrue(self.continues("claude", result))
+        self.assertTrue(registry.is_file())
+
+    def test_kiro_refreshes_old_registry_and_preserves_its_warning(self):
+        age_file(self.registry, 15)
+        recent = time.time() - 60
+        first = self.stop("kiro")
+        self.assertTrue(self.continues("kiro", first))
+        self.assertGreater(self.registry.stat().st_mtime, recent)
+        marker, = self.private.glob("scratch-s1.warned-*")
+        age_file(self.registry, 15)
+        age_file(marker, 15)
+        second = self.stop("kiro")
+        self.assertEqual((second.returncode, second.stdout, second.stderr), (0, "", ""))
+        self.assertGreater(self.registry.stat().st_mtime, recent)
+        self.assertTrue(marker.is_file())
+
+    def test_concurrent_stops_prune_over_two_hundred_stale_files(self):
+        snapshots = self.private / "precompact"
+        snapshots.mkdir(mode=0o700)
+        for n in range(105):
+            age_file(self.write(f"scratch-old-{n}", "", self.private), 15)
+            age_file(self.write(f"old-{n}-20260101T000000Z.json", "{}", snapshots), 15)
+        with ThreadPoolExecutor(max_workers=8) as threads:
+            calls = [threads.submit(self.stop, "codex", session=f"worker-{n}") for n in range(8)]
+            for call in calls:
+                result = call.result()
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertCountEqual(self.private.iterdir(), [snapshots, self.registry])
+        self.assertEqual(list(snapshots.iterdir()), [])
 
 
 class ProfileDeferralTest(TempDirTest):

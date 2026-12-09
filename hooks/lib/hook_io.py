@@ -33,6 +33,7 @@ Output contracts:
                  Stop: {"decision": "continue", "reason"} keeps going.
 """
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import os
@@ -42,6 +43,7 @@ import shlex
 import stat
 import sys
 import tempfile
+import time
 
 CLIENTS = ("claude", "codex", "kiro", "antigravity")
 SUPPORTS_ASK = {"claude", "antigravity"}
@@ -71,6 +73,14 @@ MATCHERS = {
                     "write": "write_file|edit_file|write_to_file|replace_file_content|"
                              "multi_replace_file_content"},
 }
+
+RETENTION_DAYS = 14
+SNAPSHOT_DIR = "precompact"
+MAX_SNAPSHOT_BYTES = 1024 * 1024
+SCRATCH_REGISTRY = r"scratch-[A-Za-z0-9._-]+"
+SCRATCH_MARKER = r"(scratch-[A-Za-z0-9._-]+)\.warned-[0-9a-f]{32}"
+SNAPSHOT = r"[A-Za-z0-9._-]+-\d{8}T\d{6}Z\.json"
+SNAPSHOT_TEMP = r"\.snapshot\.[A-Za-z0-9_]+\.tmp"
 
 
 class UnsafePath(Exception):
@@ -123,9 +133,14 @@ def hook_key(name):
     return KEY_PREFIX + name.replace("_", "-")
 
 
+def private_path(base=None):
+    """Return the hooks' private path without creating it."""
+    return Path(base or tempfile.gettempdir()) / f"gonzales-harness-{os.getuid()}"
+
+
 def private_dir(base=None):
     """$TMPDIR/gonzales-harness-<uid>: created 0700; refused unless owner-only and ours."""
-    path = Path(base or tempfile.gettempdir()) / f"gonzales-harness-{os.getuid()}"
+    path = private_path(base)
     try:
         os.mkdir(path, 0o700)
     except FileExistsError:
@@ -136,7 +151,10 @@ def private_dir(base=None):
 
 def check_private(path, directory):
     """Refuse symlinks, wrong type, other owners and group/other permission bits."""
-    st = os.lstat(path)
+    return _check_private_stat(path, os.lstat(path), directory)
+
+
+def _check_private_stat(path, st, directory):
     kind_ok = stat.S_ISDIR(st.st_mode) if directory else stat.S_ISREG(st.st_mode)
     if stat.S_ISLNK(st.st_mode) or not kind_ok:
         raise UnsafePath(f"{path} is not a plain {'directory' if directory else 'file'}")
@@ -145,6 +163,154 @@ def check_private(path, directory):
     if directory and st.st_mode & 0o077:
         raise UnsafePath(f"{path} is accessible to other users")
     return st
+
+
+@contextmanager
+def open_private_dir(path, *, dir_fd=None):
+    """Open a private directory and check the opened object."""
+    fd = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW, dir_fd=dir_fd)
+    try:
+        _check_private_stat(path, os.fstat(fd), directory=True)
+        yield fd
+    finally:
+        os.close(fd)
+
+
+def directory_names(fd):
+    with os.scandir(fd) as entries:
+        return [entry.name for entry in entries]
+
+
+def owned_regular_file(st):
+    return stat.S_ISREG(st.st_mode) and st.st_uid == os.getuid()
+
+
+def scratch_file(name):
+    """Return the kind and registry name for a listed scratch file."""
+    marker = re.fullmatch(SCRATCH_MARKER, name)
+    if marker:
+        return "marker", marker[1]
+    if re.fullmatch(SCRATCH_REGISTRY, name):
+        return "registry", name
+    return None, None
+
+
+def snapshot_file(name):
+    """Return the kind of a listed snapshot or temporary file."""
+    if re.fullmatch(SNAPSHOT, name):
+        return "snapshot"
+    if re.fullmatch(SNAPSHOT_TEMP, name):
+        return "temporary"
+    return None
+
+
+def _file_version(st):
+    return st.st_dev, st.st_ino, st.st_ctime_ns
+
+
+def _prune_file(fd, name, should_remove):
+    try:
+        st = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if not owned_regular_file(st) or not should_remove(st):
+            return False
+        # A registry may have been refreshed, or a snapshot replaced during the lookup.
+        current = os.stat(name, dir_fd=fd, follow_symlinks=False)
+        if not owned_regular_file(current) or _file_version(current) != _file_version(st):
+            return False
+        os.unlink(name, dir_fd=fd)
+    except Exception:
+        return False
+    return True
+
+
+def _stale(st, now):
+    return now - st.st_mtime > RETENTION_DAYS * 86400
+
+
+def _recorded_folder(fd, name):
+    flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK
+    with os.fdopen(os.open(name, flags, dir_fd=fd), "rb") as handle:
+        st = os.fstat(handle.fileno())
+        if not owned_regular_file(st) or st.st_size > MAX_SNAPSHOT_BYTES:
+            return None
+        data = json.loads(handle.read(MAX_SNAPSHOT_BYTES).decode("utf-8"))
+    if not isinstance(data, dict):
+        return None
+    repository = data.get("repository")
+    path = data.get("cwd") if repository == "" else repository
+    if isinstance(path, str) and "\0" not in path and os.path.isabs(path):
+        return path
+    return None
+
+
+def _path_status(path, statuses):
+    if path not in statuses:
+        try:
+            statuses[path] = "directory" if stat.S_ISDIR(os.stat(path).st_mode) else "other"
+        except FileNotFoundError:
+            statuses[path] = "missing"
+        except Exception:
+            statuses[path] = "unknown"
+    return statuses[path]
+
+
+def prune_snapshots(folder):
+    """Remove expired snapshot files and snapshots of proven missing folders."""
+    removed, statuses = [], {}
+    now = time.time()
+
+    def should_remove(fd, name, kind, st):
+        if _stale(st, now):
+            return True
+        if kind == "snapshot":
+            path = _recorded_folder(fd, name)
+            return (path is not None and _path_status(path, statuses) == "missing"
+                    and _path_status(os.path.dirname(path), statuses) == "directory")
+        return False
+
+    try:
+        with open_private_dir(folder) as top, open_private_dir(SNAPSHOT_DIR, dir_fd=top) as fd:
+            for name in directory_names(fd):
+                kind = snapshot_file(name)
+                if kind and _prune_file(fd, name, lambda st: should_remove(fd, name, kind, st)):
+                    removed.append(name)
+    except Exception:
+        pass
+    return removed
+
+
+def _entry_missing(fd, name):
+    try:
+        os.stat(name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return True
+    return False
+
+
+def prune_scratch(folder, keep):
+    """Remove expired registries and markers without a registry."""
+    removed, markers = [], []
+    now = time.time()
+    try:
+        with open_private_dir(folder) as fd:
+            for name in directory_names(fd):
+                kind, registry = scratch_file(name)
+                if name in keep or registry in keep:
+                    continue
+                if kind == "marker":
+                    markers.append((name, registry))
+                elif kind == "registry" and _prune_file(fd, name, lambda st: _stale(st, now)):
+                    removed.append(name)
+            removed_registries = set(removed)
+            for name, registry in markers:
+                if _prune_file(fd, name, lambda st: registry in removed_registries
+                               or _entry_missing(fd, registry)):
+                    removed.append(name)
+    except Exception:
+        pass
+    return removed
+
+
 PATH_KEYS = ("file_path", "notebook_path", "path", "filePath", "Path", "TargetFile",
              "AbsolutePath", "target_file")
 PATCH_HEADER = re.compile(
