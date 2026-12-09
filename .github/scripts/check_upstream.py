@@ -1,8 +1,11 @@
 """Check the manifest against pinned public source archives."""
 
 import argparse
+from contextlib import contextmanager
 import difflib
+import gzip
 import hashlib
+from http.client import HTTPException
 import io
 import os
 from pathlib import Path
@@ -11,6 +14,7 @@ import sys
 import tarfile
 import tempfile
 from urllib.request import urlopen
+import zlib
 
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -21,7 +25,6 @@ SOURCES = (
      "skills/diagram-design/", "skills/diagram-design/"),
     ("anthropics/skills", "33375500bcea98d610eb30ce10ac4e59b89c390d",
      "skills/skill-creator/", "skills/skill-creator/"),
-    # Peeled commit for v1.3.1.
     *(("mattpocock/skills", "24fe0ef7737efae15c87225755e9f6f5965e4888",
        f"skills/{area}/{skill}/", f"skills/{skill}/")
       for area, skills in (
@@ -33,6 +36,8 @@ SOURCES = (
     ("jgraph/drawio-mcp", "eebe7def96409a15511a51fda958f4a620c2300a",
      "shared/mxfile.xsd", "skills/drawio/references/mxfile.xsd"),
 )
+# docs/references.md cites these pins by tag.
+TAGS = {"24fe0ef7737efae15c87225755e9f6f5965e4888": "v1.3.1"}
 
 
 def map_local_path(upstream_path, upstream_location, local_location):
@@ -44,17 +49,43 @@ def map_local_path(upstream_path, upstream_location, local_location):
     return None
 
 
+def matching_source(row, sources):
+    _, local_path, owner_repo, commit, upstream_path = row
+    for source in sources:
+        repo, pin, upstream_location, local_location = source
+        if (owner_repo == repo and commit == pin
+                and map_local_path(upstream_path, upstream_location, local_location) == local_path):
+            return source
+    return None
+
+
+@contextmanager
+def pinned_archive(content, commit, require_comment=False):
+    try:
+        uncompressed = gzip.decompress(content)
+    except (OSError, EOFError, zlib.error) as exc:
+        raise ValueError(f"damaged gzip archive: {exc}") from exc
+    with tarfile.open(fileobj=io.BytesIO(uncompressed), mode="r:") as archive:
+        comment = archive.pax_headers.get("comment")
+        if (require_comment or comment is not None) and comment != commit:
+            raise ValueError(f"archive commit must be {commit}, found {comment!r}")
+        yield archive
+
+
 def archive_rows(content, sources, local_hashes):
-    rows = []
-    with tarfile.open(fileobj=io.BytesIO(content), mode="r:gz") as archive:
+    rows, mapped_paths = [], set()
+    with pinned_archive(content, sources[0][1]) as archive:
         for member in archive:
-            if not member.isfile():
-                continue
             # Codeload places all paths under a single archive root directory.
             upstream_path = member.name.partition("/")[2]
             for owner_repo, commit, upstream_location, local_location in sources:
                 local_path = map_local_path(upstream_path, upstream_location, local_location)
-                if local_path not in local_hashes:
+                if local_path is None:
+                    continue
+                if local_path in mapped_paths:
+                    raise ValueError(f"duplicate mapped archive path in {owner_repo}: {upstream_path}")
+                mapped_paths.add(local_path)
+                if not member.isfile() or local_path not in local_hashes:
                     continue
                 with archive.extractfile(member) as stream:
                     digest = hashlib.sha256(stream.read()).hexdigest()
@@ -89,44 +120,64 @@ def tracked_skill_hashes():
     return hashes
 
 
+def download_archive(owner_repo, ref):
+    url = f"https://codeload.github.com/{owner_repo}/tar.gz/{ref}"
+    with urlopen(url, timeout=30) as response:
+        return response.read()
+
+
 def pinned_rows(local_hashes):
     archives = {}
     for source in SOURCES:
         archives.setdefault(source[:2], []).append(source)
     rows = []
     for (owner_repo, commit), sources in archives.items():
-        url = f"https://codeload.github.com/{owner_repo}/tar.gz/{commit}"
-        with urlopen(url, timeout=30) as response:
-            content = response.read()
-        rows.extend(archive_rows(content, sources, local_hashes))
+        if commit in TAGS:
+            content = download_archive(owner_repo, TAGS[commit])
+            with pinned_archive(content, commit, require_comment=True):
+                pass
+        rows.extend(archive_rows(download_archive(owner_repo, commit), sources, local_hashes))
     return rows
 
 
 def write_manifest(text):
-    MANIFEST.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=MANIFEST.parent) as stage:
         pending = Path(stage) / MANIFEST.name
         pending.write_bytes(text.encode("utf-8"))
         pending.replace(MANIFEST)
 
 
-def main():
+def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--write", action="store_true", help="regenerate the checked-in manifest")
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
     try:
         rows = pinned_rows(tracked_skill_hashes())
         expected = format_manifest(rows)
         if args.write:
+            covered = {matching_source(row, SOURCES) for row in rows}
+            missing = [source[3] for source in SOURCES if source not in covered]
+            if missing:
+                raise ValueError("source has no matching rows: " + ", ".join(missing))
+        try:
+            checked_in = MANIFEST.read_bytes().decode("utf-8")
+        except FileNotFoundError:
+            if not args.write:
+                raise
+            checked_in = ""
+        differences = manifest_differences(checked_in, expected)
+        if args.write:
             write_manifest(expected)
+            for line in differences:
+                print(line.removesuffix("\n"))
             print(f"Wrote {len(rows)} rows to {MANIFEST.relative_to(ROOT)}")
             return 0
-        checked_in = MANIFEST.read_bytes().decode("utf-8")
-    except (OSError, subprocess.CalledProcessError, tarfile.TarError, ValueError) as exc:
-        print(f"check_upstream.py: {exc}", file=sys.stderr)
+    except (OSError, subprocess.CalledProcessError, tarfile.TarError, ValueError,
+            HTTPException, EOFError, zlib.error) as exc:
+        message = " ".join(str(exc).splitlines()) or type(exc).__name__
+        print(f"check_upstream.py: {message}", file=sys.stderr)
         return 1
 
-    differences = manifest_differences(checked_in, expected)
     if differences:
         for line in differences:
             print(line.removesuffix("\n"), file=sys.stderr)
