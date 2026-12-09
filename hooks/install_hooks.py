@@ -874,8 +874,9 @@ def cleanup_hook_temp(base, *, dry_run=False):
         prefix = "would " if dry_run else ""
         if kept:
             shown = ", ".join(name if name.isprintable() else ascii(name) for name in sorted(kept)[:20])
+            noun = "entry" if len(kept) == 1 else "entries"
             line = (f"{folder}: {prefix}update (hook temporary files removed; "
-                    f"kept {len(kept)} other entries: {shown})")
+                    f"kept {len(kept)} other {noun}: {shown})")
         else:
             line = f"{folder}: {prefix}remove (hook temporary files)"
     encoding = getattr(sys.stdout, "encoding", None) or "utf-8"

@@ -1261,7 +1261,7 @@ class InstallerTest(TempDirTest):
             code, out, err = self.install(*args)
         self.assertEqual((code, err), (0, ""))
         self.assertEqual(out, dry.replace("would ", ""))
-        self.assertIn("kept 1 other entries: scratch-session)", out)
+        self.assertIn("kept 1 other entry: scratch-session)", out)
         self.assertEqual(list(folder.iterdir()), [path])
         self.assertEqual(path.read_text(), "registry")
 
@@ -1323,7 +1323,7 @@ class InstallerTest(TempDirTest):
                 self.assertEqual((code, err), (0, ""))
                 self.assertEqual(out, dry.replace("would ", ""))
                 self.assertEqual(out.splitlines()[-1], f"{folder}: update (hook temporary files removed; "
-                                 "kept 1 other entries: precompact)")
+                                 "kept 1 other entry: precompact)")
                 self.assertEqual(list(folder.iterdir()), [snapshots])
                 self.assertEqual(tree_state(snapshots), child_before)
                 if form == "mode 0755":
@@ -1602,6 +1602,26 @@ class InstallerTest(TempDirTest):
         folder = self.seed_hook_temp()
         with mock.patch.object(sys, "stdout", None):
             install_hooks.cleanup_hook_temp(str(folder.parent))
+        self.assertEqual(list(folder.parent.iterdir()), [])
+
+    def test_uninstall_exits_successfully_with_stdout_closed(self):
+        folder = self.seed_hook_temp()
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual((code, err), (0, ""))
+        wrapper = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(HOOKS)!r})\n"
+            "import install_hooks\n"
+            f"install_hooks.account_home = lambda: {str(self.home)!r}\n"
+            "sys.exit(install_hooks.main())\n"
+        )
+        result = subprocess.run(
+            ["/bin/sh", "-c", 'exec "$@" >&-', "uninstall", sys.executable, "-B", "-c", wrapper,
+             "--client", "claude", "--uninstall"],
+            env=dict(os.environ, HOME=str(self.home), TMPDIR=str(folder.parent)),
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((result.stdout, result.stderr), ("", ""))
         self.assertEqual(list(folder.parent.iterdir()), [])
 
     def test_cleanup_rejects_missing_or_relative_temp_base(self):

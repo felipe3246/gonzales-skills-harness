@@ -397,6 +397,10 @@ names in place.
   - PreCompact in Claude Code can remove a snapshot whose recorded folder
     is on a drive that is not mounted, when the drive's mount point folder
     still exists.
+  - PreCompact judges a recorded folder from the file system that the
+    compacting session sees. A temporary folder shared by one account
+    across machines, containers or chroots can lose snapshots of
+    repositories that exist only in the other view.
   - A stalled network mount can hold PreCompact until its timeout. The
     snapshot is already saved and compaction can still proceed.
   - After 14 days without a finished turn, another session's Stop can
@@ -405,7 +409,9 @@ names in place.
   - Each hook sees only `gonzales-harness-<uid>/` in the temporary
     folder it uses.
   - Session IDs containing `.warned-` followed by 32 hexadecimal
-    characters are unsupported.
+    characters are unsupported: another session's Stop treats that registry
+    as a warning marker and removes it at once, so its leftovers are never
+    reported.
 - On file systems that reuse inode numbers, installer rollback can remove an empty
   folder that another process recreated.
 - **Codex:**

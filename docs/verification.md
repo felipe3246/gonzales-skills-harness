@@ -415,7 +415,7 @@ profiles and repositories:
   interrupted uninstalls. Cleanup is skipped when a default uninstall leaves
   profile hooks registered from a custom scripts directory or after a partial
   uninstall with a missing manifest. An unreadable profile hook file also
-  prevents cleanup.
+  prevents cleanup. The uninstall completes with stdout closed.
 - the installer.
 
 Where the documentation is silent, the tests encode the shape adopted here,

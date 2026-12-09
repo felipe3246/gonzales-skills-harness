@@ -218,9 +218,10 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    another `--home` also selects another profile. A default uninstall can
    leave hooks from a custom scripts directory registered. Use the same
    `--scripts-dir` you used to install them.
-   If cleanup is skipped or the hooks used a different temporary folder,
-   delete `${TMPDIR:-/tmp}/gonzales-harness-$(id -u)/` by hand, with the
-   `TMPDIR` the hooks ran with.
+   After uninstalling the hooks from another profile or scripts directory,
+   clear their temporary files by hand. Do the same for a different
+   temporary folder the hooks used. Delete `${TMPDIR:-/tmp}/gonzales-harness-$(id -u)/`
+   with the `TMPDIR` the hooks ran with.
    The cleanup and the deletion by hand both remove registries, warning
    markers and snapshots of any age. That includes files still in use by a
    session of the same account that runs from another profile, such as a
