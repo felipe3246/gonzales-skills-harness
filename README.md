@@ -203,9 +203,13 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    The command removes managed entries and removes the scripts when the last client
    is uninstalled. It keeps third-party entries and may leave the configuration file
    as `{}`. Leave the scripts folder in place while hook entries are still registered.
-   The hooks also leave their own files in the system temporary folder, under
-   `gonzales-harness-<uid>/` (PreCompact snapshots and scratch registries);
-   delete that folder too.
+   After the last client is uninstalled from your own profile with the
+   default scripts directory, the command also removes the hooks' files from
+   `gonzales-harness-<uid>/` in the current temporary folder. It keeps other
+   entries there. For a different temporary folder or a profile uninstalled
+   with another `--home` or `--scripts-dir`, delete `gonzales-harness-<uid>/`
+   by hand from the temporary folder the hooks used.
+   [Installed checks](docs/verification.md#installer)
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.
 3. **Guidelines.** Delete from `<!-- project-guidelines:start -->` through

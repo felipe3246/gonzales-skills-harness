@@ -4,6 +4,7 @@ Standard library only; runs on Python 3.9+. Every test works inside a private
 temporary directory (temporary HOME, project root, git repositories and
 TMPDIR) and never touches the real profile.
 """
+import errno
 import json
 import os
 import re
@@ -860,10 +861,31 @@ class InstallerTest(TempDirTest):
         self.addCleanup(setattr, install_hooks, "BEFORE_PUBLISH", None)
 
     def install(self, *args):
+        return self.run_installer("--home", str(self.home), *args)
+
+    def run_installer(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = install_hooks.main(["--home", str(self.home)] + list(args))
+            code = install_hooks.main(list(args))
         return code, out.getvalue(), err.getvalue()
+
+    def seed_hook_temp(self, *, own_profile=True):
+        base = self.tmp / "hook-tmp"
+        base.mkdir()
+        self.addCleanup(setattr, tempfile, "tempdir", tempfile.tempdir)
+        tempfile.tempdir = str(base)
+        if own_profile:
+            patch = mock.patch.object(install_hooks, "account_home", return_value=str(self.home))
+            patch.start()
+            self.addCleanup(patch.stop)
+        folder = hook_io.private_dir(str(base))
+        snapshots = folder / "precompact"
+        snapshots.mkdir(mode=0o700)
+        age_file(self.write("scratch-session", "registry", folder), 15)
+        self.write("scratch-session.warned-" + "9" * 32, "", folder)
+        self.write("session-20260101T000000Z.json", "{}", snapshots)
+        age_file(self.write(".snapshot.A_9.tmp", "", snapshots), 1)
+        return folder
 
     def config(self, client):
         return json.loads((self.home / CONFIG[client]).read_text(encoding="utf-8"))
@@ -983,6 +1005,272 @@ class InstallerTest(TempDirTest):
         self.assertTrue((self.scripts / "scripts/guard_git_policy.py").exists())
         manifest = json.loads((self.scripts / "installed.json").read_text())
         self.assertEqual(list(manifest["clients"]), ["claude"])
+
+    def test_uninstall_with_other_home_ignores_hook_temp_in_process_and_cli(self):
+        folder = self.seed_hook_temp(own_profile=False)
+        before = tree_state(folder.parent)
+        with mock.patch.object(tempfile, "gettempdir", side_effect=AssertionError("temp base was resolved")):
+            code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn(str(folder), out)
+        self.assertEqual(tree_state(folder.parent), before)
+        result = subprocess.run(
+            [sys.executable, "-B", str(HOOKS / "install_hooks.py"), "--client", "all", "--uninstall"],
+            env=dict(os.environ, HOME=str(self.home), TMPDIR=str(folder.parent)),
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertNotIn(str(folder), result.stdout)
+        self.assertEqual(tree_state(folder.parent), before)
+
+    def test_last_uninstall_removes_hook_temp_and_matches_dry_run(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        before = tree_state(self.tmp)
+        code, dry, err = self.install("--client", "claude", "--uninstall", "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(dry.splitlines()[-1], f"{folder}: would remove (hook temporary files)")
+        self.assertEqual(tree_state(self.tmp), before)
+        code, out, err = self.install("--client", "claude", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertEqual(list(folder.parent.iterdir()), [])
+
+    def test_uninstall_cleans_hook_temp_in_searchable_unreadable_base(self):
+        folder = self.seed_hook_temp()
+        folder.parent.chmod(0o300)
+        self.addCleanup(folder.parent.chmod, 0o700)
+        if os.access(folder.parent, os.R_OK):
+            self.skipTest("this user can read a mode-0300 folder")
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"{folder}: remove (hook temporary files)\n", out)
+        self.assertFalse(folder.exists())
+
+    def test_per_client_uninstall_cleans_hook_temp_only_after_last_client(self):
+        folder = self.seed_hook_temp()
+        before = tree_state(folder.parent)
+        self.assertEqual(self.install("--client", "claude", "--client", "codex")[0], 0)
+        for client in ("codex", "claude"):
+            with self.subTest(client=client):
+                code, out, err = self.install("--client", client, "--uninstall", "--per-client")
+                self.assertEqual((code, err), (0, ""))
+                if client == "codex":
+                    self.assertNotIn(str(folder), out)
+                    self.assertEqual(tree_state(folder.parent), before)
+                else:
+                    self.assertIn(f"{folder}: remove (hook temporary files)\n", out)
+                    self.assertFalse(folder.exists())
+
+    def test_uninstall_keeps_unknown_hook_temp_entries_and_names_them(self):
+        folder = self.seed_hook_temp()
+        kept = ["notes.txt", "precompact/keep.me", "subfolder"]
+        for name in kept[:2]:
+            self.write(name, "private file content", folder)
+        (folder / kept[2]).mkdir()
+        before = tree_state(folder.parent)
+        code, dry, err = self.install("--client", "all", "--uninstall", "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(tree_state(folder.parent), before)
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertEqual(out.splitlines()[-1], f"{folder}: update (hook temporary files removed; "
+                         f"kept 3 other entries: {', '.join(kept)})")
+        self.assertEqual(set(tree_state(folder)), set(kept) | {"precompact"})
+        for name in kept[:2]:
+            self.assertEqual((folder / name).read_text(), "private file content")
+
+    def test_uninstall_caps_reported_hook_temp_names_at_twenty(self):
+        folder = self.seed_hook_temp()
+        names = [f"other-{index:02}" for index in range(22)]
+        for name in names:
+            self.write(name, "private file content", folder)
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[-1], f"{folder}: update (hook temporary files removed; "
+                         f"kept 22 other entries: {', '.join(names[:20])})")
+        self.assertCountEqual([path.name for path in folder.iterdir()], names)
+
+    def test_uninstall_keeps_unsafe_hook_temp_folder(self):
+        folder = self.seed_hook_temp()
+        moved = folder.parent / "moved"
+        folder.chmod(0o755)
+        for form in ("mode 0755", "symlink", "file"):
+            with self.subTest(form=form):
+                if form == "symlink":
+                    folder.rename(moved)
+                    folder.symlink_to(moved)
+                if form == "file":
+                    folder.unlink()
+                    folder.write_text("keep me")
+                before = tree_state(folder.parent)
+                code, out, err = self.install("--client", "all", "--uninstall")
+                self.assertEqual((code, err), (0, ""))
+                self.assertTrue(out.splitlines()[-1].startswith(f"{folder}: unchanged ("), out)
+                self.assertTrue(out.splitlines()[-1].endswith("; left as is)"), out)
+                self.assertEqual(tree_state(folder.parent), before)
+                if form == "mode 0755":
+                    self.assertEqual(folder.stat().st_mode & 0o777, 0o755)
+
+    def test_uninstall_keeps_symlinked_precompact_and_its_target(self):
+        folder = self.seed_hook_temp()
+        snapshots = folder / "precompact"
+        outside = self.tmp / "outside"
+        snapshots.rename(outside)
+        snapshots.symlink_to(outside)
+        before = tree_state(outside)
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[-1], f"{folder}: update (hook temporary files removed; "
+                         "kept 1 other entries: precompact)")
+        self.assertEqual(list(folder.iterdir()), [snapshots])
+        self.assertTrue(snapshots.is_symlink())
+        self.assertEqual(tree_state(outside), before)
+
+    def test_uninstall_with_custom_scripts_or_project_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        before = tree_state(folder.parent)
+        for scope in (("--home", str(self.home), "--scripts-dir", str(self.tmp / "scripts")),
+                      ("--project", str(self.tmp))):
+            with self.subTest(scope=scope):
+                code, out, err = self.run_installer(*scope, "--client", "all", "--uninstall")
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+
+    def test_uninstall_with_refused_or_failed_client_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        codex = self.home / CONFIG["codex"]
+        before = tree_state(folder.parent)
+        args = ("--client", "claude", "--client", "codex", "--uninstall", "--per-client")
+        for failure in ("planning", "publishing"):
+            with self.subTest(failure=failure):
+                self.assertEqual(self.install("--client", "claude")[0], 0)
+                if failure == "planning":
+                    self.write(CONFIG["codex"], "{broken", self.home)
+                    code, out, err = self.install(*args, "--dry-run")
+                    self.assertEqual(code, 2, err)
+                    self.assertNotIn(str(folder), out)
+                    self.assertEqual(tree_state(folder.parent), before)
+                else:
+                    def refuse_codex(path):
+                        if path == codex:
+                            raise OSError("disk full")
+                    install_hooks.BEFORE_PUBLISH = refuse_codex
+                code, out, err = self.install(*args)
+                self.assertEqual(code, 2, err)
+                self.assertIn("refused [codex]:", err)
+                self.assertFalse((self.scripts / "installed.json").exists())
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+                codex.unlink(missing_ok=True)
+
+    def test_rolled_back_uninstall_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        before = self.contents()
+        temp_before = tree_state(folder.parent)
+
+        def refuse_script(path):
+            if path.name == "guard_git_policy.py":
+                raise OSError("disk full")
+
+        install_hooks.BEFORE_PUBLISH = refuse_script
+        code, out, err = self.install("--client", "claude", "--uninstall")
+        self.assertEqual(code, 2, err)
+        self.assertIn("earlier changes rolled back", err)
+        self.assertEqual(self.contents(), before)
+        self.assertNotIn(str(folder), out)
+        self.assertEqual(tree_state(folder.parent), temp_before)
+
+    def test_interrupted_uninstall_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        before = self.contents()
+        temp_before = tree_state(folder.parent)
+        result = self.run_boundary(
+            "unlink", "guard_git_policy.py", "--client", "claude", "--uninstall",
+            own_profile=True, env=dict(os.environ, HOME=str(self.home), TMPDIR=str(folder.parent)))
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assertIn("interrupted by signal 15 (earlier changes rolled back)", result.stderr)
+        self.assertEqual(self.contents(), before)
+        self.assertNotIn(str(folder), result.stdout)
+        self.assertEqual(tree_state(folder.parent), temp_before)
+
+    def test_uninstall_retries_hook_temp_cleanup_without_a_manifest(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(list(self.home.iterdir()), [])
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"{folder}: remove (hook temporary files)\n", out)
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra):
+                code, out, err = self.install("--client", "all", "--uninstall", *extra)
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(list(folder.parent.iterdir()), [])
+
+    def test_install_ignores_hook_temp_in_all_modes(self):
+        folder = self.seed_hook_temp()
+        before = tree_state(folder.parent)
+        for flags in (("--dry-run",), ("--per-client", "--dry-run"), ("--per-client",), ()):
+            with self.subTest(flags=flags):
+                code, out, err = self.install("--client", "all", *flags)
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+
+    def test_hook_temp_removal_errors_are_reported_without_failing_uninstall(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        unlink, rmdir = os.unlink, os.rmdir
+
+        def busy_file(path, *, dir_fd=None):
+            if path == "scratch-session":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return unlink(path, dir_fd=dir_fd)
+
+        def busy_folder(path, *, dir_fd=None):
+            if path == "precompact":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return rmdir(path, dir_fd=dir_fd)
+
+        with mock.patch.object(os, "unlink", side_effect=busy_file):
+            with mock.patch.object(os, "rmdir", side_effect=busy_folder):
+                code, _, err = self.install("--client", "claude", "--uninstall")
+        self.assertEqual(code, 0, err)
+        for name in ("scratch-session", "precompact"):
+            self.assertIn(f"could not remove {folder / name}: Permission denied; left in place\n", err)
+        self.assertFalse((self.scripts / "installed.json").exists())
+        self.assertCountEqual([path.name for path in folder.iterdir()], ["scratch-session", "precompact"])
+
+    def test_cleanup_removes_the_files_written_by_the_hooks(self):
+        base = self.tmp / "hooks-output"
+        base.mkdir()
+        workspace = self.tmp / "workspace"
+        workspace.mkdir()
+        env = dict(os.environ, HOME=str(self.home), TMPDIR=str(base))
+        snapshot = run_hook("precompact_snapshot.py", "claude",
+                            {"session_id": "snapshot", "cwd": str(workspace)}, env)
+        self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+        created = subprocess.run(
+            [sys.executable, "-B", str(SCRIPTS / "check_scratch_cleanup.py"), "--new-registry"],
+            env=env, capture_output=True, text=True, check=True, timeout=60)
+        registry = Path(created.stdout.strip())
+        scratch = self.write("scratch-file.txt", "test content")
+        registry.write_text(f"{scratch}\n")
+        stop = run_hook("check_scratch_cleanup.py", "claude",
+                        {"session_id": "stop", "cwd": str(workspace)},
+                        dict(env, GONZALES_SCRATCH_REGISTRY=str(registry)))
+        self.assertEqual((stop.returncode, json.loads(stop.stdout)["decision"]), (0, "block"))
+        folder = registry.parent
+        self.assertEqual(len([file for file in folder.rglob("*") if file.is_file()]), 3)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            install_hooks.cleanup_hook_temp(str(base))
+        self.assertEqual(out.getvalue(), f"{folder}: remove (hook temporary files)\n")
+        self.assertEqual(list(base.iterdir()), [])
+        self.assertEqual(scratch.read_text(), "test content")
 
     def test_dry_run_changes_nothing_and_hides_private_settings(self):
         for client in CLIENTS:
@@ -1294,15 +1582,16 @@ class InstallerTest(TempDirTest):
 
     # ------------------------------------------- signals at mutation boundaries
 
-    def boundary_runner(self):
+    def boundary_runner(self, own_profile=False):
         """A real process: the AT_MUTATION seam sends SIGTERM to itself right after
         the named mutation, optionally after editing the target first."""
         runner = self.tmp / "boundary.py"
+        account_override = f"install_hooks.account_home = lambda: {str(self.home)!r}\n" if own_profile else ""
         runner.write_text(
             "import os, signal, sys\n"
             f"sys.path.insert(0, {str(HOOKS)!r})\n"
             f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
-            "import install_hooks, install_agents\n"
+            f"import install_hooks, install_agents\n{account_override}"
             "kind, name, edit, module = sys.argv[1:5]\n"
             "def seam(k, path):\n"
             "    base = os.path.basename(str(path))\n"
@@ -1316,10 +1605,10 @@ class InstallerTest(TempDirTest):
             "sys.exit(main(sys.argv[5:]))\n")
         return runner
 
-    def run_boundary(self, kind, name, *args, edit="", module="hooks"):
+    def run_boundary(self, kind, name, *args, edit="", module="hooks", own_profile=False, env=None):
         return subprocess.run(
-            [sys.executable, "-B", str(self.boundary_runner()), kind, name, edit or "-", module,
-             "--home", str(self.home), *args], capture_output=True, text=True, timeout=60)
+            [sys.executable, "-B", str(self.boundary_runner(own_profile)), kind, name, edit or "-", module,
+             "--home", str(self.home), *args], capture_output=True, text=True, timeout=60, env=env)
 
     def temps(self):
         return [p for p in self.home.rglob("*") if p.name.endswith(".tmp")]

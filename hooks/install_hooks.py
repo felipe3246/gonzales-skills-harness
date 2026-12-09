@@ -36,6 +36,9 @@ Writes are atomic (temp file in the same folder + os.replace); unchanged
 files keep their mtime. New files respect the process umask. An inherited
 ignored SIGHUP stays ignored. SIGINT, SIGTERM and handled SIGHUP remove
 this run's temp file and roll back its changes (exit 128 + signal).
+After the last client is successfully uninstalled from the invoking account's
+default profile, remove the hooks' files in the current temporary folder.
+A retry can finish this cleanup even after installed.json is gone.
 --dry-run only prints the managed changes. --per-client plans and publishes
 each client's file independently (setup.sh uses it): a refused client is
 reported as "refused [client]: ..." and skipped, the shared scripts are
@@ -48,6 +51,7 @@ import copy
 import json
 import os
 from pathlib import Path
+import pwd
 import signal
 import stat
 import sys
@@ -777,6 +781,98 @@ def remove_empty_dirs(scripts_dir):
             pass
 
 
+def _temp_remove_error(path, reason):
+    print(f"could not remove {path}: {reason}; left in place", file=sys.stderr)
+
+
+def _keep_temp_file(path, fd, dry_run):
+    """Classify a matching name and remove it when the plan calls for it."""
+    try:
+        st = os.stat(path.name, dir_fd=fd, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    except OSError as exc:
+        _temp_remove_error(path, exc.strerror)
+        return True
+    if not hook_io.owned_regular_file(st):
+        return True
+    if not dry_run:
+        try:
+            os.unlink(path.name, dir_fd=fd)
+        except FileNotFoundError:
+            pass
+        except OSError as exc:
+            _temp_remove_error(path, exc.strerror)
+    return False
+
+
+def _remove_temp_dir(folder, parent_fd, fd):
+    try:
+        current = os.stat(folder.name, dir_fd=parent_fd, follow_symlinks=False)
+        opened = os.fstat(fd)
+        if (current.st_dev, current.st_ino) != (opened.st_dev, opened.st_ino):
+            _temp_remove_error(folder, "directory changed")
+            return
+        os.rmdir(folder.name, dir_fd=parent_fd)
+    except FileNotFoundError:
+        pass
+    except OSError as exc:
+        _temp_remove_error(folder, exc.strerror)
+
+
+def _clean_temp_snapshots(folder, parent_fd, dry_run):
+    try:
+        return [f"{folder.name}/{name}" for name in
+                _clean_temp_dir(folder, parent_fd, dry_run, snapshots=True)]
+    except FileNotFoundError:
+        return []
+    except (hook_io.UnsafePath, OSError):
+        return [folder.name]
+
+
+def _clean_temp_dir(folder, parent_fd, dry_run, snapshots=False):
+    kept = []
+    with hook_io.open_private_dir(folder.name, dir_fd=parent_fd) as fd:
+        for name in hook_io.directory_names(fd):
+            path = folder / name
+            if not snapshots and name == hook_io.SNAPSHOT_DIR:
+                kept.extend(_clean_temp_snapshots(path, fd, dry_run))
+                continue
+            kind = hook_io.snapshot_file(name) if snapshots else hook_io.scratch_file(name)[0]
+            if not kind or _keep_temp_file(path, fd, dry_run):
+                kept.append(name)
+        if not kept and not dry_run:
+            _remove_temp_dir(folder, parent_fd, fd)
+    return kept
+
+
+def cleanup_hook_temp(base, *, dry_run=False):
+    """Clean up the hooks' files under the specified temporary base."""
+    folder = hook_io.private_path(base)
+    # The temp base only needs to be searchable. The private folders are listed.
+    flags = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
+    try:
+        parent_fd = os.open(folder.parent, flags | os.O_DIRECTORY)
+        try:
+            kept = _clean_temp_dir(folder, parent_fd, dry_run)
+        finally:
+            os.close(parent_fd)
+    except FileNotFoundError:
+        return
+    except (hook_io.UnsafePath, OSError) as exc:
+        reason = exc.strerror if isinstance(exc, OSError) else str(exc)
+        print(f"{folder}: unchanged ({reason}; left as is)")
+        return
+    # Both runs report the plan. Removal errors are reported on stderr.
+    prefix = "would " if dry_run else ""
+    if kept:
+        shown = ", ".join(name if name.isprintable() else ascii(name) for name in sorted(kept)[:20])
+        print(f"{folder}: {prefix}update (hook temporary files removed; "
+              f"kept {len(kept)} other entries: {shown})")
+    else:
+        print(f"{folder}: {prefix}remove (hook temporary files)")
+
+
 # ---------------------------------------------------------------- main
 
 class Plan(object):
@@ -909,6 +1005,22 @@ def parse_args(argv):
     return opts
 
 
+def account_home():
+    return pwd.getpwuid(os.getuid()).pw_dir
+
+
+def _should_clean_hook_temp(opts, targets):
+    if not opts.uninstall or opts.project or opts.scripts_dir != opts.home / DEFAULT_SCRIPTS_DIR:
+        return False
+    manifest = opts.scripts_dir / MANIFEST
+    if not any(target.path == manifest and target.new is None for target in targets):
+        return False
+    try:
+        return os.path.realpath(opts.home) == os.path.realpath(account_home())
+    except (OSError, KeyError):
+        return False
+
+
 def main(argv=None):
     opts = parse_args(sys.argv[1:] if argv is None else argv)
     try:
@@ -928,21 +1040,25 @@ def main(argv=None):
     if opts.use_profile_git_guard and "codex" in opts.clients:
         print("codex: the profile git guard alone decides in this project. Review and trust it"
               " in /hooks; this installer never trusts hooks.")
-    if opts.dry_run or not preview:
-        return 2 if plan.errors else 0
-    try:
-        failed = publish_plan(plan)
-    except Interrupted as exc:
-        print(f"interrupted by signal {exc.signum} ({exc.state})", file=sys.stderr)
-        return 128 + exc.signum
-    except Refusal as exc:
-        print(f"refused: {exc}", file=sys.stderr)
+    failed, finished = {}, preview
+    if not opts.dry_run and preview:
+        try:
+            failed, finished = publish_plan(plan)
+        except Interrupted as exc:
+            print(f"interrupted by signal {exc.signum} ({exc.state})", file=sys.stderr)
+            return 128 + exc.signum
+        except Refusal as exc:
+            print(f"refused: {exc}", file=sys.stderr)
+            return 2
+        for client, reason in failed.items():
+            print(f"refused [{client}]: {reason}", file=sys.stderr)
+        if opts.uninstall and not opts.project:
+            remove_empty_dirs(opts.scripts_dir)
+    if plan.errors or failed:
         return 2
-    for client, reason in failed.items():
-        print(f"refused [{client}]: {reason}", file=sys.stderr)
-    if opts.uninstall and not opts.project:
-        remove_empty_dirs(opts.scripts_dir)
-    return 2 if plan.errors or failed else 0
+    if _should_clean_hook_temp(opts, finished):
+        cleanup_hook_temp(tempfile.gettempdir(), dry_run=opts.dry_run)
+    return 0
 
 
 def rollback(touched):
@@ -961,8 +1077,8 @@ def publish_all(plan):
 
 def publish_plan(plan):
     """Publish plan.steps, then each client config on its own (a failure restores
-    only that client), then plan.finish(done). Returns {client: reason} for the
-    clients whose config failed. If no client succeeded, the steps are undone."""
+    only that client), then plan.finish(done). Returns the failures by client
+    and the finished targets. If no client succeeded, the steps are undone."""
     touched, failed, done = [], {}, []
     # The CLI is single-threaded. Read and restore its mask before any file creation.
     creation_mask = os.umask(0o777)
@@ -987,7 +1103,7 @@ def publish_plan(plan):
             if plan.configs and not done:
                 with signals_as(signal.SIG_IGN):
                     rollback(touched)
-                return failed
+                return failed, []
             for target in (plan.finish(done) if plan.finish else []):
                 touched.append(target)
                 publish(target, creation_mask)
@@ -999,7 +1115,7 @@ def publish_plan(plan):
         with signals_as(signal.SIG_IGN):
             state = rollback(touched)
         raise Interrupted(exc.signum, state) from None
-    return failed
+    return failed, touched
 
 
 if __name__ == "__main__":

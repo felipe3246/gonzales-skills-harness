@@ -381,6 +381,8 @@ profiles and repositories:
   registries, warning markers and snapshots for all four clients. The
   tests cover retention, a removed Git worktree, malformed files,
   symlinks and FIFOs, and concurrent Stop invocations.
+- Installed. The uninstall cleanup removes a snapshot, registry and warning
+  marker created by the hook scripts in a shared temporary folder.
 - the installer.
 
 Where the documentation is silent, the tests encode the shape adopted here,
@@ -472,6 +474,12 @@ temporary directories.
   byte-identical, and the next run completes once it is fixed.
 - A hard-linked hook file and a symlinked `~/.gemini/config` are refused
   with a diagnostic, and nothing is written through the link.
+- Installed. Hook installer tests confirm that a successful uninstall of
+  the last client in the account's default profile removes known hook
+  temporary files and preserves other entries. Dry-run stdout matches
+  real stdout apart from `would `. Other profiles, project scope, and a
+  refused, failed or interrupted uninstall leave these files in place.
+  Setup keeps existing hook temporary files in real and dry runs.
 - A run stopped with SIGINT or `kill -9` while installing the Codex
   subagents leaves no temporary file, and the next run converges to the
   state a single run produces. A handled SIGTERM, SIGINT or SIGHUP inside the

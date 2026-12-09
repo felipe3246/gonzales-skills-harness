@@ -22,6 +22,9 @@ clients in the profile. Use `--no-hooks` to skip this part.
 
 The Git guard in Claude Code and Codex and the scratch reminder in Claude Code were Observed with a mock API. Hooks in Kiro and Antigravity are Installed (installer tests), with session checks Pending. [Verification status](../docs/verification.md#hooks)
 
+Pruning and uninstall cleanup are Installed. Pruning in client sessions is
+Pending. [Hook checks](../docs/verification.md#hooks) · [Installer checks](../docs/verification.md#installer)
+
 ## Installer
 
 ```bash
@@ -52,6 +55,13 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   To move a profile installation, uninstall its clients using the original
   `--scripts-dir` before installing them in the new directory. Shared client
   settings files can remain as empty JSON objects after uninstall.
+- **Uninstall cleanup.** After the last client is successfully uninstalled
+  from the invoking account's own home with the default scripts directory,
+  the installer removes the hooks' files under `gonzales-harness-<uid>/` in
+  the current temporary folder. It keeps other entries and unsafe folders.
+  Project uninstalls and uninstalls with another `--home` or `--scripts-dir`
+  leave this folder alone. Cleanup errors are reported on stderr and
+  preserve the uninstall's exit code.
 - **Managed entries.** The installer recognizes them only through schema fields.
   Anything else, including a lookalike, is a third-party entry and is kept.
   - Claude Code and Codex: a handler is managed only when all of these match
@@ -114,7 +124,9 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   raised right after it, so no change goes untracked. Anywhere else,
   including while waiting before a publish, the signal is raised at once.
   A file someone edited after this run published it is left as is and
-  reported.
+  reported. Temporary-file cleanup starts after the last client is
+  successfully uninstalled. If cleanup is interrupted, rerun the uninstall
+  to finish it.
 - **`--per-client`** (used once by `setup.sh` in a real run and in
   `--dry-run`): the shared scripts are planned and published once, first.
   Each client's file is planned and published on its own: a refused client
@@ -123,8 +135,10 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   succeeded, and no other client depends on them. If none succeeds, the
   scripts are rolled back too. Exit code 2 when any client failed. Without
   the flag, the run stays all or nothing.
-- **`--dry-run`:** prints one line per managed file and never the file
-  contents.
+- **`--dry-run`.** Prints one line per managed file and a line for the
+  temporary folder when uninstall cleanup applies and the folder exists.
+  The cleanup line can list up to 20 names of entries that would stay.
+  File contents stay private.
 - **`--empty-claude-attribution`:** sets `attribution.commit` and
   `attribution.pr` to `""` only where they are missing. It reports, and
   keeps, values the user already set. Uninstall does not touch them.

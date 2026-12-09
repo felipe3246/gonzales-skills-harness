@@ -1131,6 +1131,22 @@ exec /bin/cp "$@"
             if line.startswith("  ~/"):
                 self.assertIn(": unchanged (", line)
 
+    def test_setup_preserves_existing_hook_temporary_files(self):
+        folder = Path(self.env["TMPDIR"]) / f"gonzales-harness-{os.getuid()}"
+        folder.mkdir(mode=0o700)
+        registry = folder / "scratch-existing"
+        registry.write_text("registry\n")
+        old = time.time() - 15 * 86400
+        os.utime(registry, (old, old))
+        before = registry.read_bytes(), registry.stat().st_mtime_ns
+        for flags in (("--dry-run",), ()):
+            with self.subTest(flags=flags):
+                result = self.setup_cli("--all", "--no-plugins", *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((registry.read_bytes(), registry.stat().st_mtime_ns), before)
+                self.assertEqual(list(folder.iterdir()), [registry])
+                self.assertNotIn(str(folder), result.stdout)
+
     def test_dry_run_reports_every_layer_without_writes_or_vendor_calls(self):
         for cli in VENDORS:
             self.fake_vendor(cli)
