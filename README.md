@@ -112,7 +112,9 @@ subagent has every tool of the session that called it.
 | Scratch reminder | When the agent stops | Reminds the agent once about registered files that still exist. Setup creates no registry, so the reminder is silent in a default session | All four |
 | PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) you can open from a private temporary folder. Also prunes older snapshot files and snapshots of folders proven gone | Claude Code |
 
-Stop prunes temporary files at each finished turn in all four clients.
+At each finished turn, the scratch reminder in all four clients removes
+the hooks' own leftover files: expired registries and snapshot files, and
+warning markers whose registry is gone. It never deletes a registered file.
 Claude Code also prunes after each PreCompact snapshot. The hooks use a
 14-day limit, and the system may clear its temporary folder sooner.
 Pruning is Installed (hook tests), with session checks Pending.
@@ -207,14 +209,19 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    as `{}`. Leave the scripts folder in place while hook entries are still registered.
    After the last client is uninstalled from your account's home directory
    with the default scripts directory, the command also removes the hooks'
-   files from `gonzales-harness-<uid>/` in the current temporary folder. It
-   keeps other entries there. The user database determines your account's
-   home even when `HOME` is set elsewhere.
-   If the hooks used a different temporary folder, or the profile used
-   another `--home` or `--scripts-dir` or ran with `HOME` set to another
-   folder, delete `gonzales-harness-<uid>/` by hand from the temporary folder
-   the hooks used. Deleting it by hand also removes files that other profiles
-   or project hooks of the same account still use.
+   files from `gonzales-harness-<uid>/` in the current temporary folder, and
+   the folder itself when nothing else is in it. It keeps other entries
+   there. The user database determines your account's home even when `HOME`
+   is set elsewhere.
+   The cleanup does not run when the uninstall uses another `--home` or
+   `--scripts-dir`, or runs with `HOME` set to another folder. It also does
+   not reach a different temporary folder that the hooks used. In those
+   cases, delete `${TMPDIR:-/tmp}/gonzales-harness-$(id -u)/` by hand, with
+   the `TMPDIR` the hooks ran with.
+   The cleanup and the deletion by hand both remove registries, warning
+   markers and snapshots of any age. That includes files still in use by a
+   session of the same account that runs from another profile, such as a
+   test profile, with that temporary folder.
    [Installed (hook tests)](docs/verification.md#hooks)
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.

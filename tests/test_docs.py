@@ -35,6 +35,10 @@ PROTECTED = {
         "## Installer",
         "## Verification status",
         "#### Opt-in: leave the Git guard to the profile (`--use-profile-git-guard`)",
+        "## Scratch registry (Stop)",
+    ),
+    "docs/verification.md": (
+        "### Hooks",
     ),
     "docs/skills.md": (
         "## How a skill starts",

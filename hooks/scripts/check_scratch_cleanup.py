@@ -11,9 +11,9 @@ this hook lists the registered paths that still exist and asks the agent,
 once, to delete them or explain why they stay.
 
 On a finished turn this hook refreshes the session's registry if present.
-It prunes registries and snapshot files past the 14-day limit, and warning
-markers of any age whose registry is gone. The system may clear its temporary
-folder sooner.
+It prunes snapshot files and other sessions' registries past the 14-day
+limit, and other sessions' warning markers of any age whose registry is gone.
+The system may clear its temporary folder sooner.
 
 Stop condition (no infinite Stop loop):
   * never continues when the client says this turn is already a Stop-hook

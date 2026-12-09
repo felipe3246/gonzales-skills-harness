@@ -9,7 +9,7 @@ clients in the profile. Use `--no-hooks` to skip this part.
 
 | Path | Role |
 |---|---|
-| `lib/hook_io.py` | Parses each client's stdin (`--client` flag) into one event (`file_paths` list, Codex `apply_patch` included) and renders decisions in each client's own format. Also holds the profile layout shared with the installer |
+| `lib/hook_io.py` | Parses each client's stdin (`--client` flag) into one event (`file_paths` list, Codex `apply_patch` included) and renders decisions in each client's own format. Also holds the profile layout shared with the installer, and the temporary-folder layout, file-name patterns, private-folder checks and pruning used by Stop, PreCompact and the uninstall cleanup |
 | `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch or an unknown destination |
 | `scripts/guard_canonical_sources.py` | `PreToolUse` (write): project scope only; blocks edits in generated rule and subagent copies and the skill symlink trees |
 | `scripts/validate_diagram_output.py` | `PostToolUse` (write): runs `validate-drawio.sh` on `.drawio` files and diagram-design `self_check.py` on HTML that carries the design-system signature |
@@ -59,7 +59,10 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   from the account's home in the user database with the default scripts
   directory, the installer removes the hooks' files under
   `gonzales-harness-<uid>/` in the current temporary folder. It keeps other
-  entries, including an unsafe `precompact/` subfolder. It reports an unsafe
+  entries, including an unsafe `precompact/` subfolder. It removes the hooks'
+  files at any age. That includes files still in use by a session of the
+  same account that runs from another profile, such as a test profile, with
+  that temporary folder. It reports an unsafe
   or unreadable top folder as unchanged on stdout. It reports entries it
   cannot inspect or remove on stderr. The uninstall keeps its exit code.
 - **Managed entries.** The installer recognizes them only through schema fields.
@@ -360,11 +363,14 @@ The "already warned" marker is created with
 `O_CREAT | O_EXCL | O_NOFOLLOW`.
 
 At each finished turn, Stop in Claude Code, Codex, Kiro and Antigravity
-refreshes the registry it read, if present. It keeps any registry for the
-current session and any launcher-supplied registry, along with their markers.
+refreshes the registry it read, if present: it sets the registry's
+modification time to now, so an active registry does not expire. It keeps
+this session's registries (the default name and, if set, the one in
+`GONZALES_SCRATCH_REGISTRY`) and their markers.
 It removes other registries past the 14-day limit and markers of any age
 whose registry entry is gone. Stop removes snapshots and unfinished snapshot
-files by age, using the same 14-day limit.
+files by age, using the same 14-day limit. Stop does not prune on a Stop-hook
+continuation, or when the folder or registry is ignored.
 
 After saving a snapshot, PreCompact in Claude Code keeps the new file and
 prunes other snapshot files past 14 days. It also removes a newer snapshot
@@ -372,8 +378,8 @@ if its recorded repository (or working folder outside Git) is missing and
 its parent still exists as a directory. A dangling symlink at the recorded
 path counts as an existing entry. Snapshots of a removed Git worktree go
 at the next PreCompact by the same account using the same temporary folder,
-or on a cleanup run after 14 days. The system may clear its temporary folder
-sooner.
+or, once older than 14 days, at the next Stop or PreCompact that uses that
+folder. The system may clear its temporary folder sooner.
 
 Pruning removes only regular files you own with names the hooks write in
 folders that pass the checks above, leaving symlinks, FIFOs, folders and other
@@ -382,8 +388,9 @@ names in place.
 ## Known limitations
 
 - **Temporary files:**
-  - A folder on a drive that is not mounted can look removed when the
-    drive's mount point folder still exists.
+  - PreCompact in Claude Code can remove a snapshot whose recorded folder
+    is on a drive that is not mounted, when the drive's mount point folder
+    still exists.
   - A stalled network mount can hold PreCompact until its timeout. The
     snapshot is already saved and compaction can still proceed.
   - After 14 days without a finished turn, another session's Stop can

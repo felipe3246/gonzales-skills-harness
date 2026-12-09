@@ -74,6 +74,9 @@ MATCHERS = {
                              "multi_replace_file_content"},
 }
 
+# Temporary files the hooks write. Stop, PreCompact and the uninstall cleanup
+# in install_hooks.py delete by these names, so changing a pattern changes
+# what `--uninstall` removes.
 RETENTION_DAYS = 14
 SNAPSHOT_DIR = "precompact"
 MAX_SNAPSHOT_BYTES = 1024 * 1024

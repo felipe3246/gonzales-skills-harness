@@ -83,6 +83,7 @@ See the references page for [license terms that still need confirmation](referen
   [Hook checks](#hooks)
 - **Hooks.** Pending. Confirm that PreCompact prunes and can check a folder
   recorded in a snapshot. [Hook checks](#hooks)
+- **Hooks.** Pending. Confirm Stop pruning in a session. [Hook checks](#hooks)
 - **Steering modes.** Pending. Start the session for a loop such as `ralph-loop`
   with the unattended append flag and exercise the loop in that session.
 - **Steering modes.** Pending. Check how a real model follows the steering
@@ -123,6 +124,7 @@ See the references page for [license terms that still need confirmation](referen
   `guard_canonical_sources`. The run at `b6adab6` recorded “the remaining four
   hooks” after the profile Git guard ran. The project Git guard ran later at
   `e2ee96a`. [Hook checks](#hooks)
+- **Hooks.** Pending. Confirm Stop pruning in a session. [Hook checks](#hooks)
 - **Steering modes.** Pending. Check how a real model follows the steering
   instructions.
 - **Plugins.** Pending. Repeat the check of the two humanizer commands and
@@ -167,6 +169,8 @@ See the references page for [license terms that still need confirmation](referen
   until one of them changes.
 - **Subagents.** Pending. Check discovery, activation and permissions of project
   and profile subagents in a signed-in V3 session. [Subagent checks](#subagents)
+- **Subagents.** Pending. Check in a V2 session that the engine skips the three
+  V3-only subagents. [CLI check](#subagents)
 - **Hooks.** Pending. Check discovery, activation and effect in a session that
   exposes hooks. [Signed-out check](#hooks)
 - **Hooks.** Pending. Check in a session that `"enabled": false` on an installed
@@ -177,6 +181,7 @@ See the references page for [license terms that still need confirmation](referen
   `--use-profile-git-guard`. [Offline check](#hooks)
 - **Hooks.** Pending. Check whether the scratch reminder starts another turn in a
   Kiro session. [Stop behavior](../hooks/README.md#known-limitations)
+- **Hooks.** Pending. Confirm Stop pruning in a session. [Hook checks](#hooks)
 - **Steering modes.** Pending. Exercise both per-run routes in signed-in chat,
   with the unattended instructions prepended on stdin and with those instructions
   in a custom agent. [Steering modes](steering-modes.md)
@@ -233,6 +238,7 @@ See the references page for [license terms that still need confirmation](referen
   and profile Git guards registered.
 - **Hooks.** Pending. Check the profile Git guard in a session after using
   `--use-profile-git-guard`. [Offline check](#hooks)
+- **Hooks.** Pending. Confirm Stop pruning in a session. [Hook checks](#hooks)
 - **Steering modes.** Pending. In a signed-in session, exercise both per-run
   routes, with the unattended instructions in the `-p` prompt and with those
   instructions in a custom agent. [Steering modes](steering-modes.md)
@@ -245,8 +251,6 @@ See the references page for [license terms that still need confirmation](referen
 
 ### No specific client
 
-- **Hooks.** Pending. Confirm Stop pruning in a session of Claude Code, Codex,
-  Kiro and Antigravity. [Hook checks](#hooks)
 - **GitHub Actions.** Pending. The first hosted runs need to confirm these
   checks.
   - All four test legs report `OK`. Check `macos-latest` with Python `3.x`,
