@@ -370,7 +370,7 @@ this session's registries (the default name and, if set, the one in
 It removes other registries past the 14-day limit and markers of any age
 whose registry entry is gone. Stop removes snapshots and unfinished snapshot
 files by age, using the same 14-day limit. Stop does not prune on a Stop-hook
-continuation, or when the folder or registry is ignored.
+continuation or when the folder or registry fails its checks.
 
 After saving a snapshot, PreCompact in Claude Code keeps the new file and
 prunes other snapshot files past 14 days. It checks a newer snapshot's

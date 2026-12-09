@@ -399,6 +399,7 @@ profiles and repositories:
 - Installed (hook tests). Age-based pruning of registries and snapshot files
   at Stop in all four clients, marker pruning when the registry is gone, and
   preservation of the hook's output during concurrent runs and cleanup failures.
+  An interruption during pruning leaves the reminder for the next Stop.
 - Installed (hook tests). PreCompact pruning in Claude Code, including the
   snapshot of a removed Git worktree and preservation of the just-written
   snapshot. Newer snapshots stay when they lack confirmation that the

@@ -106,15 +106,16 @@ def run_hook(script, client, payload, env=None, args=(), command=None):
                           text=True, env=env or dict(os.environ), timeout=60)
 
 
-def run_hook_with_prune_failure(script, client, event, payload, env, prune):
+def run_hook_with_prune_failure(script, client, event, payload, env, prune, *, exit_code=None):
+    failure = f"os._exit({exit_code})" if exit_code is not None else "raise RuntimeError('test pruning failure')"
     wrapper = (
-        "import sys\n"
+        "import os, sys\n"
         f"sys.path.insert(0, {str(HOOKS)!r})\n"
         f"from scripts import {Path(script).stem} as hook\n"
         "called = []\n"
         "def fail(*args, **kwargs):\n"
         "    called.append(True)\n"
-        "    raise RuntimeError('test pruning failure')\n"
+        f"    {failure}\n"
         f"hook.hook_io.{prune} = fail\n"
         f"code = hook.hook_io.run(hook.handle, {event!r}, 'Test pruning failure')\n"
         "assert called\n"
@@ -3322,6 +3323,21 @@ class ScratchCleanupStopTest(TempDirTest):
                                                      payload, self.env, prune)
                 self.assertEqual((result.returncode, result.stdout, result.stderr),
                                  (clean.returncode, clean.stdout, clean.stderr))
+
+    def test_interrupted_pruning_leaves_the_reminder_for_the_next_stop(self):
+        payload = {"hook_event_name": "Stop", "session_id": "s1", "cwd": str(self.tmp)}
+        for prune in ("prune_scratch", "prune_snapshots"):
+            with self.subTest(prune=prune):
+                for marker in self.private.glob("*.warned-*"):
+                    marker.unlink()
+                interrupted = run_hook_with_prune_failure("check_scratch_cleanup.py", "codex", "Stop",
+                                                          payload, self.env, prune, exit_code=137)
+                self.assertEqual((interrupted.returncode, interrupted.stdout, interrupted.stderr),
+                                 (137, "", ""))
+                self.assertEqual(list(self.private.glob("*.warned-*")), [])
+                retry = self.stop("codex")
+                self.assertTrue(self.continues("codex", retry))
+                self.assertIn(str(self.scratch), retry.stdout)
 
     def test_active_stop_and_ignored_registry_skip_pruning(self):
         snapshots = self.private / "precompact"

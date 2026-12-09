@@ -95,18 +95,21 @@ def handle(event, args):
     try:
         registry = registry_path(event.session_id)
         remaining = leftovers(registry)
-        warn = remaining and first_warning(registry, remaining)
     except (hook_io.UnsafePath, OSError) as exc:
         sys.stderr.write(f"scratch registry ignored: {exc}\n")
         return hook_io.noop(event)
-    decision = reminder(event, registry, remaining) if warn else hook_io.noop(event)
     try:
         keep = {registry.name, "scratch-" + hook_io.safe_name(event.session_id)}
         hook_io.prune_scratch(registry.parent, keep)
         hook_io.prune_snapshots(registry.parent)
     except Exception:
         pass
-    return decision
+    try:
+        warn = remaining and first_warning(registry, remaining)
+    except (hook_io.UnsafePath, OSError) as exc:
+        sys.stderr.write(f"scratch registry ignored: {exc}\n")
+        return hook_io.noop(event)
+    return reminder(event, registry, remaining) if warn else hook_io.noop(event)
 
 
 if __name__ == "__main__":
