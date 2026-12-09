@@ -16,6 +16,10 @@ LINK = re.compile(
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 REFERENCES = "docs/references.md"
 SOURCE_ROW = re.compile(r"^\|[ \t]*\[`([a-z0-9-]+)`\]\(#([^)]+)\)[ \t]*\|")
+DISCLOSURES = "docs/skills.md"
+DISCLOSURE_HEADING = "## What each skill runs, fetches, sends and writes"
+DISCLOSURE_COLUMNS = ["Skill", "Runs", "Fetches", "Sends", "Writes"]
+DISCLOSURE_LINK = re.compile(r"\[([a-z0-9-]+)\]\(\.\./skills/\1/SKILL\.md\)")
 
 PROTECTED = {
     "docs/references.md": (
@@ -47,6 +51,7 @@ PROTECTED = {
     "docs/skills.md": (
         "## How a skill starts",
         "## What each skill needs",
+        DISCLOSURE_HEADING,
     ),
     "docs/hooks.md": (
         "## Turn hooks off",
@@ -137,6 +142,55 @@ def reference_catalog_problems(text, folders):
     return problems
 
 
+def disclosure_problem(line, rule):
+    return f"{DISCLOSURES}:{line}:1: {rule}"
+
+
+def disclosure_row_problems(rows, heading, folders):
+    seen, problems = set(), []
+    for line, cells in rows:
+        if len(cells) != len(DISCLOSURE_COLUMNS):
+            problems.append(disclosure_problem(line, "disclosure row must have five cells"))
+            continue
+        if not all(cells):
+            problems.append(disclosure_problem(line, "disclosure row has an empty cell"))
+            continue
+        match = DISCLOSURE_LINK.fullmatch(cells[0])
+        if not match:
+            problems.append(disclosure_problem(line, "disclosure row must link to its skill's SKILL.md"))
+            continue
+        skill = match[1]
+        if skill in seen:
+            problems.append(disclosure_problem(line, f"duplicate disclosure row for {skill}"))
+        if skill not in folders:
+            problems.append(disclosure_problem(line, f"disclosure row has no skill folder for {skill}"))
+        seen.add(skill)
+    return problems + [disclosure_problem(heading, f"missing disclosure row for {skill}")
+                       for skill in sorted(folders - seen)]
+
+
+def skill_disclosure_problems(text, folders):
+    prose = _without_fenced_code(text)
+    section = re.search(rf"^{re.escape(DISCLOSURE_HEADING)}\n(.*?)(?=^## |\Z)",
+                        prose, re.MULTILINE | re.DOTALL)
+    if not section:
+        return [disclosure_problem(1, "missing skill disclosure section")]
+    heading = prose.count("\n", 0, section.start()) + 1
+    rows = []
+    for line, row in enumerate(section[1].splitlines(), heading + 1):
+        row = row.strip()
+        if row.startswith("|"):
+            cells = re.split(r"(?<!\\)\|", row[1:].removesuffix("|"))
+            rows.append((line, [cell.strip() for cell in cells]))
+        elif rows:
+            break
+    if (len(rows) < 2 or rows[0][1] != DISCLOSURE_COLUMNS
+            or len(rows[1][1]) != len(DISCLOSURE_COLUMNS)
+            or any(not re.fullmatch(r":?-+:?", cell) for cell in rows[1][1])):
+        return [disclosure_problem(heading, "expected a table with Skill, Runs, Fetches, Sends and Writes")]
+    return disclosure_row_problems(rows[2:], heading, folders)
+
+
 class ReferenceCatalogCheckerTests(unittest.TestCase):
     def test_reports_stale_count_duplicate_row_missing_heading_and_missing_link(self):
         text = (
@@ -171,6 +225,70 @@ class ReferenceCatalogCheckerTests(unittest.TestCase):
             "docs/references.md:4:1: source row has no skill folder for ghost",
             "docs/references.md:5:1: invalid skill source row",
         ])
+
+
+class SkillDisclosureCheckerTests(unittest.TestCase):
+    table = (
+        "## What each skill runs, fetches, sends and writes\n"
+        "The table covers the bundled skills.\n"
+        "| Skill | Runs | Fetches | Sends | Writes |\n"
+        "|---|---|---|---|---|\n"
+        "| [demo](../skills/demo/SKILL.md) | None | None | None | None |\n"
+    )
+
+    def test_accepts_a_complete_table_and_ignores_other_sections(self):
+        text = (
+            "## Other section\n"
+            "| [ghost](../skills/ghost/SKILL.md) | None | None | None | None |\n"
+            + self.table
+            + "\n## Following section\n"
+            "| [demo](../skills/demo/SKILL.md) | None | None | None | None |\n"
+        )
+        self.assertEqual(skill_disclosure_problems(text, {"demo"}), [])
+
+    def test_reports_duplicate_ghost_and_missing_rows(self):
+        text = self.table + (
+            "| [demo](../skills/demo/SKILL.md) | None | None | None | None |\n"
+            "| [ghost](../skills/ghost/SKILL.md) | None | None | None | None |\n"
+        )
+        self.assertEqual(skill_disclosure_problems(text, {"demo", "second"}), [
+            "docs/skills.md:6:1: duplicate disclosure row for demo",
+            "docs/skills.md:7:1: disclosure row has no skill folder for ghost",
+            "docs/skills.md:1:1: missing disclosure row for second",
+        ])
+
+    def test_reports_bad_cell_count_empty_cell_and_mismatched_link(self):
+        text = self.table + (
+            "| [short](../skills/short/SKILL.md) | None | None | None |\n"
+            "| [long](../skills/long/SKILL.md) | None | None | None | None | None |\n"
+            "| [empty](../skills/empty/SKILL.md) | None |   | None | None |\n"
+            "| [wrong](../skills/demo/SKILL.md) | None | None | None | None |\n"
+        )
+        self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
+            "docs/skills.md:6:1: disclosure row must have five cells",
+            "docs/skills.md:7:1: disclosure row must have five cells",
+            "docs/skills.md:8:1: disclosure row has an empty cell",
+            "docs/skills.md:9:1: disclosure row must link to its skill's SKILL.md",
+        ])
+
+    def test_requires_a_table_with_the_disclosure_columns(self):
+        text = self.table.replace("| Skill | Runs |", "| Skill | Commands |")
+        self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
+            "docs/skills.md:1:1: expected a table with Skill, Runs, Fetches, Sends and Writes",
+        ])
+
+    def test_does_not_count_a_row_separated_from_the_table(self):
+        text = self.table.replace("\n| [demo]", "\n\n| [demo]")
+        self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
+            "docs/skills.md:1:1: missing disclosure row for demo",
+        ])
+
+
+class SkillDisclosureTests(unittest.TestCase):
+    def test_disclosures_list_one_row_per_skill(self):
+        text = (ROOT / DISCLOSURES).read_text(encoding="utf-8")
+        folders = {path.name for path in (ROOT / "skills").iterdir() if path.is_dir()}
+        self.assertEqual(skill_disclosure_problems(text, folders), [])
 
 
 class LinkExtractionTests(unittest.TestCase):

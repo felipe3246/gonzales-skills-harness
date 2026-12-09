@@ -52,8 +52,10 @@ Old records, kept as history and not maintained, are in the
    row to the [README catalog](README.md#skills). If the skill starts by name
    only, update the list and count of those skills there too.
 4. Add a row to [How a skill starts](docs/skills.md#how-a-skill-starts) and to
-   [What each skill needs](docs/skills.md#what-each-skill-needs). Update the
-   count and record the source and license in [Bundled materials](docs/references.md#bundled-materials).
+   [What each skill needs](docs/skills.md#what-each-skill-needs). Add a row to
+   [What each skill runs, fetches, sends and writes](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes).
+   Update the count and record the source and license in
+   [Bundled materials](docs/references.md#bundled-materials).
 5. Update the fixed skill counts in `tests/test_setup.py` (per client and
    across all four clients) and `tests/test_skill_payloads.py` (project skills).
 6. Run the [checks](#run-the-checks).
