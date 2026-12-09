@@ -563,8 +563,25 @@ during development.
 
 ### Local workflow checks
 
-At `35de012`, ShellCheck 0.12.0 ran with `--severity=warning` on `setup.sh`
-and `skills/drawio/scripts/validate-drawio.sh` and reported no warnings.
+At `802f23d`, the steps of the workflows that can run without a hosted
+runner ran on macOS in a fresh clone, with `HOME` and `TMPDIR` in a scratch
+folder:
+
+- The full suite passed on Python 3.15.2 and on Python 3.9.6, with the three
+  expected skips on 3.9.6.
+- ShellCheck 0.12.0 ran with `--severity=warning` on `setup.sh` and
+  `skills/drawio/scripts/validate-drawio.sh` and reported no warnings.
+- Every tracked Python file compiled with warnings as errors on both
+  interpreters.
+- Gitleaks 8.30.1 found no leaks in the tree or in the Git history.
+- `.github/scripts/check_upstream.py` matched the manifest to the pinned
+  archives.
+- The installer dry run in an empty test profile exited 0 and left the
+  profile empty. Afterwards `git status --porcelain --ignored` printed
+  nothing.
+
+Actionlint and zizmor are not installed locally and have not run anywhere.
+[GitHub Actions checks](#no-specific-client)
 
 ## Earlier runs
 
