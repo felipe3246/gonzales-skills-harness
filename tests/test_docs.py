@@ -1,6 +1,9 @@
 """Check links in the repository's current documentation."""
 
+from html import unescape
+from html.entities import html5
 import re
+import unicodedata
 import unittest
 from pathlib import Path
 from tempfile import TemporaryDirectory
@@ -15,8 +18,20 @@ LINK = re.compile(
     r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
 )
 ATX_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+)$", re.MULTILINE)
-# Match code spans first so link-like text inside code stays literal.
-HEADING_INLINE = re.compile(rf"{CODE_SPAN.pattern}|{LINK.pattern}")
+FRONT_MATTER = re.compile(r"\A---[ \t]*\n.*?^(?:---|\.\.\.)[ \t]*$", re.MULTILINE | re.DOTALL)
+COMMENT_BLOCK = re.compile(r"^ {0,3}<!--.*?(?:-->[^\n]*|\Z)", re.MULTILINE | re.DOTALL)
+UNDERSCORE_EMPHASIS = r"(?<![\\\w])(?P<under>_{1,3})(?![\s_])(?P<em>.*?[^\s_])(?P=under)(?!\w)"
+INLINE_HTML = (
+    r"""(?<!\\)(?P<tag><!--.*?-->|</?[A-Za-z][A-Za-z0-9-]*"""
+    r"""(?:[ \t](?:[^<>"'\n]|"[^"\n]*"|'[^'\n]*')*)?/?>)"""
+)
+CHARACTER_REFERENCE = (
+    r"(?<!\\)&(?:(?P<named_ref>[A-Za-z][A-Za-z0-9]*;)|(?P<numeric_ref>#(?:[0-9]{1,7}|[xX][0-9a-fA-F]{1,6});))"
+)
+# Match code spans first so punctuation and markup inside code stay literal.
+HEADING_INLINE = re.compile(
+    rf"{CODE_SPAN.pattern}|{LINK.pattern}|{UNDERSCORE_EMPHASIS}|{INLINE_HTML}|{CHARACTER_REFERENCE}"
+)
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 REFERENCES = "docs/references.md"
 SOURCE_ROW = re.compile(r"^\|[ \t]*\[`([a-z0-9-]+)`\]\(#([^)]+)\)[ \t]*\|")
@@ -99,14 +114,42 @@ def _without_fenced_code(text: str) -> str:
     return "\n".join(lines)
 
 
+def _blank_lines(match):
+    return "\n" * match[0].count("\n")
+
+
+def _heading_text(title):
+    def visible(span):
+        inner = span["em"] if span["em"] is not None else span["label"]
+        if inner is not None:
+            return _heading_text(inner)
+        if span["tag"] is not None:
+            return ""
+        if span["named_ref"] is not None:
+            return html5.get(span["named_ref"], span[0])
+        if span["numeric_ref"] is not None:
+            return unescape(span[0])
+        return span[0]
+
+    return HEADING_INLINE.sub(visible, title)
+
+
 def heading_anchors(text: str) -> set[str]:
-    """Return the anchors for Markdown headings that start with hashes."""
+    """Approximate GitHub anchors for headings that start with hashes.
+
+    Setext headings are outside this check. Padded code spans, reference links,
+    images and raw HTML blocks other than comments are processed as source text.
+    """
     numbers = {}
-    for match in ATX_HEADING.finditer(_without_fenced_code(text)):
+    prose = _without_fenced_code(FRONT_MATTER.sub(_blank_lines, text, count=1))
+    for match in ATX_HEADING.finditer(COMMENT_BLOCK.sub(_blank_lines, prose)):
         title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", match[1]).strip()
-        title = HEADING_INLINE.sub(lambda span: span[0] if span["label"] is None else span["label"], title)
-        base = "".join(char for char in title.lower()
-                       if char.isalpha() or char.isdigit() or char in "_- ").replace(" ", "-")
+        kept = []
+        for char in _heading_text(title).lower():
+            category = unicodedata.category(char)
+            if category[0] in "LM" or category in ("Nd", "Pc") or char in "- ":
+                kept.append(char)
+        base = "".join(kept).replace(" ", "-")
         anchor = base
         while anchor in numbers:
             numbers[base] += 1
@@ -243,17 +286,19 @@ def skill_disclosure_problems(text, folders):
     if not section:
         return [disclosure_problem(1, "missing skill disclosure section")]
     heading = prose.count("\n", 0, section.start()) + 1
-    rows = []
+    rows, after = [], []
     lines = enumerate(section[1].splitlines(), heading + 1)
     for line, row in lines:
         if row.lstrip().startswith("|"):
             rows.append((line, disclosure_cells(row)))
         elif rows:
+            if row.strip() and not ATX_HEADING.match(row):
+                after.append(disclosure_problem(line, "disclosure table must be followed by a blank line"))
             break
     if (len(rows) < 2 or rows[0][1] != DISCLOSURE_COLUMNS
             or not is_table_delimiter(rows[1][1], len(DISCLOSURE_COLUMNS))):
         return [disclosure_problem(heading, "expected a table with Skill, Runs, Fetches, Sends and Writes")]
-    return disclosure_row_problems(rows[2:], heading, folders) + extra_disclosure_problems(lines)
+    return disclosure_row_problems(rows[2:], heading, folders) + after + extra_disclosure_problems(lines)
 
 
 class ReferenceCatalogCheckerTests(unittest.TestCase):
@@ -363,6 +408,20 @@ class SkillDisclosureCheckerTests(unittest.TestCase):
             "docs/skills.md:6:1: disclosure row outside the table",
         ])
 
+    def test_reports_text_that_would_extend_the_table(self):
+        for text in (
+            "See the notes below.\n",
+            "[ghost](../skills/ghost/SKILL.md) | None | None | None | None\n",
+            "#hashtag\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(skill_disclosure_problems(self.table + text, {"demo"}), [
+                    "docs/skills.md:6:1: disclosure table must be followed by a blank line",
+                ])
+
+    def test_accepts_a_heading_after_the_table(self):
+        self.assertEqual(skill_disclosure_problems(self.table + "### Details\n", {"demo"}), [])
+
     def test_reports_a_stray_row_even_when_the_table_is_complete(self):
         text = "# Skills\n\n" + self.table + (
             "\n### Details\n\n"
@@ -438,6 +497,65 @@ class HeadingAnchorTests(unittest.TestCase):
             "run-setupsh-with---all", "read-the-guide", "write-labeltargetmd",
         })
 
+    def test_strips_underscore_emphasis_at_word_boundaries(self):
+        text = (
+            "### What does _not_ qualify\n"
+            "## __init__.py\n"
+            "## snake_case_name `_x_` пристаням_стремятся_\n"
+            "## Read [the _guide_](target.md)\n"
+            "## Keep \\_literal_\n"
+        )
+        self.assertEqual(heading_anchors(text), {
+            "what-does-not-qualify", "initpy", "snake_case_name-_x_-пристаням_стремятся_",
+            "read-the-guide", "keep-_literal_",
+        })
+
+    def test_uses_unicode_letters_marks_decimal_digits_and_connectors(self):
+        text = "## x² rule\n## Cafe\u0301\n## हिन्दी\n## A‿٢\n"
+        self.assertEqual(heading_anchors(text), {"x-rule", "cafe\u0301", "हिन्दी", "a‿٢"})
+
+    def test_reduces_inline_html_and_character_references(self):
+        text = (
+            "## Fish &amp; chips\n"
+            "## Run <code>setup</code> now\n"
+            '## <a id="a>b"></a>Foo <sup>&#50;</sup>\n'
+            "## `&amp; <em>`\n"
+            "## &notaref; and &#x41;\n"
+            "## Inline<!-- hidden text --> comment\n"
+        )
+        self.assertEqual(heading_anchors(text), {
+            "fish--chips", "run-setup-now", "foo-2", "amp-em", "notaref-and-a", "inline-comment",
+        })
+
+    def test_skips_front_matter_and_html_comments(self):
+        text = (
+            "---\n"
+            "# Front matter comment\n"
+            "---\n"
+            "<!--\n"
+            "## Commented out\n"
+            "-->\n"
+            "## Visible\n"
+            "```\n"
+            "<!--\n"
+            "```\n"
+            "## Also visible\n"
+            "<!-- Unclosed comment\n"
+            "## Hidden at the end\n"
+        )
+        self.assertEqual(heading_anchors(text), {"visible", "also-visible"})
+
+    def test_follows_atx_syntax_and_preserves_hyphens(self):
+        text = (
+            "## A-1\n## A\n## A\n"
+            "## § URL\n## URL §\n"
+            "    # Indented code\n#hashtag\n####### Seven\n"
+            "## Trailing spaces   \n"
+        )
+        self.assertEqual(heading_anchors(text), {
+            "a-1", "a", "a-2", "-url", "url-", "trailing-spaces",
+        })
+
     def test_numbers_duplicate_headings_and_skips_fenced_code(self):
         text = (
             "# Repeat\n"
@@ -469,18 +587,27 @@ class DocsLinkTests(unittest.TestCase):
                 "[same page](#local-heading)\n"
                 "[dead on same page](#missing-here)\n"
                 "[another file type](code.txt#line-1)\n"
-                "[missing file](absent.md#intro)\n",
+                "[missing file](absent.md#intro)\n"
+                "[case differs](target.MD#Intro)\n"
+                "[past the duplicates](target.MD#intro-2)\n"
+                "[percent-encoded](target.MD#%69ntro)\n"
+                "[no headings](plain.md#intro)\n",
                 encoding="utf-8",
             )
             (root / "target.MD").write_text(
                 "# Intro\n## Intro\n```md\n# Hidden\n```\n", encoding="utf-8"
             )
             (root / "code.txt").write_text("example\n", encoding="utf-8")
+            (root / "plain.md").write_text("No headings here.\n", encoding="utf-8")
             self.assertEqual(relative_link_problems([page], root), [
                 "source.md:4 -> target.MD#missing",
                 "source.md:5 -> target.MD#hidden",
                 "source.md:7 -> #missing-here",
                 "source.md:9 -> absent.md#intro",
+                "source.md:10 -> target.MD#Intro",
+                "source.md:11 -> target.MD#intro-2",
+                "source.md:12 -> target.MD#%69ntro",
+                "source.md:13 -> plain.md#intro",
             ])
 
     def test_relative_links_resolve(self):
