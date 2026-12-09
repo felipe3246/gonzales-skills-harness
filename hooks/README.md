@@ -13,8 +13,8 @@ clients in the profile. Use `--no-hooks` to skip this part.
 | `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch or an unknown destination |
 | `scripts/guard_canonical_sources.py` | `PreToolUse` (write): project scope only; blocks edits in generated rule and subagent copies and the skill symlink trees |
 | `scripts/validate_diagram_output.py` | `PostToolUse` (write): runs `validate-drawio.sh` on `.drawio` files and diagram-design `self_check.py` on HTML that carries the design-system signature |
-| `scripts/precompact_snapshot.py` | `PreCompact` in Claude Code saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` and prunes snapshot files |
-| `scripts/check_scratch_cleanup.py` | `Stop` in all four clients warns once if registered scratch files remain and prunes registries, warning markers and snapshot files |
+| `scripts/precompact_snapshot.py` | `PreCompact` in Claude Code saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` and prunes other snapshot files by age or when a recorded folder is proven gone |
+| `scripts/check_scratch_cleanup.py` | `Stop` in all four clients warns once if registered scratch files remain, prunes registries and snapshot files by age, and removes warning markers whose registries are gone |
 | `templates/ub-mode-post-edit.json` | Opt-in, per-project quality-gate example; never installed |
 | `install_hooks.py` | Installs, updates and removes managed entries (profile or `--project`) |
 
@@ -22,8 +22,8 @@ clients in the profile. Use `--no-hooks` to skip this part.
 
 The Git guard in Claude Code and Codex and the scratch reminder in Claude Code were Observed with a mock API. Hooks in Kiro and Antigravity are Installed (installer tests), with session checks Pending. [Verification status](../docs/verification.md#hooks)
 
-Pruning and uninstall cleanup are Installed. Pruning in client sessions is
-Pending. [Hook checks](../docs/verification.md#hooks) · [Installer checks](../docs/verification.md#installer)
+Pruning and uninstall cleanup are Installed (hook tests). Pruning in
+client sessions is Pending. [Hook checks](../docs/verification.md#hooks)
 
 ## Installer
 
@@ -55,13 +55,13 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   To move a profile installation, uninstall its clients using the original
   `--scripts-dir` before installing them in the new directory. Shared client
   settings files can remain as empty JSON objects after uninstall.
-- **Uninstall cleanup.** After the last client is successfully uninstalled
-  from the invoking account's own home with the default scripts directory,
-  the installer removes the hooks' files under `gonzales-harness-<uid>/` in
-  the current temporary folder. It keeps other entries and unsafe folders.
-  Project uninstalls and uninstalls with another `--home` or `--scripts-dir`
-  leave this folder alone. Cleanup errors are reported on stderr and
-  preserve the uninstall's exit code.
+- **Uninstall cleanup.** After the last profile client is successfully uninstalled
+  from the account's home in the user database with the default scripts
+  directory, the installer removes the hooks' files under
+  `gonzales-harness-<uid>/` in the current temporary folder. It keeps other
+  entries, including an unsafe `precompact/` subfolder. It reports an unsafe
+  or unreadable top folder as unchanged on stdout. It reports entries it
+  cannot inspect or remove on stderr. The uninstall keeps its exit code.
 - **Managed entries.** The installer recognizes them only through schema fields.
   Anything else, including a lookalike, is a third-party entry and is kept.
   - Claude Code and Codex: a handler is managed only when all of these match
@@ -125,8 +125,8 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   including while waiting before a publish, the signal is raised at once.
   A file someone edited after this run published it is left as is and
   reported. Temporary-file cleanup starts after the last client is
-  successfully uninstalled. If cleanup is interrupted, rerun the uninstall
-  to finish it.
+  successfully uninstalled. Rerun the uninstall to finish interrupted
+  cleanup, even after `installed.json` is gone.
 - **`--per-client`** (used once by `setup.sh` in a real run and in
   `--dry-run`): the shared scripts are planned and published once, first.
   Each client's file is planned and published on its own: a refused client
@@ -138,7 +138,8 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
 - **`--dry-run`.** Prints one line per managed file and a line for the
   temporary folder when uninstall cleanup applies and the folder exists.
   The cleanup line can list up to 20 names of entries that would stay.
-  File contents stay private.
+  File contents stay private. An entry that cannot be inspected is
+  reported as one that would stay.
 - **`--empty-claude-attribution`:** sets `attribution.commit` and
   `attribution.pr` to `""` only where they are missing. It reports, and
   keeps, values the user already set. Uninstall does not touch them.
@@ -350,30 +351,46 @@ these holds:
 
 - they are symlinks;
 - they belong to another user;
+- the folder is not a directory or the registry is not a regular file;
 - the folder grants group or other permissions.
 
 The "already warned" marker is created with
 `O_CREAT | O_EXCL | O_NOFOLLOW`.
 
-Stop in Claude Code, Codex, Kiro and Antigravity refreshes the current
-registry after a finished turn. On a cleanup run it removes registries
-past the 14-day limit and markers whose registry is gone. Stop also prunes
-snapshot files, as does PreCompact in Claude Code after saving a snapshot.
-They remove snapshot files past the same limit. A newer snapshot can go
-when its recorded repository (or working folder if outside Git) is missing
-and its parent can still be found as a directory. The system may clear its
-temporary folder sooner.
+At each finished turn, Stop in Claude Code, Codex, Kiro and Antigravity
+refreshes the registry it read, if present. It keeps any registry for the
+current session and any launcher-supplied registry, along with their markers.
+It removes other registries past the 14-day limit and markers of any age
+whose registry entry is gone. Stop removes snapshots and unfinished snapshot
+files by age, using the same 14-day limit.
+
+After saving a snapshot, PreCompact in Claude Code keeps the new file and
+prunes other snapshot files past 14 days. It also removes a newer snapshot
+if its recorded repository (or working folder outside Git) is missing and
+its parent still exists as a directory. A dangling symlink at the recorded
+path counts as an existing entry. Snapshots of a removed Git worktree go
+at the next PreCompact by the same account using the same temporary folder,
+or on a cleanup run after 14 days. The system may clear its temporary folder
+sooner.
+
+Pruning removes only regular files you own with names the hooks write in
+folders that pass the checks above, leaving symlinks, FIFOs, folders and other
+names in place.
 
 ## Known limitations
 
 - **Temporary files:**
-  - A recorded folder on an empty mount point can count as removed.
-    Checking a path on a stalled network mount can delay the Stop hook.
-  - A session that goes 14 days without a finished turn can lose its
-    registry on another session's Stop. Appending a path later starts a
-    new registry.
-  - Hooks using different temporary folders see only their own
-    `gonzales-harness-<uid>/` folder.
+  - A folder on a drive that is not mounted can look removed when the
+    drive's mount point folder still exists.
+  - A stalled network mount can hold PreCompact until its timeout. The
+    snapshot is already saved and compaction can still proceed.
+  - After 14 days without a finished turn, another session's Stop can
+    remove the idle session's registry. Appending a path later starts a
+    new one.
+  - Each hook sees only `gonzales-harness-<uid>/` in the temporary
+    folder it uses.
+  - Session IDs containing `.warned-` followed by 32 hexadecimal
+    characters are unsupported.
 - **Codex:**
   - In Codex a hook runs only after you review and trust it in `/hooks`, and
     again whenever its definition changes. Codex documents a new review after

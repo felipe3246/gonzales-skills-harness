@@ -10,9 +10,9 @@ registry a regular file owned by the user; anything else is ignored. At Stop
 this hook lists the registered paths that still exist and asks the agent,
 once, to delete them or explain why they stay.
 
-On a finished turn the hook refreshes the session's registry and prunes old
-registries, their markers and old PreCompact files in this temporary folder.
-The hooks use a 14-day retention limit. The system may clear its temporary
+On a finished turn this hook refreshes the session's registry if present.
+It prunes registries and snapshot files past the 14-day limit, and warning
+markers of any age whose registry is gone. The system may clear its temporary
 folder sooner.
 
 Stop condition (no infinite Stop loop):

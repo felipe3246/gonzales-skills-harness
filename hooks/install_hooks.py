@@ -36,10 +36,12 @@ Writes are atomic (temp file in the same folder + os.replace); unchanged
 files keep their mtime. New files respect the process umask. An inherited
 ignored SIGHUP stays ignored. SIGINT, SIGTERM and handled SIGHUP remove
 this run's temp file and roll back its changes (exit 128 + signal).
-After the last client is successfully uninstalled from the invoking account's
-default profile, remove the hooks' files in the current temporary folder.
+After the last client is successfully uninstalled, remove the hooks' files
+in the current temporary folder if the profile uses the account home from
+the user database and the default scripts directory.
 A retry can finish this cleanup even after installed.json is gone.
---dry-run only prints the managed changes. --per-client plans and publishes
+--dry-run previews the managed changes and temporary-file cleanup.
+--per-client plans and publishes
 each client's file independently (setup.sh uses it): a refused client is
 reported as "refused [client]: ..." and skipped, the shared scripts are
 published once, and installed.json lists only the clients that succeeded.
@@ -792,7 +794,10 @@ def _keep_temp_file(path, fd, dry_run):
     except FileNotFoundError:
         return False
     except OSError as exc:
-        _temp_remove_error(path, exc.strerror)
+        if dry_run:
+            print(f"cannot check {path}: {exc.strerror}; would be left in place", file=sys.stderr)
+        else:
+            _temp_remove_error(path, exc.strerror)
         return True
     if not hook_io.owned_regular_file(st):
         return True
@@ -848,6 +853,8 @@ def _clean_temp_dir(folder, parent_fd, dry_run, snapshots=False):
 
 def cleanup_hook_temp(base, *, dry_run=False):
     """Clean up the hooks' files under the specified temporary base."""
+    if not base or not os.path.isabs(base):
+        raise ValueError("hook temporary base must be an absolute path")
     folder = hook_io.private_path(base)
     # The temp base only needs to be searchable. The private folders are listed.
     flags = getattr(os, "O_SEARCH", getattr(os, "O_PATH", os.O_RDONLY))
@@ -861,16 +868,18 @@ def cleanup_hook_temp(base, *, dry_run=False):
         return
     except (hook_io.UnsafePath, OSError) as exc:
         reason = exc.strerror if isinstance(exc, OSError) else str(exc)
-        print(f"{folder}: unchanged ({reason}; left as is)")
-        return
-    # Both runs report the plan. Removal errors are reported on stderr.
-    prefix = "would " if dry_run else ""
-    if kept:
-        shown = ", ".join(name if name.isprintable() else ascii(name) for name in sorted(kept)[:20])
-        print(f"{folder}: {prefix}update (hook temporary files removed; "
-              f"kept {len(kept)} other entries: {shown})")
+        line = f"{folder}: unchanged ({reason}; left as is)"
     else:
-        print(f"{folder}: {prefix}remove (hook temporary files)")
+        # Both runs report the plan. Removal errors are reported on stderr.
+        prefix = "would " if dry_run else ""
+        if kept:
+            shown = ", ".join(name if name.isprintable() else ascii(name) for name in sorted(kept)[:20])
+            line = (f"{folder}: {prefix}update (hook temporary files removed; "
+                    f"kept {len(kept)} other entries: {shown})")
+        else:
+            line = f"{folder}: {prefix}remove (hook temporary files)"
+    encoding = sys.stdout.encoding or "utf-8"
+    print(line.encode(encoding, "backslashreplace").decode(encoding))
 
 
 # ---------------------------------------------------------------- main

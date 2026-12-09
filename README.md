@@ -109,12 +109,14 @@ subagent has every tool of the session that called it.
 |---|---|---|---|
 | Git guard | Before a shell command | Denies a `git commit` or `gh pr create` command whose message credits an AI. For a push to the default branch, or one whose destination or default branch it cannot work out locally, Claude Code and Antigravity ask you to confirm and Codex and Kiro deny it | All four |
 | Diagram validator | After a file is written | Checks `.drawio` files and `diagram-design` HTML with the validators bundled in those two skills. It runs after the file is written, so it cannot stop the write. The report is returned to the agent in Claude Code and Codex, shown as a warning in Kiro, and in Antigravity only printed to stderr | All four |
-| Scratch reminder | When the agent stops | Reminds the agent once about registered files that still exist. Refreshes the session's registry and prunes old registries, warning markers and snapshots | All four |
-| PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) you can open from a private temporary folder. Prunes old snapshot files and snapshots of folders proven gone | Claude Code |
+| Scratch reminder | When the agent stops | Reminds the agent once about registered files that still exist. Setup creates no registry, so the reminder is silent in a default session | All four |
+| PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) you can open from a private temporary folder. Also prunes older snapshot files and snapshots of folders proven gone | Claude Code |
 
-The hooks use a 14-day retention limit when cleanup runs. The system may
-clear its temporary folder sooner. Cleanup is Installed, with session
-checks Pending. [Verification](docs/verification.md#hooks)
+Stop prunes temporary files at each finished turn in all four clients.
+Claude Code also prunes after each PreCompact snapshot. The hooks use a
+14-day limit, and the system may clear its temporary folder sooner.
+Pruning is Installed (hook tests), with session checks Pending.
+[Cleanup rules](hooks/README.md#scratch-registry-stop) · [Verification](docs/verification.md#hooks)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
 again whenever its definition changes. So far a hook has been seen running
@@ -203,13 +205,17 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    The command removes managed entries and removes the scripts when the last client
    is uninstalled. It keeps third-party entries and may leave the configuration file
    as `{}`. Leave the scripts folder in place while hook entries are still registered.
-   After the last client is uninstalled from your own profile with the
-   default scripts directory, the command also removes the hooks' files from
-   `gonzales-harness-<uid>/` in the current temporary folder. It keeps other
-   entries there. For a different temporary folder or a profile uninstalled
-   with another `--home` or `--scripts-dir`, delete `gonzales-harness-<uid>/`
-   by hand from the temporary folder the hooks used.
-   [Installed checks](docs/verification.md#installer)
+   After the last client is uninstalled from your account's home directory
+   with the default scripts directory, the command also removes the hooks'
+   files from `gonzales-harness-<uid>/` in the current temporary folder. It
+   keeps other entries there. The user database determines your account's
+   home even when `HOME` is set elsewhere.
+   If the hooks used a different temporary folder, or the profile used
+   another `--home` or `--scripts-dir` or ran with `HOME` set to another
+   folder, delete `gonzales-harness-<uid>/` by hand from the temporary folder
+   the hooks used. Deleting it by hand also removes files that other profiles
+   or project hooks of the same account still use.
+   [Installed (hook tests)](docs/verification.md#hooks)
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.
 3. **Guidelines.** Delete from `<!-- project-guidelines:start -->` through

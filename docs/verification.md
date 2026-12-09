@@ -8,8 +8,9 @@ checks cover, and which checks are still pending.
 - **Observed.** Seen in a session of the client. The cell or sentence says
   whether the model API was a mock or real.
 - **Installed.** The automated tests checked the files the installer
-  writes, or a vendor CLI checked them outside a session; the cell says
-  which. It says nothing about a client reading them.
+  writes or ran the hooks directly, or a vendor CLI checked the files
+  outside a session. The cell says which. It says nothing about a client
+  reading them.
 - **Documented.** The vendor documents it; it was not tried here.
 - **Pending.** Needs a session, or another run, that nobody has run.
 
@@ -34,7 +35,7 @@ Each cell separates three claims: the client **finds** the file
 | Skills (profile) | Observed with a mock API. Discovery and activation by name put the full [`/reflect` body](#skills-and-guidelines) in the request. Activation by request and effect Pending. | Observed with a mock API. Discovery and activation by name put the full [`$reflect` body](#skills-and-guidelines) in the request. Activation by request and effect Pending. | Installed (installer tests). Chat stopped at sign-in. Discovery, activation and effect Pending in chat. | Installed (`agy plugin validate --strict` counted 15 skills). Chat stopped at sign-in. Discovery, activation and effect Pending in chat. |
 | Subagents (project) | Observed with a mock API. Discovery, activation and tool scope were recorded. Effect with a real model Pending. | Observed with a mock API. Discovery and spawn (activation). Effect with a real model Pending. | Installed (`kiro-cli agent upgrade --dry-run` read the files). Discovery, activation and effect on permissions Pending in a signed-in V3 session. | Documented. Project subagent discovery. Discovery, activation and effect on tool limits Pending in a session. |
 | Subagents (profile) | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
-| Hooks (profile and project) | Observed with a mock API. The portable registration invoked both Git guards and the profile-only registration invoked one (activation). The Git guard delivered one denial per run (effect). At `Stop`, the scratch reminder sent the registered path once (activation and effect). Interactive hook checks and execution of the diagram validator, `guard_canonical_sources` and PreCompact snapshot are Pending. | Observed with a mock API. Both trusted portable Git guards ran and the profile-only Git guard ran once after trust review (activation). The Git guard delivered one denial per run (effect). Execution of the diagram validator, scratch reminder and `guard_canonical_sources` is Pending. | Installed (installer tests). A signed-out session exposed no hook. Discovery, activation and effect Pending in a session that exposes hooks. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
+| Hooks (profile and project) | Observed with a mock API. The portable registration invoked both Git guards and the profile-only registration invoked one (activation). The Git guard delivered one denial per run (effect). At `Stop`, the scratch reminder sent the registered path once (activation and effect). Interactive hook checks and execution of the diagram validator, `guard_canonical_sources` and PreCompact snapshot are Pending. Stop pruning Pending. | Observed with a mock API. Both trusted portable Git guards ran and the profile-only Git guard ran once after trust review (activation). The Git guard delivered one denial per run (effect). Execution of the diagram validator, scratch reminder and `guard_canonical_sources` is Pending. Stop pruning Pending. | Installed (installer tests). A signed-out session exposed no hook. Discovery, activation and effect Pending in a session that exposes hooks. Stop pruning Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. Stop pruning Pending. |
 | Output styles and per-run append | Observed with a mock API. The selected custom style and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Observed with a mock API. The selected config profile and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Kiro documents no output-style equivalent. Documented (activation): per-run instructions prepended on stdin or supplied in a custom agent. Activation and effect Pending in a signed-in session. | Antigravity documents no output-style equivalent. Documented (activation): per-run instructions supplied in the `-p` prompt or in a custom agent. Activation and effect Pending in a signed-in session. |
 
 ## Pending checks
@@ -43,11 +44,6 @@ Kiro and Antigravity sessions are reserved for manual checks by the repository
 owner.
 
 See the references page for [license terms that still need confirmation](references.md#terms-still-unconfirmed).
-
-- **Hook cleanup.** Pending. Confirm in a session of each client whether
-  its Stop hook sees the same temporary folder as Claude Code's PreCompact
-  hook and whether the hook can stat a folder recorded in a snapshot.
-  [Hook checks](#hooks)
 
 ### Claude Code
 
@@ -85,6 +81,8 @@ See the references page for [license terms that still need confirmation](referen
 - **Hooks.** Pending. Run hooks beyond the two Observed cases, the Git guard
   denial for `git commit --dry-run` with an AI trailer and the scratch reminder.
   [Hook checks](#hooks)
+- **Hooks.** Pending. Confirm that PreCompact prunes and can check a folder
+  recorded in a snapshot. [Hook checks](#hooks)
 - **Steering modes.** Pending. Start the session for a loop such as `ralph-loop`
   with the unattended append flag and exercise the loop in that session.
 - **Steering modes.** Pending. Check how a real model follows the steering
@@ -247,6 +245,8 @@ See the references page for [license terms that still need confirmation](referen
 
 ### No specific client
 
+- **Hooks.** Pending. Confirm Stop pruning in a session of Claude Code, Codex,
+  Kiro and Antigravity. [Hook checks](#hooks)
 - **Installer.** Pending. Run setup with the real util-linux `flock` program.
   [Lock helper checks](#installer)
 
@@ -377,12 +377,19 @@ Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
 - the stdin and stdout shapes that each vendor's documentation describes;
-- Installed. PreCompact prunes snapshots in Claude Code, and Stop prunes
-  registries, warning markers and snapshots for all four clients. The
-  tests cover retention, a removed Git worktree, malformed files,
-  symlinks and FIFOs, and concurrent Stop invocations.
-- Installed. The uninstall cleanup removes a snapshot, registry and warning
-  marker created by the hook scripts in a shared temporary folder.
+- Installed (hook tests). Age-based pruning of registries and snapshot files
+  at Stop in all four clients, marker pruning when the registry is gone, and
+  preservation of the hook's output during concurrent runs and cleanup failures.
+- Installed (hook tests). PreCompact pruning in Claude Code, including the
+  snapshot of a removed Git worktree and preservation of the just-written
+  snapshot. Coverage of retention limits, malformed snapshots, dangling
+  symlinks, FIFOs, file ownership and directory swaps.
+- Installed (hook tests). Temporary-file cleanup after the last client is
+  successfully uninstalled from the account's default profile. Removal of a
+  snapshot, registry and warning marker created by the hooks, preservation of
+  other entries, and matching stdout plans in real and dry runs. Cleanup
+  guards for other profiles, project scope, and refused, failed or
+  interrupted uninstalls.
 - the installer.
 
 Where the documentation is silent, the tests encode the shape adopted here,
@@ -474,12 +481,7 @@ temporary directories.
   byte-identical, and the next run completes once it is fixed.
 - A hard-linked hook file and a symlinked `~/.gemini/config` are refused
   with a diagnostic, and nothing is written through the link.
-- Installed. Hook installer tests confirm that a successful uninstall of
-  the last client in the account's default profile removes known hook
-  temporary files and preserves other entries. Dry-run stdout matches
-  real stdout apart from `would `. Other profiles, project scope, and a
-  refused, failed or interrupted uninstall leave these files in place.
-  Setup keeps existing hook temporary files in real and dry runs.
+- Setup keeps existing hook temporary files in real and dry runs.
 - A run stopped with SIGINT or `kill -9` while installing the Codex
   subagents leaves no temporary file, and the next run converges to the
   state a single run produces. A handled SIGTERM, SIGINT or SIGHUP inside the

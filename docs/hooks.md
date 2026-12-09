@@ -52,12 +52,13 @@ reminder is silent in a default session. [Register temporary files](#register-te
 Before Claude Code compacts a conversation, this hook saves a record of the
 branch, commit and `git status` in a private temporary folder,
 `$TMPDIR/gonzales-harness-<uid>/precompact/`, and prints the file's path to
-stderr. PreCompact in Claude Code and Stop in Claude Code, Codex, Kiro and
-Antigravity prune snapshots and unfinished snapshot files past the 14-day
-limit when they run. They also prune newer snapshots when the recorded
-repository or working folder is proven gone. The system may clear its
-temporary folder sooner. This cleanup is Installed, with session checks
-Pending. [Verification](verification.md#hooks)
+stderr. It keeps the snapshot it just wrote and prunes old snapshot files
+and snapshots whose recorded folder is proven gone. A removed worktree's
+snapshots go at the next PreCompact in any Claude Code session of the same
+account using the same temporary folder, or on a cleanup run after 14 days.
+The system may clear its temporary folder sooner. Pruning is Installed (hook
+tests), with session checks Pending.
+[Cleanup rules](../hooks/README.md#scratch-registry-stop) · [Verification](verification.md#hooks)
 
 ## Turn hooks off
 
@@ -103,9 +104,12 @@ registry=$(python3 -B "$scratch_hook" --new-registry) &&
 The same convention works when the launcher passes the variable to both
 the hook and the agent's shell. The installed guidelines tell the agent to
 append one absolute scratch path per line. Each launch gets its own
-registry. At Stop in all four clients, the hook reports each set of
-remaining paths once and refreshes the registry after a finished turn.
-A later Stop removes registries past the 14-day limit and their warning
-markers. The system may clear its temporary folder sooner. If you want
-immediate cleanup, the launcher can remove its registry and adjacent
-`<registry>.warned-*` files after the session closes.
+registry. At each finished turn, Stop in Claude Code, Codex, Kiro and
+Antigravity refreshes the current registry and reports each set of remaining
+paths once. It removes registries and snapshot files past the 14-day
+limit, and warning markers of any age whose registry is gone. The system may
+clear its temporary folder sooner. For immediate cleanup, the launcher can
+remove its registry and adjacent `<registry>.warned-*` files after the session
+closes. Pruning removes only regular files you own with names the hooks write
+in folders that pass the safety checks, leaving symlinks, FIFOs, folders and
+other names in place. [Cleanup rules and folder checks](../hooks/README.md#scratch-registry-stop)
