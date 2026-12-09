@@ -250,11 +250,12 @@ For a first setup, start with [Install](#install).
 | Check the evidence and see what still needs a run | [Verification](docs/verification.md) |
 | Use Claude Code output styles, append `guidelines/unattended-append.md` for one run, or set model and effort per client | [Steering modes](docs/steering-modes.md) |
 | Find upstream sources, licenses and notices | [References and credits](docs/references.md) |
-| Report a problem, send a pull request, add a skill, look up the vocabulary or run the checks | [Contributing guide](CONTRIBUTING.md) |
+| Report a problem, send a pull request, add a skill, look up the vocabulary or run the checks | [Contributing guide](CONTRIBUTING.md) · [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) |
 
 ## Contributing
 
 Report problems or propose changes in [GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
+For security reports, follow the [security policy](SECURITY.md).
 Submit ready changes through [Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
 For the process and checks, see the [contributing guide](CONTRIBUTING.md).
 Every pull request runs the checks on GitHub Actions. [Hosted workflow runs](docs/verification.md#hosted-workflow-runs)

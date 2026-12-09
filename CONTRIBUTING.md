@@ -1,7 +1,7 @@
 # Contributing
 
-This guide explains how to report a problem, send a pull request and add a
-skill, which words the documentation uses and how to run the checks.
+This guide explains how to report a problem, send a pull request, add a
+skill, review an upstream update, use the project vocabulary and run the checks.
 
 ## Issues and pull requests
 
@@ -9,6 +9,9 @@ Report problems or propose changes in
 [GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
 When relevant, include the client and version and describe what you expected
 and what happened.
+
+For security reports, follow the private reporting steps in the
+[security policy](SECURITY.md).
 
 Submit ready changes through
 [Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
@@ -64,6 +67,52 @@ Old records, kept as history and not maintained, are in the
 
 To remove a skill, undo each step. Installed copies stay in your profile
 until you delete their folders. [Update](README.md#update)
+
+## Review an upstream update
+
+Use this review when updating a bundled file from upstream. When adding a
+skill written by someone else, review its full contents. The checks compare
+bytes and scan for patterns. Read the text to understand what it asks an
+agent to do.
+
+1. For an update, read the change between the old and new pins for the paths
+   this repository bundles. If the source is pinned here, look up the pins in
+   `SOURCES` in [`.github/scripts/check_upstream.py`](.github/scripts/check_upstream.py)
+   and in [Bundled materials](docs/references.md#bundled-materials).
+   On GitHub, start with `https://github.com/OWNER/REPO/compare/OLD...NEW`.
+   If the pins diverged or you are rolling back, use `OLD..NEW`.
+   Read every changed line of bundled scripts. Read the changed prose too.
+   In a VirusTotal study, 62% of 6,637 malicious skills carried the entire
+   attack in plain-language instructions.
+   [VirusTotal study](https://blog.virustotal.com/2026/10/from-automation-to-infection-part-iii.html)
+2. Look for five kinds of changes.
+
+   - New or changed commands the skill asks the agent or the user to run.
+     Look for installers, downloads and package launchers that omit an
+     exact version.
+   - New hosts and changed URLs. The suite fails when a skill names a host
+     missing from its list in `SKILL_URL_HOSTS`. Add a host only after you
+     know why the skill names it. [Integrity tests](tests/test_integrity.py)
+   - Text that asks the agent to skip a confirmation, hide output from the
+     user, stay quiet about a step, or turn off a check or permission prompt.
+   - Writes to files used in later sessions, such as instruction, memory or
+     settings files, hook or MCP configuration, and shell profiles.
+   - Instructions fetched at run time. Look for steps that tell the agent
+     to download text and follow it.
+
+3. If a finding has no good reason, keep the old pin or leave the new skill out.
+4. Update the skill's row when what it runs, fetches, sends or writes changes.
+   [What each skill runs, fetches, sends and writes](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes)
+5. In the pull request, state which pins you compared, say that you read the
+   change, and report what you found for each of the five points. For a new
+   skill, give the source revision you reviewed.
+
+For pin and manifest changes, see [Run the checks](#run-the-checks).
+
+Use the same review for upstream text you bring in again for `drawio`,
+`reflect`, `ub-mode` or `verification-planning`. Of these four skills,
+`SOURCES` lists only the `drawio` schema.
+[Bundled materials](docs/references.md#bundled-materials)
 
 ## Vocabulary
 

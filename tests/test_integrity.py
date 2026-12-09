@@ -31,8 +31,8 @@ UPSTREAM_CHECKER = ".github/scripts/check_upstream.py"
 PIN_LOCATION = f"See SOURCES and TAGS in {UPSTREAM_CHECKER}."
 TRACKED_TOP_LEVEL = {
     ".agents", ".claude", ".codex", ".github", ".gitignore", ".kiro", "AGENTS.md",
-    "CONTRIBUTING.md", "LICENSE", "README.md", "agents", "docs", "guidelines",
-    "hooks", "rules", "scripts", "setup.sh", "skills", "tests",
+    "CONTRIBUTING.md", "LICENSE", "README.md", "SECURITY.md", "agents", "docs",
+    "guidelines", "hooks", "rules", "scripts", "setup.sh", "skills", "tests",
 }
 PROJECT_HOOK_FILES = (
     ".agents/hooks.json", ".claude/settings.json", ".codex/hooks.json",
