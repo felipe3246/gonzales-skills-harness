@@ -58,17 +58,25 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
 - **Uninstall cleanup.** After the last profile client is successfully uninstalled
   from the account's home in the user database with the default scripts
   directory, the installer removes the hooks' files under
-  `gonzales-harness-<uid>/` in the current temporary folder. It keeps other
-  entries, including an unsafe `precompact/` subfolder. Cleanup is skipped
-  while a client's profile hook file still names the scratch reminder or
-  PreCompact hook, or if a profile hook file cannot be read. A default
-  uninstall can leave hooks from a custom scripts directory registered.
-  Use the same `--scripts-dir` you used to install them. Cleanup removes
-  the hooks' files at any age. That includes files still in use by a
-  session of the same account that runs from another profile, such as a
-  test profile, with that temporary folder. It reports an unsafe or
-  unreadable top folder as unchanged on stdout. It reports entries it
-  cannot inspect or remove on stderr. The uninstall keeps its exit code.
+  `gonzales-harness-<uid>/` in the current temporary folder, and the folder
+  itself when nothing else is in it. It keeps other entries, including an
+  unsafe `precompact/` subfolder. Cleanup is skipped in these cases:
+  - A client's profile hook file still names the scratch reminder or the
+    PreCompact hook, or a profile hook file cannot be read. A default
+    uninstall can leave hooks from a custom scripts directory registered,
+    so use the same `--scripts-dir` you used to install them.
+  - The uninstall runs with `HOME` set to another folder or with another
+    `--home`. Either one selects another profile.
+
+  After uninstalling from another profile or scripts directory, or when the
+  hooks used a different temporary folder, delete
+  `${TMPDIR:-/tmp}/gonzales-harness-$(id -u)/` by hand, with the `TMPDIR` the
+  hooks ran with. Cleanup and deletion by hand both remove the hooks' files
+  at any age. That includes files still in use by a session of the same
+  account that runs from another profile, such as a test profile, with that
+  temporary folder. The installer reports an unsafe or unreadable top folder
+  as unchanged on stdout. It reports entries it cannot inspect or remove on
+  stderr. The uninstall keeps its exit code.
 - **Managed entries.** The installer recognizes them only through schema fields.
   Anything else, including a lookalike, is a third-party entry and is kept.
   - Claude Code and Codex: a handler is managed only when all of these match

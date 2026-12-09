@@ -207,25 +207,13 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    The command removes managed entries and removes the scripts when the last client
    is uninstalled. It keeps third-party entries and may leave the configuration file
    as `{}`. Leave the scripts folder in place while hook entries are still registered.
-   After the last client is uninstalled from your account's home directory
-   with the default scripts directory, the command also removes the hooks'
-   files from `gonzales-harness-<uid>/` in the current temporary folder, and
-   the folder itself when nothing else is in it. It keeps other entries
-   there. Cleanup runs only for your account's home as recorded in the
-   user database and only once the profile hook files no longer name the
-   scratch reminder or PreCompact hook. Setting `HOME` to another folder
-   selects another profile by default, so cleanup is skipped. Passing
-   another `--home` also selects another profile. A default uninstall can
-   leave hooks from a custom scripts directory registered. Use the same
-   `--scripts-dir` you used to install them.
-   After uninstalling the hooks from another profile or scripts directory,
-   clear their temporary files by hand. Do the same for a different
-   temporary folder the hooks used. Delete `${TMPDIR:-/tmp}/gonzales-harness-$(id -u)/`
-   with the `TMPDIR` the hooks ran with.
-   The cleanup and the deletion by hand both remove registries, warning
-   markers and snapshots of any age. That includes files still in use by a
-   session of the same account that runs from another profile, such as a
-   test profile, with that temporary folder.
+   If you installed with `--scripts-dir`, uninstall with the same `--scripts-dir`.
+   When the last client is uninstalled from your account's default profile,
+   the command also removes the hooks' own files from
+   `gonzales-harness-<uid>/` in the temporary folder, whatever their age, and
+   the folder itself when nothing else is in it. In any other case, delete
+   that folder by hand.
+   [When the cleanup runs and what to delete by hand](hooks/README.md#installer) ·
    [Installed (hook tests)](docs/verification.md#hooks)
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.
