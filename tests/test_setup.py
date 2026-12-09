@@ -168,6 +168,22 @@ class SetupTests(unittest.TestCase):
             input=input_text, capture_output=True, text=True, timeout=30,
         )
 
+    def renames_read_only_directory(self):
+        """False where the system refuses to rename a directory it cannot write to."""
+        probe = Path(tempfile.mkdtemp(dir=self.work))
+        moved = probe.with_name(probe.name + "-moved")
+        probe.chmod(0o555)
+        try:
+            os.rename(probe, moved)
+        except PermissionError:
+            moved = probe
+            return False
+        else:
+            return True
+        finally:
+            moved.chmod(0o755)
+            moved.rmdir()
+
     def snapshot_profile(self):
         snapshot = {}
         for path in (self.profile, *self.profile.rglob("*")):
@@ -312,6 +328,7 @@ if call == ["agy", "plugin", "--help"]:
                         [str(ROOT / "setup.sh"), "--codex", "--no-plugins"],
                         env=dict(self.env, HOME=home, TMPDIR=home), capture_output=True, text=True,
                         start_new_session=True, timeout=30,
+                        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL),
                     )
                 finally:
                     command.unlink()
@@ -731,7 +748,19 @@ esac
         for path, state in snapshot.items():
             if path == managed_path or managed_path in path.parents:
                 self.assertEqual(after.get(path), state, str(path))
-        self.assertTrue((unowned / ".installed-from").is_file())
+        if self.renames_read_only_directory():
+            self.assertTrue((unowned / ".installed-from").is_file(), result.stderr)
+            return
+        # The move to a backup is refused: setup reports it and leaves the folder as it was.
+        self.assertIn(f"Codex / {unowned}", result.stderr)
+        unowned_path = unowned.relative_to(self.profile)
+        for path, state in snapshot.items():
+            if path == unowned_path or unowned_path in path.parents:
+                self.assertEqual(after.get(path), state, str(path))
+        # No backup and no staging folder are left next to it.
+        skills = root.relative_to(self.profile)
+        self.assertEqual(sorted(path.name for path in root.iterdir()),
+                         sorted(path.name for path in snapshot if path.parent == skills))
 
     def test_nonsearchable_nonempty_skill_directory_keeps_managed_copy(self):
         args = ("--antigravity", "--no-plugins")
@@ -1131,6 +1160,22 @@ exec /bin/cp "$@"
             if line.startswith("  ~/"):
                 self.assertIn(": unchanged (", line)
 
+    def test_setup_preserves_existing_hook_temporary_files(self):
+        folder = Path(self.env["TMPDIR"]) / f"gonzales-harness-{os.getuid()}"
+        folder.mkdir(mode=0o700)
+        registry = folder / "scratch-existing"
+        registry.write_text("registry\n")
+        old = time.time() - 15 * 86400
+        os.utime(registry, (old, old))
+        before = registry.read_bytes(), registry.stat().st_mtime_ns
+        for flags in (("--dry-run",), ()):
+            with self.subTest(flags=flags):
+                result = self.setup_cli("--all", "--no-plugins", *flags)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual((registry.read_bytes(), registry.stat().st_mtime_ns), before)
+                self.assertEqual(list(folder.iterdir()), [registry])
+                self.assertNotIn(str(folder), result.stdout)
+
     def test_dry_run_reports_every_layer_without_writes_or_vendor_calls(self):
         for cli in VENDORS:
             self.fake_vendor(cli)
@@ -1294,7 +1339,8 @@ exec /bin/cp "$@"
                 (self.bin / "python3").chmod(0o755)
                 result = subprocess.run([str(ROOT / "setup.sh"), "--all", "--no-plugins"], cwd=ROOT,
                                         env=self.isolated_env(), capture_output=True, text=True,
-                                        start_new_session=True, timeout=120)
+                                        start_new_session=True, timeout=120,
+                                        preexec_fn=lambda: signal.signal(signal.SIGINT, signal.SIG_DFL))
                 expected = (-signal.SIGINT, 128 + signal.SIGINT) if sig == "INT" else (-signal.SIGKILL,)
                 self.assertIn(result.returncode, expected)
                 self.assertTrue(marker.exists())

@@ -4,9 +4,12 @@ Standard library only; runs on Python 3.9+. Every test works inside a private
 temporary directory (temporary HOME, project root, git repositories and
 TMPDIR) and never touches the real profile.
 """
+import errno
 import json
 import os
 import re
+import stat
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import shutil
 import signal
@@ -17,6 +20,7 @@ import time
 import unittest
 from contextlib import redirect_stderr, redirect_stdout
 import io
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "hooks"))
 import install_hooks  # noqa: E402
@@ -30,6 +34,26 @@ HOOKS = ROOT / "hooks"
 SCRIPTS = HOOKS / "scripts"
 VALIDATE_DRAWIO = ROOT / "skills/drawio/scripts/validate-drawio.sh"
 CLIENTS = ("claude", "codex", "kiro", "antigravity")
+TEST_TEMP_ROOTS = set()
+NEAR_MISS_TEMP_NAMES = (
+    "scratch-notes.txt~",
+    "scratch-",
+    "scratch-é",
+    "scratch-x.warned-" + "0" * 32 + "~",
+    "session-20260101T000000Z.json",
+    "precompact/session-20260101T000000Z.json.bak",
+    "precompact/s-2026011T000000Z.json",
+    "precompact/.snapshot.a-b.tmp",
+    "precompact/.snapshot.x.tmp~",
+    "precompact/scratch-x",
+    "precompact/session-２０２６０１０１T００００００Z.json",
+    "precompact/é-20260101T000000Z.json",
+    "precompact/s-20260101T000000Zxjson",
+    "precompact/s-20260101t000000z.json",
+    "precompact/20260101T000000Z.json",
+    "precompact/.snapshot.é.tmp",
+    "precompact/.snapshotXaXtmp",
+)
 
 
 def git(cwd, *args):
@@ -65,10 +89,40 @@ def write_payload(client, paths, cwd):
             "tool_name": tool, "tool_input": {key: str(paths[0]), "content": "x"}}
 
 
+def pinned_tmpdir(env, root):
+    path = Path(env.get("TMPDIR", ""))
+    return (path.is_absolute() and path.resolve().is_relative_to(root)
+            and path.is_dir() and os.access(path, os.W_OK | os.X_OK))
+
+
 def run_hook(script, client, payload, env=None, args=(), command=None):
+    if script in ("check_scratch_cleanup.py", "precompact_snapshot.py"):
+        root = next((root for root in TEST_TEMP_ROOTS if pinned_tmpdir(env or {}, root)), None)
+        if root is None:
+            raise AssertionError(f"{script} requires TMPDIR inside a test folder")
+        env = dict(env, HOME=str(root))
     argv = command or [sys.executable, "-B", str(SCRIPTS / script), "--client", client]
     return subprocess.run(list(argv) + list(args), input=json.dumps(payload), capture_output=True,
                           text=True, env=env or dict(os.environ), timeout=60)
+
+
+def run_hook_with_prune_failure(script, client, event, payload, env, prune, *, exit_code=None):
+    failure = f"os._exit({exit_code})" if exit_code is not None else "raise RuntimeError('test pruning failure')"
+    wrapper = (
+        "import os, sys\n"
+        f"sys.path.insert(0, {str(HOOKS)!r})\n"
+        f"from scripts import {Path(script).stem} as hook\n"
+        "called = []\n"
+        "def fail(*args, **kwargs):\n"
+        "    called.append(True)\n"
+        f"    {failure}\n"
+        f"hook.hook_io.{prune} = fail\n"
+        f"code = hook.hook_io.run(hook.handle, {event!r}, 'Test pruning failure')\n"
+        "assert called\n"
+        "sys.exit(code)\n"
+    )
+    return run_hook(script, client, payload, env,
+                    command=[sys.executable, "-B", "-c", wrapper, "--client", client])
 
 
 def decision_of(client, result):
@@ -97,6 +151,12 @@ class TempDirTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.tmp = Path(os.path.realpath(tmp.name))
+        TEST_TEMP_ROOTS.add(self.tmp)
+        self.addCleanup(TEST_TEMP_ROOTS.remove, self.tmp)
+        self.tmp_base = self.tmp / "tmp"
+        self.tmp_base.mkdir()
+        self.addCleanup(setattr, tempfile, "tempdir", tempfile.tempdir)
+        tempfile.tempdir = str(self.tmp_base)
 
     def write(self, rel, text, base=None):
         path = (base or self.tmp) / rel
@@ -412,6 +472,18 @@ def tree_state(root):
     return state
 
 
+def age_file(path, days, *, follow_symlinks=True):
+    when = time.time() - days * 86400
+    os.utime(path, (when, when), follow_symlinks=follow_symlinks)
+    return path
+
+
+def foreign_owner(st):
+    fields = list(st)
+    fields[4] = st.st_uid + 1
+    return os.stat_result(fields)
+
+
 class PushContextTest(TempDirTest):
     """Two local repositories whose remotes have different default branches."""
 
@@ -661,7 +733,8 @@ class ProfileGitGuardProjectModeTest(TempDirTest):
         self.home.mkdir()
         self.project = self.tmp / "project"
         self.project.mkdir()
-        self.env = {"HOME": str(self.home), "PATH": os.defpath, "LC_ALL": "C"}
+        self.env = {"HOME": str(self.home), "TMPDIR": str(self.tmp_base),
+                    "PATH": os.defpath, "LC_ALL": "C"}
 
     def cli(self, *args, env=None):
         return subprocess.run([sys.executable, "-B", str(HOOKS / "install_hooks.py"), *args],
@@ -849,13 +922,37 @@ class InstallerTest(TempDirTest):
         self.home = self.tmp / "home"
         self.home.mkdir()
         self.scripts = self.home / ".local/share/gonzales-harness/hooks"
+        patch = mock.patch.object(install_hooks, "account_home", return_value=str(self.tmp / "other-home"))
+        patch.start()
+        self.addCleanup(patch.stop)
         self.addCleanup(setattr, install_hooks, "BEFORE_PUBLISH", None)
 
     def install(self, *args):
+        return self.run_installer("--home", str(self.home), *args)
+
+    def run_installer(self, *args):
         out, err = io.StringIO(), io.StringIO()
         with redirect_stdout(out), redirect_stderr(err):
-            code = install_hooks.main(["--home", str(self.home)] + list(args))
+            code = install_hooks.main(list(args))
         return code, out.getvalue(), err.getvalue()
+
+    def seed_hook_temp(self, *, own_profile=True):
+        base = self.tmp / "hook-tmp"
+        base.mkdir()
+        self.addCleanup(setattr, tempfile, "tempdir", tempfile.tempdir)
+        tempfile.tempdir = str(base)
+        if own_profile:
+            patch = mock.patch.object(install_hooks, "account_home", return_value=str(self.home))
+            patch.start()
+            self.addCleanup(patch.stop)
+        folder = hook_io.private_dir(str(base))
+        snapshots = folder / "precompact"
+        snapshots.mkdir(mode=0o700)
+        age_file(self.write("scratch-session", "registry", folder), 15)
+        self.write("scratch-session.warned-" + "9" * 32, "", folder)
+        self.write("session-20260101T000000Z.json", "{}", snapshots)
+        age_file(self.write(".snapshot.A_9.tmp", "", snapshots), 1)
+        return folder
 
     def config(self, client):
         return json.loads((self.home / CONFIG[client]).read_text(encoding="utf-8"))
@@ -975,6 +1072,593 @@ class InstallerTest(TempDirTest):
         self.assertTrue((self.scripts / "scripts/guard_git_policy.py").exists())
         manifest = json.loads((self.scripts / "installed.json").read_text())
         self.assertEqual(list(manifest["clients"]), ["claude"])
+
+    def test_uninstall_with_other_home_ignores_hook_temp_in_process_and_cli(self):
+        folder = self.seed_hook_temp(own_profile=False)
+        before = tree_state(folder.parent)
+        with mock.patch.object(tempfile, "gettempdir", side_effect=AssertionError("temp base was resolved")):
+            code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn(str(folder), out)
+        self.assertEqual(tree_state(folder.parent), before)
+        result = subprocess.run(
+            [sys.executable, "-B", str(HOOKS / "install_hooks.py"), "--client", "all", "--uninstall"],
+            env=dict(os.environ, HOME=str(self.home), TMPDIR=str(folder.parent)),
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertNotIn(str(folder), result.stdout)
+        self.assertEqual(tree_state(folder.parent), before)
+
+    def test_boundary_subprocess_uses_a_test_profile_and_tmpdir(self):
+        with mock.patch.object(subprocess, "run") as launch:
+            for own_profile, env, expected in (
+                (False, None, self.tmp / "tmp"),
+                (True, {"TMPDIR": str(self.tmp.parent)}, self.tmp / "tmp"),
+                (True, {"TMPDIR": str(self.tmp)}, self.tmp),
+            ):
+                with self.subTest(own_profile=own_profile, env=env):
+                    self.run_boundary("unlink", "test", own_profile=own_profile, env=env)
+                    env_used = launch.call_args.kwargs["env"]
+                    self.assertEqual(env_used["HOME"], str(self.home))
+                    self.assertEqual(env_used["TMPDIR"], str(expected))
+
+    def test_last_uninstall_removes_hook_temp_and_matches_dry_run(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        before = tree_state(self.tmp)
+        code, dry, err = self.install("--client", "claude", "--uninstall", "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(dry.splitlines()[-1], f"{folder}: would remove (hook temporary files)")
+        self.assertEqual(tree_state(self.tmp), before)
+        code, out, err = self.install("--client", "claude", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertEqual(list(folder.parent.iterdir()), [])
+
+    def test_uninstall_uses_realpath_of_account_home(self):
+        folder = self.seed_hook_temp()
+        account = self.tmp / "account-home"
+        account.symlink_to(self.home)
+        with mock.patch.object(install_hooks, "account_home", return_value=str(account)):
+            code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"{folder}: remove (hook temporary files)\n", out)
+        self.assertFalse(folder.exists())
+
+    def test_uninstall_for_home_under_account_home_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        before = tree_state(folder.parent)
+        for other_home in (self.home / "other", self.home.parent, Path(str(self.home)[:-1])):
+            with self.subTest(home=other_home):
+                other_home.mkdir(exist_ok=True)
+                with mock.patch.object(tempfile, "gettempdir",
+                                       side_effect=AssertionError("temp base was resolved")) as resolve:
+                    code, out, err = self.run_installer(
+                        "--home", str(other_home), "--client", "all", "--uninstall")
+                resolve.assert_not_called()
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+
+    def test_uninstall_cleans_hook_temp_in_searchable_unreadable_base(self):
+        folder = self.seed_hook_temp()
+        folder.parent.chmod(0o300)
+        self.addCleanup(folder.parent.chmod, 0o700)
+        if os.access(folder.parent, os.R_OK):
+            self.skipTest("this user can read a mode-0300 folder")
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"{folder}: remove (hook temporary files)\n", out)
+        self.assertFalse(folder.exists())
+
+    def test_per_client_uninstall_cleans_hook_temp_only_after_last_client(self):
+        folder = self.seed_hook_temp()
+        before = tree_state(folder.parent)
+        self.assertEqual(self.install("--client", "claude", "--client", "codex")[0], 0)
+        for client in ("codex", "claude"):
+            with self.subTest(client=client):
+                args = ("--client", client, "--uninstall", "--per-client")
+                if client == "claude":
+                    code, dry, err = self.install(*args, "--dry-run")
+                    self.assertEqual((code, err), (0, ""))
+                    self.assertIn(f"{folder}: would remove (hook temporary files)\n", dry)
+                    self.assertEqual(tree_state(folder.parent), before)
+                code, out, err = self.install(*args)
+                self.assertEqual((code, err), (0, ""))
+                if client == "codex":
+                    self.assertNotIn(str(folder), out)
+                    self.assertEqual(tree_state(folder.parent), before)
+                else:
+                    self.assertEqual(out, dry.replace("would ", ""))
+                    self.assertFalse(folder.exists())
+
+    def test_uninstall_keeps_unknown_hook_temp_entries_and_names_them(self):
+        folder = self.seed_hook_temp()
+        files = ("notes.txt", "precompact/keep.me", *NEAR_MISS_TEMP_NAMES)
+        for name in files:
+            self.write(name, "private file content", folder)
+        (folder / "subfolder").mkdir()
+        kept = sorted((*files, "subfolder"))
+        before = tree_state(folder.parent)
+        code, dry, err = self.install("--client", "all", "--uninstall", "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(tree_state(folder.parent), before)
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertEqual(out.splitlines()[-1], f"{folder}: update (hook temporary files removed; "
+                         f"kept {len(kept)} other entries: {', '.join(kept)})")
+        self.assertEqual(set(tree_state(folder)), set(kept) | {"precompact"})
+        for name in files:
+            self.assertEqual((folder / name).read_text(), "private file content")
+
+    def test_uninstall_keeps_nonregular_hook_temp_entries(self):
+        folder = self.seed_hook_temp()
+        scratch_link = folder / "scratch-link"
+        snapshot_link = folder / "precompact/link-20260101T000000Z.json"
+        target = self.write("target", "keep")
+        scratch_link.symlink_to(target)
+        snapshot_link.symlink_to(target)
+        fifo = folder / "scratch-fifo"
+        os.mkfifo(fifo)
+        (folder / "scratch-dir").mkdir()
+        env = dict(os.environ, TMPDIR=str(folder.parent))
+        args = ("--client", "all", "--uninstall")
+        before = tree_state(folder.parent)
+        dry = self.run_boundary("unused", "unused", *args, "--dry-run", own_profile=True, env=env)
+        self.assertEqual((dry.returncode, dry.stderr), (0, ""))
+        self.assertEqual(tree_state(folder.parent), before)
+        result = self.run_boundary("unused", "unused", *args, own_profile=True, env=env)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertEqual(result.stdout, dry.stdout.replace("would ", ""))
+        self.assertEqual(result.stdout.splitlines()[-1], f"{folder}: update (hook temporary files "
+                         "removed; kept 4 other entries: precompact/link-20260101T000000Z.json, "
+                         "scratch-dir, scratch-fifo, scratch-link)")
+        self.assertCountEqual(folder.iterdir(), [folder / "precompact", folder / "scratch-dir",
+                                                fifo, scratch_link])
+        self.assertEqual(list(snapshot_link.parent.iterdir()), [snapshot_link])
+        self.assertEqual(scratch_link.readlink(), target)
+        self.assertEqual(snapshot_link.readlink(), target)
+        self.assertTrue(stat.S_ISFIFO(fifo.lstat().st_mode))
+        self.assertTrue((folder / "scratch-dir").is_dir())
+        self.assertEqual(target.read_text(), "keep")
+
+    def test_uninstall_checks_ownership_of_hook_temp_folder_and_files(self):
+        folder = self.seed_hook_temp()
+        folder_stat = folder.stat()
+        path = folder / "scratch-session"
+        args = ("--client", "all", "--uninstall")
+        before = tree_state(folder.parent)
+        fstat, stat_path = os.fstat, os.stat
+
+        def foreign_folder(fd):
+            st = fstat(fd)
+            if (st.st_dev, st.st_ino) == (folder_stat.st_dev, folder_stat.st_ino):
+                return foreign_owner(st)
+            return st
+
+        def foreign_entry(name, **kwargs):
+            st = stat_path(name, **kwargs)
+            if name == path.name and kwargs.get("dir_fd") is not None:
+                return foreign_owner(st)
+            return st
+
+        with mock.patch.object(os, "fstat", side_effect=foreign_folder):
+            code, dry, err = self.install(*args, "--dry-run")
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(tree_state(folder.parent), before)
+            code, out, err = self.install(*args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertIn(f"{folder}: unchanged (", out)
+        self.assertIn("is owned by another user; left as is)", out)
+        self.assertEqual(tree_state(folder.parent), before)
+
+        with mock.patch.object(os, "stat", side_effect=foreign_entry):
+            code, dry, err = self.install(*args, "--dry-run")
+            self.assertEqual((code, err), (0, ""))
+            self.assertEqual(tree_state(folder.parent), before)
+            code, out, err = self.install(*args)
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertIn("kept 1 other entry: scratch-session)", out)
+        self.assertEqual(list(folder.iterdir()), [path])
+        self.assertEqual(path.read_text(), "registry")
+
+    def test_uninstall_caps_reported_hook_temp_names_at_twenty(self):
+        folder = self.seed_hook_temp()
+        names = [f"other-{index:02}" for index in range(22)]
+        for name in names:
+            self.write(name, "private file content", folder)
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertEqual(out.splitlines()[-1], f"{folder}: update (hook temporary files removed; "
+                         f"kept 22 other entries: {', '.join(names[:20])})")
+        self.assertCountEqual([path.name for path in folder.iterdir()], names)
+
+    def test_uninstall_keeps_unsafe_hook_temp_folder(self):
+        folder = self.seed_hook_temp()
+        moved = folder.parent / "moved"
+        folder.chmod(0o755)
+        for form in ("mode 0755", "symlink", "file"):
+            with self.subTest(form=form):
+                if form == "symlink":
+                    folder.chmod(0o700)
+                    folder.rename(moved)
+                    folder.symlink_to(moved)
+                if form == "file":
+                    folder.unlink()
+                    folder.write_text("keep me")
+                before = tree_state(folder.parent)
+                code, dry, err = self.install("--client", "all", "--uninstall", "--dry-run")
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(tree_state(folder.parent), before)
+                code, out, err = self.install("--client", "all", "--uninstall")
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(out, dry.replace("would ", ""))
+                self.assertTrue(out.splitlines()[-1].startswith(f"{folder}: unchanged ("), out)
+                self.assertTrue(out.splitlines()[-1].endswith("; left as is)"), out)
+                self.assertEqual(tree_state(folder.parent), before)
+                if form == "mode 0755":
+                    self.assertEqual(folder.stat().st_mode & 0o777, 0o755)
+
+    def test_uninstall_keeps_unsafe_precompact_and_its_target(self):
+        folder = self.seed_hook_temp()
+        snapshots = folder / "precompact"
+        outside = self.tmp / "outside"
+        for form in ("mode 0755", "symlink"):
+            with self.subTest(form=form):
+                if form == "mode 0755":
+                    snapshots.chmod(0o755)
+                else:
+                    snapshots.chmod(0o700)
+                    snapshots.rename(outside)
+                    snapshots.symlink_to(outside)
+                before = tree_state(folder.parent)
+                child_before = tree_state(snapshots)
+                code, dry, err = self.install("--client", "all", "--uninstall", "--dry-run")
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(tree_state(folder.parent), before)
+                code, out, err = self.install("--client", "all", "--uninstall")
+                self.assertEqual((code, err), (0, ""))
+                self.assertEqual(out, dry.replace("would ", ""))
+                self.assertEqual(out.splitlines()[-1], f"{folder}: update (hook temporary files removed; "
+                                 "kept 1 other entry: precompact)")
+                self.assertEqual(list(folder.iterdir()), [snapshots])
+                self.assertEqual(tree_state(snapshots), child_before)
+                if form == "mode 0755":
+                    self.assertEqual(snapshots.stat().st_mode & 0o777, 0o755)
+                else:
+                    self.assertEqual(snapshots.readlink(), outside)
+
+    def test_uninstall_with_custom_scripts_or_project_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        before = tree_state(folder.parent)
+        for scope in (("--home", str(self.home), "--scripts-dir", str(self.tmp / "scripts")),
+                      ("--project", str(self.tmp))):
+            with self.subTest(scope=scope):
+                code, out, err = self.run_installer(*scope, "--client", "all", "--uninstall")
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+
+    def test_default_uninstall_keeps_hook_temp_after_custom_install(self):
+        folder = self.seed_hook_temp()
+        code, _, err = self.install("--client", "all", "--scripts-dir", str(self.tmp / "custom-scripts"))
+        self.assertEqual((code, err), (0, ""))
+        before = tree_state(folder.parent)
+        profile = self.contents()
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra), mock.patch.object(
+                    tempfile, "gettempdir", side_effect=AssertionError("temp base was resolved")) as resolve:
+                code, out, err = self.install("--client", "claude", "--uninstall", *extra)
+                resolve.assert_not_called()
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+                self.assertEqual(self.contents(), profile)
+
+    def test_partial_uninstall_without_manifest_keeps_hook_temp(self):
+        folder = self.seed_hook_temp()
+        code, _, err = self.install("--client", "all")
+        self.assertEqual((code, err), (0, ""))
+        (self.scripts / install_hooks.MANIFEST).unlink()
+        before = tree_state(folder.parent)
+        other_configs = {client: self.config(client) for client in CLIENTS if client != "claude"}
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra), mock.patch.object(
+                    tempfile, "gettempdir", side_effect=AssertionError("temp base was resolved")) as resolve:
+                code, out, err = self.install("--client", "claude", "--uninstall", *extra)
+                resolve.assert_not_called()
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+        self.assertEqual(self.config("claude"), {})
+        for client, config in other_configs.items():
+            self.assertEqual(self.config(client), config)
+
+    def test_uninstall_keeps_hook_temp_if_another_clients_hook_file_is_unreadable(self):
+        folder = self.seed_hook_temp()
+        (self.home / CONFIG["codex"]).mkdir(parents=True)
+        before = tree_state(folder.parent)
+        with mock.patch.object(tempfile, "gettempdir",
+                               side_effect=AssertionError("temp base was resolved")) as resolve:
+            code, out, err = self.install("--client", "claude", "--uninstall")
+        resolve.assert_not_called()
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn(str(folder), out)
+        self.assertEqual(tree_state(folder.parent), before)
+
+    def test_uninstall_with_refused_or_failed_client_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        codex = self.home / CONFIG["codex"]
+        before = tree_state(folder.parent)
+        args = ("--client", "claude", "--client", "codex", "--uninstall", "--per-client")
+        for failure in ("planning", "publishing"):
+            with self.subTest(failure=failure):
+                self.assertEqual(self.install("--client", "claude")[0], 0)
+                if failure == "planning":
+                    self.write(CONFIG["codex"], "{broken", self.home)
+                    code, out, err = self.install(*args, "--dry-run")
+                    self.assertEqual(code, 2, err)
+                    self.assertNotIn(str(folder), out)
+                    self.assertEqual(tree_state(folder.parent), before)
+                else:
+                    def refuse_codex(path):
+                        if path == codex:
+                            raise OSError("disk full")
+                    install_hooks.BEFORE_PUBLISH = refuse_codex
+                code, out, err = self.install(*args)
+                self.assertEqual(code, 2, err)
+                self.assertIn("refused [codex]:", err)
+                self.assertFalse((self.scripts / "installed.json").exists())
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+                codex.unlink(missing_ok=True)
+
+    def test_rolled_back_uninstall_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        before = self.contents()
+        temp_before = tree_state(folder.parent)
+
+        def refuse_script(path):
+            if path.name == "guard_git_policy.py":
+                raise OSError("disk full")
+
+        install_hooks.BEFORE_PUBLISH = refuse_script
+        code, out, err = self.install("--client", "claude", "--uninstall")
+        self.assertEqual(code, 2, err)
+        self.assertIn("earlier changes rolled back", err)
+        self.assertEqual(self.contents(), before)
+        self.assertNotIn(str(folder), out)
+        self.assertEqual(tree_state(folder.parent), temp_before)
+
+    def test_interrupted_uninstall_ignores_hook_temp(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        before = self.contents()
+        temp_before = tree_state(folder.parent)
+        result = self.run_boundary(
+            "unlink", "guard_git_policy.py", "--client", "claude", "--uninstall",
+            own_profile=True, env=dict(os.environ, HOME=str(self.home), TMPDIR=str(folder.parent)))
+        self.assertEqual(result.returncode, 143, result.stderr)
+        self.assertIn("interrupted by signal 15 (earlier changes rolled back)", result.stderr)
+        self.assertEqual(self.contents(), before)
+        self.assertNotIn(str(folder), result.stdout)
+        self.assertEqual(tree_state(folder.parent), temp_before)
+
+    def test_uninstall_retries_hook_temp_cleanup_without_a_manifest(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(list(self.home.iterdir()), [])
+        code, out, err = self.install("--client", "all", "--uninstall")
+        self.assertEqual((code, err), (0, ""))
+        self.assertIn(f"{folder}: remove (hook temporary files)\n", out)
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra):
+                code, out, err = self.install("--client", "all", "--uninstall", *extra)
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(list(folder.parent.iterdir()), [])
+
+    def test_install_ignores_hook_temp_in_all_modes(self):
+        folder = self.seed_hook_temp()
+        before = tree_state(folder.parent)
+        for flags in (("--dry-run",), ("--per-client", "--dry-run"), ("--per-client",), ()):
+            with self.subTest(flags=flags):
+                code, out, err = self.install("--client", "all", *flags)
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+
+    def test_hook_temp_removal_errors_are_reported_without_failing_uninstall(self):
+        folder = self.seed_hook_temp()
+        self.assertEqual(self.install("--client", "claude")[0], 0)
+        code, dry, err = self.install("--client", "claude", "--uninstall", "--dry-run")
+        self.assertEqual((code, err), (0, ""))
+        unlink, rmdir = os.unlink, os.rmdir
+
+        def busy_file(path, *, dir_fd=None):
+            if path == "scratch-session":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return unlink(path, dir_fd=dir_fd)
+
+        def busy_folder(path, *, dir_fd=None):
+            if path == "precompact":
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return rmdir(path, dir_fd=dir_fd)
+
+        with mock.patch.object(os, "unlink", side_effect=busy_file):
+            with mock.patch.object(os, "rmdir", side_effect=busy_folder):
+                code, out, err = self.install("--client", "claude", "--uninstall")
+        self.assertEqual(code, 0, err)
+        self.assertEqual(out, dry.replace("would ", ""))
+        for name in ("scratch-session", "precompact"):
+            self.assertIn(f"could not remove {folder / name}: Permission denied; left in place\n", err)
+        self.assertFalse((self.scripts / "installed.json").exists())
+        self.assertCountEqual([path.name for path in folder.iterdir()], ["scratch-session", "precompact"])
+
+    def test_cleanup_leaves_replacement_directory_in_place(self):
+        folder = hook_io.private_dir(str(self.tmp))
+        registry = self.write("scratch-original", "", folder)
+        opened = self.tmp / "opened"
+        unlink = os.unlink
+
+        def replace_after_unlink(name, *, dir_fd):
+            unlink(name, dir_fd=dir_fd)
+            if name == registry.name:
+                folder.rename(opened)
+                folder.mkdir(mode=0o700)
+
+        stderr = io.StringIO()
+        with mock.patch.object(os, "unlink", side_effect=replace_after_unlink), \
+                redirect_stdout(io.StringIO()), redirect_stderr(stderr):
+            install_hooks.cleanup_hook_temp(str(folder.parent))
+        self.assertEqual(stderr.getvalue(), f"could not remove {folder}: directory changed; left in place\n")
+        self.assertEqual(list(folder.iterdir()), [])
+        self.assertEqual(list(opened.iterdir()), [])
+
+    def test_cleanup_lists_the_open_directory_after_its_path_is_replaced(self):
+        folder = hook_io.private_dir(str(self.tmp))
+        registry = self.write("scratch-original", "", folder)
+        opened = self.tmp / "opened"
+        replacement = self.tmp / "replacement"
+        self.write("scratch-other", "replacement", replacement)
+        before = tree_state(replacement)
+        check = hook_io._check_private_stat
+
+        def replace_after_check(path, st, directory):
+            checked = check(path, st, directory)
+            if path == folder.name:
+                folder.rename(opened)
+                replacement.rename(folder)
+            return checked
+
+        with mock.patch.object(hook_io, "_check_private_stat", side_effect=replace_after_check), \
+                redirect_stdout(io.StringIO()), redirect_stderr(io.StringIO()):
+            install_hooks.cleanup_hook_temp(str(folder.parent))
+        self.assertTrue(opened.is_dir())
+        self.assertFalse((opened / registry.name).exists())
+        self.assertEqual(tree_state(folder), before)
+
+    def test_hook_temp_inspection_errors_use_dry_run_wording(self):
+        folder = self.seed_hook_temp()
+        entry = folder / "scratch-session"
+        args = ("--client", "all", "--uninstall")
+        stat_path = os.stat
+
+        def cannot_check(name, **kwargs):
+            if name == entry.name and kwargs.get("dir_fd") is not None:
+                raise PermissionError(errno.EACCES, "Permission denied")
+            return stat_path(name, **kwargs)
+
+        before = tree_state(folder.parent)
+        with mock.patch.object(os, "stat", side_effect=cannot_check):
+            code, dry, err = self.install(*args, "--dry-run")
+            self.assertEqual(code, 0, err)
+            self.assertEqual(err, f"cannot check {entry}: Permission denied; would be left in place\n")
+            self.assertEqual(tree_state(folder.parent), before)
+            code, out, err = self.install(*args)
+        self.assertEqual(code, 0, err)
+        self.assertEqual(err, f"could not remove {entry}: Permission denied; left in place\n")
+        self.assertEqual(out, dry.replace("would ", ""))
+        self.assertEqual(list(folder.iterdir()), [entry])
+
+    def test_hook_temp_summary_escapes_names_for_ascii_stdout(self):
+        folder = self.seed_hook_temp()
+        base = self.tmp / "café"
+        folder.parent.rename(base)
+        folder = base / folder.name
+        display = str(folder).replace("é", r"\xe9")
+        kept = [self.write(name, "keep", folder) for name in ("café.txt", "escape\x1b.txt", "line\nbreak.txt")]
+        names = ", ".join((r"caf\xe9.txt", ascii(kept[1].name), ascii(kept[2].name)))
+
+        def summary(dry_run=False):
+            with io.TextIOWrapper(io.BytesIO(), encoding="ascii") as out:
+                with redirect_stdout(out):
+                    install_hooks.cleanup_hook_temp(str(base), dry_run=dry_run)
+                out.flush()
+                return out.buffer.getvalue().decode("ascii")
+
+        for dry_run in (True, False):
+            with self.subTest(dry_run=dry_run):
+                prefix = "would " if dry_run else ""
+                self.assertEqual(summary(dry_run),
+                                 f"{display}: {prefix}update (hook temporary files removed; "
+                                 f"kept 3 other entries: {names})\n")
+        self.assertCountEqual(folder.iterdir(), kept)
+        for path in kept:
+            self.assertEqual(path.read_text(), "keep")
+        folder.chmod(0o755)
+        self.assertTrue(summary().startswith(f"{display}: unchanged ("))
+        self.assertCountEqual(folder.iterdir(), kept)
+        folder.chmod(0o700)
+        for path in kept:
+            path.unlink()
+        self.assertEqual(summary(), f"{display}: remove (hook temporary files)\n")
+        self.assertFalse(folder.exists())
+
+    def test_cleanup_removes_hook_temp_with_stdout_closed(self):
+        folder = self.seed_hook_temp()
+        with mock.patch.object(sys, "stdout", None):
+            install_hooks.cleanup_hook_temp(str(folder.parent))
+        self.assertEqual(list(folder.parent.iterdir()), [])
+
+    def test_uninstall_exits_successfully_with_stdout_closed(self):
+        folder = self.seed_hook_temp()
+        code, _, err = self.install("--client", "claude")
+        self.assertEqual((code, err), (0, ""))
+        wrapper = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(HOOKS)!r})\n"
+            "import install_hooks\n"
+            f"install_hooks.account_home = lambda: {str(self.home)!r}\n"
+            "sys.exit(install_hooks.main())\n"
+        )
+        result = subprocess.run(
+            ["/bin/sh", "-c", 'exec "$@" >&-', "uninstall", sys.executable, "-B", "-c", wrapper,
+             "--client", "claude", "--uninstall"],
+            env=dict(os.environ, HOME=str(self.home), TMPDIR=str(folder.parent)),
+            capture_output=True, text=True, timeout=60)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((result.stdout, result.stderr), ("", ""))
+        self.assertEqual(list(folder.parent.iterdir()), [])
+
+    def test_cleanup_rejects_missing_or_relative_temp_base(self):
+        with mock.patch.object(hook_io, "private_path", side_effect=AssertionError("invalid temp base used")):
+            for base in (None, "", "relative/path"):
+                with self.subTest(base=base):
+                    with self.assertRaises(ValueError):
+                        install_hooks.cleanup_hook_temp(base)
+
+    def test_cleanup_removes_the_files_written_by_the_hooks(self):
+        base = self.tmp / "hooks-output"
+        base.mkdir()
+        workspace = self.tmp / "workspace"
+        workspace.mkdir()
+        git(workspace, "init", "-q")
+        env = dict(os.environ, HOME=str(self.home), TMPDIR=str(base))
+        snapshot = run_hook("precompact_snapshot.py", "claude",
+                            {"session_id": "snapshot", "cwd": str(workspace)}, env)
+        self.assertEqual(snapshot.returncode, 0, snapshot.stderr)
+        created = run_hook("check_scratch_cleanup.py", "claude", {}, env, command=[
+            sys.executable, "-B", str(SCRIPTS / "check_scratch_cleanup.py"), "--new-registry"])
+        self.assertEqual(created.returncode, 0, created.stderr)
+        registry = Path(created.stdout.strip())
+        scratch = self.write("scratch-file.txt", "test content")
+        registry.write_text(f"{scratch}\n")
+        stop = run_hook("check_scratch_cleanup.py", "claude",
+                        {"session_id": "stop", "cwd": str(workspace)},
+                        dict(env, GONZALES_SCRATCH_REGISTRY=str(registry)))
+        self.assertEqual((stop.returncode, json.loads(stop.stdout)["decision"]), (0, "block"))
+        folder = registry.parent
+        self.assertEqual(len([file for file in folder.rglob("*") if file.is_file()]), 3)
+        out = io.StringIO()
+        with redirect_stdout(out):
+            install_hooks.cleanup_hook_temp(str(base))
+        self.assertEqual(out.getvalue(), f"{folder}: remove (hook temporary files)\n")
+        self.assertEqual(list(base.iterdir()), [])
+        self.assertEqual(scratch.read_text(), "test content")
 
     def test_dry_run_changes_nothing_and_hides_private_settings(self):
         for client in CLIENTS:
@@ -1273,6 +1957,7 @@ class InstallerTest(TempDirTest):
                     result = subprocess.run(
                         [sys.executable, "-B", str(runner), str(int(sig)), "--home", str(self.home),
                          "--client", "claude", "--client", "codex", *extra],
+                        env=dict(os.environ, HOME=str(self.home), TMPDIR=str(self.tmp_base)),
                         capture_output=True, text=True, timeout=60)
                     self.assertEqual(result.returncode, 128 + sig, result.stderr)
                     self.assertIn(f"interrupted by signal {int(sig)} (earlier changes rolled back)",
@@ -1286,15 +1971,16 @@ class InstallerTest(TempDirTest):
 
     # ------------------------------------------- signals at mutation boundaries
 
-    def boundary_runner(self):
+    def boundary_runner(self, own_profile=False):
         """A real process: the AT_MUTATION seam sends SIGTERM to itself right after
         the named mutation, optionally after editing the target first."""
         runner = self.tmp / "boundary.py"
+        account_override = f"install_hooks.account_home = lambda: {str(self.home)!r}\n" if own_profile else ""
         runner.write_text(
             "import os, signal, sys\n"
             f"sys.path.insert(0, {str(HOOKS)!r})\n"
             f"sys.path.insert(0, {str(ROOT / 'scripts')!r})\n"
-            "import install_hooks, install_agents\n"
+            f"import install_hooks, install_agents\n{account_override}"
             "kind, name, edit, module = sys.argv[1:5]\n"
             "def seam(k, path):\n"
             "    base = os.path.basename(str(path))\n"
@@ -1308,10 +1994,13 @@ class InstallerTest(TempDirTest):
             "sys.exit(main(sys.argv[5:]))\n")
         return runner
 
-    def run_boundary(self, kind, name, *args, edit="", module="hooks"):
+    def run_boundary(self, kind, name, *args, edit="", module="hooks", own_profile=False, env=None):
+        env = dict(os.environ if env is None else env, HOME=str(self.home))
+        if not pinned_tmpdir(env, self.tmp):
+            env["TMPDIR"] = str(self.tmp_base)
         return subprocess.run(
-            [sys.executable, "-B", str(self.boundary_runner()), kind, name, edit or "-", module,
-             "--home", str(self.home), *args], capture_output=True, text=True, timeout=60)
+            [sys.executable, "-B", str(self.boundary_runner(own_profile)), kind, name, edit or "-", module,
+             "--home", str(self.home), *args], capture_output=True, text=True, timeout=60, env=env)
 
     def temps(self):
         return [p for p in self.home.rglob("*") if p.name.endswith(".tmp")]
@@ -1544,7 +2233,7 @@ class InstallerTest(TempDirTest):
 
         def intruder(target):
             if target == claude:
-                shutil.rmtree(root)
+                root.rename(root.with_name("moved-harness"))
                 root.mkdir()
                 raise OSError("disk full")
 
@@ -1553,6 +2242,7 @@ class InstallerTest(TempDirTest):
         self.assertEqual(code, 2)
         self.assertTrue(root.is_dir(), "a folder with another identity is not ours to remove")
         self.assertIn("could not restore", err)
+        self.assertIn(f"{root}: replaced by another process", err)
 
     def test_generated_command_in_another_event_matcher_or_type_is_not_owned(self):
         command = install_hooks.command_for("claude", "profile", "guard_git_policy", self.scripts,
@@ -1736,6 +2426,11 @@ class HookIoDialectTest(unittest.TestCase):
 
 
 class PrivateTempDirTest(TempDirTest):
+    def test_private_path_does_not_create_folder(self):
+        path = hook_io.private_path(str(self.tmp))
+        self.assertEqual(path, self.tmp / f"gonzales-harness-{os.getuid()}")
+        self.assertFalse(path.exists())
+
     def test_private_dir_is_created_owner_only(self):
         base = self.tmp / "t"
         base.mkdir()
@@ -1758,6 +2453,356 @@ class PrivateTempDirTest(TempDirTest):
         target.chmod(0o755)
         with self.assertRaises(hook_io.UnsafePath):
             hook_io.private_dir(str(base))
+
+
+class PruneHookFilesTest(TempDirTest):
+    def setUp(self):
+        super().setUp()
+        self.private = hook_io.private_dir(str(self.tmp))
+        self.precompact = self.private / "precompact"
+        self.precompact.mkdir(mode=0o700)
+
+    def snapshot(self, name, data, days):
+        path = self.precompact / f"{name}-20260101T000000Z.json"
+        path.write_bytes(data if isinstance(data, bytes) else json.dumps(data).encode())
+        return age_file(path, days)
+
+    def test_prune_snapshots_by_age_and_recorded_folder(self):
+        repo = self.tmp / "repo"
+        repo.mkdir()
+        missing = str(self.tmp / "gone")
+        link = self.tmp / "unavailable"
+        link.symlink_to(missing)
+        self.assertEqual(hook_io.RETENTION_DAYS, 14)
+        cases = [
+            ("old", {"repository": str(repo)}, 14.5, True),
+            ("recent", {"repository": str(repo)}, 13.5, False),
+            ("future", {"repository": str(repo)}, -15, False),
+            ("removed", {"repository": missing}, 1, True),
+            ("cwd-removed", {"repository": "", "cwd": missing}, 1, True),
+            ("cwd-present", {"repository": "", "cwd": str(repo)}, 1, False),
+            ("subfolder-removed", {"repository": str(repo), "cwd": str(repo / "gone")}, 1, False),
+            ("parent-removed", {"repository": str(self.tmp / "unmounted" / "gone")}, 1, False),
+            ("path-is-file", {"repository": str(self.write("regular", ""))}, 1, False),
+            ("dangling-symlink", {"repository": str(link)}, 1, False),
+        ]
+        snapshots = [(self.snapshot(name, dict(data, folder_present=True), days), remove)
+                     for name, data, days, remove in cases]
+        unfinished = self.write(".snapshot.x.tmp", json.dumps({"repository": missing, "folder_present": True}),
+                                self.precompact)
+        snapshots.append((age_file(unfinished, 1), False))
+        removed = hook_io.prune_snapshots(self.private, check_recorded_folders=True)
+        self.assertCountEqual(removed, [path.name for path, remove in snapshots if remove])
+        for path, remove in snapshots:
+            with self.subTest(name=path.name):
+                self.assertEqual(path.exists(), not remove)
+
+    def test_prune_requires_folder_present_to_remove_fresh_snapshots(self):
+        missing = {"repository": str(self.tmp / "gone")}
+        present = self.snapshot("present", dict(missing, folder_present=True), 1)
+        kept = [self.snapshot("legacy", missing, 1)]
+        kept.extend(self.snapshot(name, dict(missing, folder_present=value), 1)
+                    for name, value in (("false", False), ("integer", 1), ("string", "true")))
+        self.assertEqual(hook_io.prune_snapshots(self.private, check_recorded_folders=True),
+                         [present.name])
+        self.assertCountEqual(self.precompact.iterdir(), kept)
+
+    def test_prune_snapshots_by_age_without_reading_recorded_folders(self):
+        fresh = self.snapshot("fresh", {"repository": str(self.tmp / "gone"), "folder_present": True}, 1)
+        old = self.snapshot("old", {}, 15)
+        with mock.patch.object(hook_io, "_recorded_folder", wraps=hook_io._recorded_folder) as read:
+            removed = hook_io.prune_snapshots(self.private)
+        self.assertEqual(removed, [old.name])
+        read.assert_not_called()
+        self.assertEqual(list(self.precompact.iterdir()), [fresh])
+
+    def test_prune_keeps_snapshot_under_unsearchable_parent(self):
+        parent = self.tmp / "no-access"
+        parent.mkdir()
+        parent.chmod(0)
+        self.addCleanup(parent.chmod, 0o700)
+        if os.access(parent, os.X_OK):
+            self.skipTest("this user can search mode-000 folders")
+        snapshot = self.snapshot("unsearchable",
+                                 {"repository": str(parent / "gone"), "folder_present": True}, 1)
+        self.assertEqual(hook_io.prune_snapshots(self.private, check_recorded_folders=True), [])
+        self.assertTrue(snapshot.exists())
+
+    def test_prune_ages_out_unreadable_or_unproven_snapshots(self):
+        missing = str(self.tmp / "gone")
+        valid = {"repository": missing, "folder_present": True}
+        encoded = json.dumps(valid).encode()
+        cases = {
+            "truncated": b'{"repository":',
+            "invalid-utf8": encoded[:-1] + b', "extra": "\xff"}',
+            "array": [valid],
+            "zero": dict(valid, repository=0, cwd=missing),
+            "list": dict(valid, repository=["x"], cwd=missing),
+            "null": dict(valid, repository=None, cwd=missing),
+            "relative": dict(valid, repository=os.path.relpath(self.tmp / "gone")),
+            "nul": dict(valid, repository=missing + "\0"),
+            "long-name": dict(valid, repository=str(self.tmp / ("x" * 5000))),
+            "deeply-nested": b"[" * 200000 + b"0" + b"]" * 200000,
+            "oversize": encoded + b" " * (2 * 1024 * 1024 - len(encoded)),
+            "fields-missing": {},
+            "repository-missing": {"cwd": missing, "folder_present": True},
+        }
+        recent = [self.snapshot(name, data, 1) for name, data in cases.items()]
+        old = [self.snapshot(f"old-{name}", data, 15) for name, data in cases.items()]
+        removed = self.snapshot("valid", valid, 1)
+        long_integer = encoded[:-1] + b', "extra": ' + b"9" * 200000 + b"}"
+        removed_with_integer = self.snapshot("large-integer", long_integer, 1)
+        self.assertCountEqual(hook_io.prune_snapshots(self.private, check_recorded_folders=True),
+                              [p.name for p in old + [removed, removed_with_integer]])
+        self.assertCountEqual(self.precompact.iterdir(), recent)
+
+    def test_prune_stats_each_recorded_folder_once_per_pass(self):
+        repo = str(self.tmp / "gone")
+        first = self.snapshot("one", {"repository": repo, "folder_present": True}, 1)
+        second = self.snapshot("two", {"repository": "", "cwd": repo, "folder_present": True}, 1)
+        other = self.snapshot("three", {"repository": str(Path(repo) / "child"), "folder_present": True}, 1)
+        with mock.patch.object(os, "stat", wraps=os.stat) as stat_call, \
+                mock.patch.object(os, "lstat", wraps=os.lstat) as lstat_call:
+            removed = hook_io.prune_snapshots(self.private, check_recorded_folders=True)
+        self.assertCountEqual(removed, [first.name, second.name])
+        self.assertTrue(other.exists())
+        self.assertEqual(stat_call.call_args_list.count(mock.call(repo)), 1)
+        self.assertEqual(lstat_call.call_args_list.count(mock.call(repo)), 1)
+
+    def test_prune_ages_out_snapshot_temporary_files(self):
+        fd, generated = tempfile.mkstemp(prefix=".snapshot.", suffix=".tmp", dir=self.precompact)
+        os.close(fd)
+        old = age_file(Path(generated), 15)
+        self.assertRegex(old.name, r"^\.snapshot\.[A-Za-z0-9_]+\.tmp$")
+        fresh = self.precompact / ".snapshot.short_1.tmp"
+        fresh.touch()
+        age_file(fresh, 1)
+        self.assertEqual(hook_io.prune_snapshots(self.private), [old.name])
+        self.assertEqual(list(self.precompact.iterdir()), [fresh])
+
+    def test_prune_uses_registry_age_and_exact_keep_names_for_markers(self):
+        digest = ".warned-" + "a" * 32
+        old = age_file(self.write("scratch-old", "", self.private), 15)
+        old_marker = age_file(self.write(old.name + digest, "", self.private), 1)
+        live = age_file(self.write("scratch-live", "", self.private), 13)
+        live_marker = age_file(self.write(live.name + digest, "", self.private), 15)
+        orphan = age_file(self.write("scratch-orphan" + digest, "", self.private), 1)
+        current = age_file(self.write("scratch-s1", "", self.private), 15)
+        current_marker = age_file(self.write(current.name + digest, "", self.private), 15)
+        similar = age_file(self.write("scratch-s10", "", self.private), 15)
+        future = age_file(self.write("scratch-future", "", self.private), -15)
+        kept = [live, live_marker, current, current_marker, self.precompact, future]
+        self.assertCountEqual(hook_io.prune_scratch(self.private, {"scratch-s1"}),
+                              [p.name for p in (old, old_marker, orphan, similar)])
+        self.assertCountEqual(self.private.iterdir(), kept)
+
+    def test_prune_only_unlinks_matching_owned_regular_entries(self):
+        other = [
+            self.write("notes.txt", "note", self.private),
+            self.write("scratch", "note", self.private),
+            self.write("x.json", "note", self.private),
+            self.write("readme.md", "note", self.precompact),
+            self.write("x.json.bak", "note", self.precompact),
+        ]
+        other.extend(self.write(name, "note", self.private) for name in NEAR_MISS_TEMP_NAMES)
+        dirs = [self.private / "scratch-dir", self.precompact / "dir-20260101T000000Z.json"]
+        targets = [self.write("outside-registry", "r"), self.write("outside-snapshot", "s")]
+        links = [self.private / "scratch-link", self.precompact / "link-20260101T000000Z.json"]
+        for folder in dirs:
+            folder.mkdir()
+            other.append(self.write("child", "note", folder))
+        for path, target in zip(links, targets):
+            path.symlink_to(target)
+        marker = self.write(links[0].name + ".warned-" + "b" * 32, "", self.private)
+        dangling = self.private / "scratch-dangling"
+        dangling.symlink_to(self.tmp / "absent-target")
+        dangling_marker = self.write(dangling.name + ".warned-" + "c" * 32, "", self.private)
+        other += dirs + links + targets + [marker, dangling, dangling_marker]
+        for path in other:
+            age_file(path, 30, follow_symlinks=not path.is_symlink())
+        age_file(self.write("scratch-x.warned-" + "A" * 32, "", self.private), 1)
+        short_digest = age_file(self.write("scratch-x.warned-abc", "", self.private), 1)
+        hard_target = self.write("outside-hardlink", "hard-linked content")
+        hard = self.private / "scratch-hard"
+        os.link(hard_target, hard)
+        age_file(hard, 15)
+        before = tree_state(self.tmp)
+        self.assertEqual(hook_io.prune_scratch(self.private, set()), [hard.name])
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertTrue(short_digest.exists())
+        del before[str(hard.relative_to(self.tmp))]
+        self.assertEqual(tree_state(self.tmp), before)
+
+    def test_prune_checks_ownership_of_folders_and_files(self):
+        registry = age_file(self.write("scratch-foreign", "", self.private), 15)
+        snapshot = self.snapshot("foreign", {}, 15)
+        stale_registry = age_file(self.write("scratch-old", "", self.private), 15)
+        stale_snapshot = self.snapshot("old", {}, 15)
+        stat_path, fstat = os.stat, os.fstat
+        before = tree_state(self.private)
+
+        for folder in (self.private, self.precompact):
+            with self.subTest(folder=folder):
+                folder_stat = folder.stat()
+
+                def foreign_folder(fd):
+                    st = fstat(fd)
+                    if (st.st_dev, st.st_ino) == (folder_stat.st_dev, folder_stat.st_ino):
+                        return foreign_owner(st)
+                    return st
+
+                with mock.patch.object(os, "fstat", side_effect=foreign_folder):
+                    if folder == self.private:
+                        self.assertEqual(hook_io.prune_scratch(self.private, set()), [])
+                    self.assertEqual(hook_io.prune_snapshots(self.private), [])
+                self.assertEqual(tree_state(self.private), before)
+
+        def foreign_entry(name, **kwargs):
+            st = stat_path(name, **kwargs)
+            if name in (registry.name, snapshot.name) and kwargs.get("dir_fd") is not None:
+                return foreign_owner(st)
+            return st
+
+        with mock.patch.object(os, "stat", side_effect=foreign_entry):
+            self.assertEqual(hook_io.prune_scratch(self.private, set()), [stale_registry.name])
+            self.assertEqual(hook_io.prune_snapshots(self.private), [stale_snapshot.name])
+        self.assertCountEqual(self.private.iterdir(), [registry, self.precompact])
+        self.assertEqual(list(self.precompact.iterdir()), [snapshot])
+
+    def test_prune_refuses_unsafe_folders_and_never_creates_or_removes_them(self):
+        old_registry = age_file(self.write("scratch-old", "", self.private), 15)
+        old_snapshot = self.snapshot("old", {}, 15)
+        self.precompact.chmod(0o755)
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertEqual(self.precompact.stat().st_mode & 0o777, 0o755)
+        self.precompact.chmod(0o700)
+        outside = self.tmp / "outside"
+        self.precompact.rename(outside)
+        self.precompact.symlink_to(outside)
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertTrue((outside / old_snapshot.name).exists())
+        self.precompact.unlink()
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertFalse(self.precompact.exists())
+        outside.rename(self.precompact)
+        self.private.chmod(0o755)
+        self.assertEqual(hook_io.prune_scratch(self.private, set()), [])
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertEqual(self.private.stat().st_mode & 0o777, 0o755)
+        self.private.chmod(0o700)
+        self.private.rename(outside)
+        self.private.symlink_to(outside)
+        self.assertEqual(hook_io.prune_scratch(self.private, set()), [])
+        self.assertEqual(hook_io.prune_snapshots(self.private), [])
+        self.assertTrue((outside / "precompact" / old_snapshot.name).exists())
+        self.assertTrue((outside / old_registry.name).exists())
+        self.private.unlink()
+        outside.rename(self.private)
+        self.assertEqual(hook_io.prune_scratch(self.private, set()), [old_registry.name])
+        self.assertEqual(hook_io.prune_snapshots(self.private), [old_snapshot.name])
+        self.assertEqual(list(self.private.iterdir()), [self.precompact])
+        self.assertEqual(list(self.precompact.iterdir()), [])
+
+    def test_prune_continues_after_an_entry_fails(self):
+        kept = self.snapshot("busy", {}, 15)
+        removed = self.snapshot("removable", {}, 15)
+        unlink = os.unlink
+
+        def sometimes_fail(name, *, dir_fd):
+            if name == kept.name:
+                raise PermissionError("busy")
+            unlink(name, dir_fd=dir_fd)
+
+        stderr, stdout = io.StringIO(), io.StringIO()
+        with mock.patch.object(os, "unlink", side_effect=sometimes_fail):
+            with redirect_stderr(stderr), redirect_stdout(stdout):
+                self.assertEqual(hook_io.prune_snapshots(self.private), [removed.name])
+        self.assertEqual((stderr.getvalue(), stdout.getvalue()), ("", ""))
+        self.assertEqual(list(self.precompact.iterdir()), [kept])
+
+    def test_prune_stays_in_listed_folder_if_its_path_is_replaced(self):
+        for folder, check_name, name, other_name, prune, args in (
+            (self.precompact, self.precompact.name, "old-20260101T000000Z.json", "other-20260101T000000Z.json",
+             hook_io.prune_snapshots, (self.private,)),
+            (self.private, self.private, "scratch-old", "scratch-other",
+             hook_io.prune_scratch, (self.private, set())),
+        ):
+            with self.subTest(folder=folder):
+                original = self.tmp / f"original-{folder.name}"
+                replacement = self.tmp / f"replacement-{folder.name}"
+                age_file(self.write(name, "original", folder), 15)
+                age_file(self.write(other_name, "replacement", replacement), 15)
+                replacement.chmod(0o700)
+                before = tree_state(replacement)
+                check = hook_io._check_private_stat
+
+                def replace_folder(path, st, directory):
+                    checked = check(path, st, directory)
+                    if path == check_name:
+                        folder.rename(original)
+                        replacement.rename(folder)
+                    return checked
+
+                with mock.patch.object(hook_io, "_check_private_stat", side_effect=replace_folder):
+                    self.assertEqual(prune(*args), [name])
+                self.assertTrue(original.is_dir())
+                self.assertFalse((original / name).exists())
+                self.assertEqual(tree_state(folder), before)
+
+    def test_prune_keeps_a_registry_refreshed_after_first_stat(self):
+        registry = age_file(self.write("scratch-old", "", self.private), 15)
+        old_mtime = registry.stat().st_mtime_ns
+        stat_path = os.stat
+
+        def refresh_after_stat(name, **kwargs):
+            st = stat_path(name, **kwargs)
+            if name == registry.name and kwargs.get("dir_fd") is not None and st.st_mtime_ns == old_mtime:
+                os.utime(registry)
+                # Model distinct versions even on filesystems with coarse timestamps.
+                return mock.Mock(st_mode=st.st_mode, st_uid=st.st_uid, st_mtime=st.st_mtime,
+                                 st_dev=st.st_dev, st_ino=st.st_ino, st_ctime_ns=0)
+            return st
+
+        with mock.patch.object(os, "stat", side_effect=refresh_after_stat):
+            self.assertEqual(hook_io.prune_scratch(self.private, set()), [])
+        self.assertGreater(registry.stat().st_mtime_ns, old_mtime)
+
+    def test_prune_keeps_replaced_fifo_and_directory_without_leaking_descriptors(self):
+        missing = {"repository": str(self.tmp / "gone"), "folder_present": True}
+        fifo = self.snapshot("fifo", missing, 1)
+        expired = self.snapshot("expired-fifo", {}, 15)
+        directory = self.snapshot("directory", missing, 1)
+        swaps = {fifo.name: os.mkfifo, expired.name: os.mkfifo, directory.name: Path.mkdir}
+        stat_path = os.stat
+
+        def replace_after_stat(name, **kwargs):
+            st = stat_path(name, **kwargs)
+            if name in swaps and kwargs.get("dir_fd") is not None:
+                path = self.precompact / name
+                path.unlink()
+                swaps.pop(name)(path)
+            return st
+
+        class RaceTimeout(BaseException):
+            pass
+
+        def fail_if_blocked(_number, _frame):
+            raise RaceTimeout("pruning blocked while opening a replaced entry")
+
+        descriptors = len(os.listdir("/dev/fd"))
+        previous = signal.signal(signal.SIGALRM, fail_if_blocked)
+        try:
+            signal.alarm(5)
+            with mock.patch.object(os, "stat", side_effect=replace_after_stat):
+                self.assertEqual(hook_io.prune_snapshots(self.private, check_recorded_folders=True), [])
+        finally:
+            signal.alarm(0)
+            signal.signal(signal.SIGALRM, previous)
+        self.assertEqual(swaps, {})
+        self.assertTrue(stat.S_ISFIFO(fifo.lstat().st_mode))
+        self.assertTrue(stat.S_ISFIFO(expired.lstat().st_mode))
+        self.assertTrue(directory.is_dir())
+        self.assertEqual(len(os.listdir("/dev/fd")), descriptors)
 
 
 class GuardCanonicalSourcesTest(TempDirTest):
@@ -1989,6 +3034,15 @@ class PreCompactSnapshotTest(TempDirTest):
         self.payload = {"hook_event_name": "PreCompact", "session_id": "sess/../1", "cwd": str(self.repo),
                         "trigger": "auto", "transcript_path": "/t.jsonl"}
 
+    def test_temp_writing_hooks_require_a_test_tmpdir(self):
+        with mock.patch.object(subprocess, "run") as launch:
+            for script in ("check_scratch_cleanup.py", "precompact_snapshot.py"):
+                for env in (None, {"TMPDIR": str(self.tmp.parent)}, {"TMPDIR": str(self.tmp / "absent")}):
+                    with self.subTest(script=script, env=env):
+                        with self.assertRaises(AssertionError):
+                            run_hook(script, "claude", {}, env)
+            self.assertEqual(launch.call_count, 0)
+
     def test_snapshot_is_written_outside_the_workspace(self):
         tmpdir = self.tmp / "private-tmp"
         tmpdir.mkdir()
@@ -2027,6 +3081,102 @@ class PreCompactSnapshotTest(TempDirTest):
         self.assertIn("inside the workspace", result.stderr)
         self.assertEqual(list(inner.iterdir()), [])
 
+    def test_write_prunes_old_snapshots_and_keeps_scratch_files(self):
+        private = hook_io.private_dir(str(self.tmp))
+        snapshots = private / "precompact"
+        snapshots.mkdir(mode=0o700)
+        old = age_file(self.write("old-20260101T000000Z.json", "{}", snapshots), 15)
+        registry = age_file(self.write("scratch-other", "", private), 15)
+        result = run_hook("precompact_snapshot.py", "claude", self.payload,
+                          dict(os.environ, TMPDIR=str(self.tmp)))
+        self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+        self.assertFalse(old.exists())
+        new, = snapshots.iterdir()
+        self.assertEqual(result.stderr, f"precompact snapshot: {new}\n")
+        self.assertEqual(json.loads(new.read_text())["session_id"], self.payload["session_id"])
+        self.assertTrue(registry.exists())
+
+    def test_precompact_keeps_the_snapshot_it_wrote_for_a_deleted_cwd(self):
+        deleted = self.tmp / "deleted"
+        deleted.mkdir()
+        deleted.rmdir()
+        snapshots = hook_io.private_path(str(self.tmp)) / "precompact"
+        for session in ("first", "second"):
+            result = run_hook("precompact_snapshot.py", "claude",
+                              dict(self.payload, cwd=str(deleted), session_id=session),
+                              dict(os.environ, TMPDIR=str(self.tmp)))
+            self.assertEqual((result.returncode, result.stdout), (0, ""))
+            snapshot, = snapshots.glob(f"{session}-*.json")
+            self.assertEqual(result.stderr, f"precompact snapshot: {snapshot}\n")
+            recorded = json.loads(snapshot.read_text())
+            self.assertEqual((recorded["repository"], recorded["cwd"]), ("", str(deleted)))
+        self.assertEqual(len(list(snapshots.iterdir())), 2)
+
+    def test_precompact_keeps_snapshots_for_repository_with_trailing_newline(self):
+        repo = self.repo.rename(self.repo.with_name("repo-nl\n"))
+        for session in ("first", "second"):
+            result = run_hook("precompact_snapshot.py", "claude",
+                              dict(self.payload, cwd=str(repo), session_id=session),
+                              dict(os.environ, TMPDIR=str(self.tmp)))
+            self.assertEqual((result.returncode, result.stdout), (0, ""), result.stderr)
+        self.assertTrue(repo.is_dir())
+        snapshots = hook_io.private_path(str(self.tmp)) / "precompact"
+        self.assertEqual(len(list(snapshots.glob("*.json"))), 2)
+
+    def test_precompact_keeps_its_result_when_pruning_fails(self):
+        result = run_hook_with_prune_failure("precompact_snapshot.py", "claude", "PreCompact",
+                                            self.payload, dict(os.environ, TMPDIR=str(self.tmp)),
+                                            "prune_snapshots")
+        self.assertEqual((result.returncode, result.stdout), (0, ""))
+        snapshot, = (hook_io.private_path(str(self.tmp)) / "precompact").iterdir()
+        self.assertEqual(result.stderr, f"precompact snapshot: {snapshot}\n")
+
+    def test_skipped_snapshot_does_not_prune(self):
+        for base, unsafe in ((self.tmp, True), (self.repo / "tmp", False)):
+            with self.subTest(base=base):
+                base.mkdir(exist_ok=True)
+                private = hook_io.private_dir(str(base))
+                snapshots = private / "precompact"
+                snapshots.mkdir(mode=0o700)
+                age_file(self.write("old-20260101T000000Z.json", "{}", snapshots), 15)
+                age_file(self.write("scratch-old", "", private), 15)
+                if unsafe:
+                    private.chmod(0o755)
+                before = tree_state(private)
+                result = run_hook("precompact_snapshot.py", "claude", self.payload,
+                                  dict(os.environ, TMPDIR=str(base)))
+                self.assertEqual((result.returncode, result.stdout), (0, ""))
+                self.assertIn("precompact snapshot skipped:", result.stderr)
+                self.assertEqual(tree_state(private), before)
+
+    def test_precompact_prunes_removed_worktree_snapshot_after_stop_leaves_it(self):
+        git(self.repo, "add", "dirty.txt")
+        git(self.repo, "commit", "-qm", "fixture")
+        worktree = self.tmp / "worktree"
+        git(self.repo, "worktree", "add", "--detach", str(worktree))
+        env = dict(os.environ, TMPDIR=str(self.tmp))
+        env.pop("GONZALES_SCRATCH_REGISTRY", None)
+        for cwd, session in ((self.repo, "main"), (worktree, "worktree")):
+            result = run_hook("precompact_snapshot.py", "claude",
+                              dict(self.payload, cwd=str(cwd), session_id=session), env)
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn("precompact snapshot:", result.stderr)
+        snapshots = hook_io.private_dir(str(self.tmp)) / "precompact"
+        main, = snapshots.glob("main-*.json")
+        removed, = snapshots.glob("worktree-*.json")
+        self.assertEqual(json.loads(removed.read_text())["repository"], str(worktree))
+        git(self.repo, "worktree", "remove", str(worktree))
+        result = run_hook("check_scratch_cleanup.py", "codex",
+                          {"hook_event_name": "Stop", "session_id": "stop", "cwd": str(self.repo)}, env)
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertCountEqual(snapshots.iterdir(), [main, removed])
+        result = run_hook("precompact_snapshot.py", "claude",
+                          dict(self.payload, session_id="next-compact"), env)
+        next_snapshot, = snapshots.glob("next-compact-*.json")
+        self.assertEqual((result.returncode, result.stdout, result.stderr),
+                         (0, "", f"precompact snapshot: {next_snapshot}\n"))
+        self.assertCountEqual(snapshots.iterdir(), [main, next_snapshot])
+
 
 class ScratchCleanupStopTest(TempDirTest):
     def setUp(self):
@@ -2047,7 +3197,7 @@ class ScratchCleanupStopTest(TempDirTest):
                        "fullyIdle": True, "cwd": str(self.tmp)}
         else:
             payload = {"hook_event_name": "Stop", "session_id": session, "cwd": str(self.tmp)}
-            if client in ("claude", "codex"):
+            if active or client in ("claude", "codex"):
                 payload["stop_hook_active"] = active
         return run_hook("check_scratch_cleanup.py", client, payload, self.env)
 
@@ -2075,9 +3225,9 @@ class ScratchCleanupStopTest(TempDirTest):
     def test_session_launcher_can_supply_a_private_registry(self):
         for client in CLIENTS:
             with self.subTest(client=client):
-                created = subprocess.run([sys.executable, "-B", str(SCRIPTS / "check_scratch_cleanup.py"),
-                                          "--new-registry"], env=self.env, capture_output=True,
-                                         text=True, check=True)
+                created = run_hook("check_scratch_cleanup.py", client, {}, self.env, command=[
+                    sys.executable, "-B", str(SCRIPTS / "check_scratch_cleanup.py"), "--new-registry"])
+                self.assertEqual(created.returncode, 0, created.stderr)
                 registry = Path(created.stdout.strip())
                 self.assertEqual(registry.parent, self.private)
                 self.assertEqual(registry.stat().st_mode & 0o777, 0o600)
@@ -2105,15 +3255,44 @@ class ScratchCleanupStopTest(TempDirTest):
         real.write_text(f"{self.scratch}\n")
         self.registry.unlink()
         self.registry.symlink_to(real)
+        age_file(self.write("scratch-old", "", self.private), 15)
+        age_file(self.write("precompact/old-20260101T000000Z.json", "{}", self.private), 15)
+        (self.private / "precompact").chmod(0o700)
+        before = tree_state(self.private)
         result = self.stop("claude")
         self.assertFalse(self.continues("claude", result))
         self.assertIn("ignored", result.stderr)
+        self.assertEqual(tree_state(self.private), before)
         self.registry.unlink()
         self.registry.write_text(f"{self.scratch}\n")
         os.chmod(self.private, 0o755)
         result = self.stop("claude")
         self.assertFalse(self.continues("claude", result))
         self.assertIn("ignored", result.stderr)
+
+    def test_registry_refresh_keeps_the_symlink_targets_mtime(self):
+        target = age_file(self.write("registry-target", ""), 15)
+        mtime = target.stat().st_mtime_ns
+        payload = {"hook_event_name": "Stop", "session_id": "s1", "cwd": str(self.tmp)}
+        wrapper = (
+            "import sys\n"
+            f"sys.path.insert(0, {str(HOOKS)!r})\n"
+            "from scripts import check_scratch_cleanup as hook\n"
+            "check = hook.hook_io.check_private\n"
+            "def replace_registry(path, directory):\n"
+            "    st = check(path, directory)\n"
+            "    if not directory:\n"
+            "        path.unlink()\n"
+            f"        path.symlink_to({str(target)!r})\n"
+            "    return st\n"
+            "hook.hook_io.check_private = replace_registry\n"
+            "sys.exit(hook.hook_io.run(hook.handle, 'Stop', 'Test registry replacement'))\n"
+        )
+        result = run_hook("check_scratch_cleanup.py", "codex", payload, self.env,
+                          command=[sys.executable, "-B", "-c", wrapper, "--client", "codex"])
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertEqual(self.registry.readlink(), target)
+        self.assertEqual(target.stat().st_mtime_ns, mtime)
 
     def test_warned_marker_is_not_followed_through_a_symlink(self):
         first = self.stop("claude")
@@ -2129,6 +3308,178 @@ class ScratchCleanupStopTest(TempDirTest):
     def test_bounded_even_if_called_repeatedly(self):
         results = [self.continues("kiro", self.stop("kiro")) for _ in range(5)]
         self.assertEqual(results, [True, False, False, False, False])
+
+    def test_stop_prunes_old_files_for_each_client(self):
+        snapshots = self.private / "precompact"
+        snapshots.mkdir(mode=0o700)
+        missing = json.dumps({"repository": str(self.tmp / "gone"), "folder_present": True})
+        fresh = age_file(self.write("fresh-20260101T000000Z.json", missing, snapshots), 1)
+        fresh_temp = age_file(self.write(".snapshot.fresh.tmp", "", snapshots), 1)
+        quiet = {"claude": "", "codex": "{}\n", "kiro": "",
+                 "antigravity": '{"decision": "stop"}\n'}
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                old = age_file(self.write("scratch-old", "", self.private), 15)
+                snapshot = age_file(self.write("old-20260101T000000Z.json", "{}", snapshots), 15)
+                old_temp = age_file(self.write(".snapshot.old.tmp", "", snapshots), 15)
+                result = self.stop(client, session="other")
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, quiet[client], ""))
+                self.assertFalse(old.exists())
+                self.assertFalse(snapshot.exists())
+                self.assertFalse(old_temp.exists())
+                self.assertCountEqual(snapshots.iterdir(), [fresh, fresh_temp])
+
+    def test_poisoned_temp_entries_keep_stop_output_for_all_clients(self):
+        snapshots = self.private / "precompact"
+        for client in CLIENTS:
+            for warning in (False, True):
+                with self.subTest(client=client, warning=warning):
+                    session = "s1" if warning else "other"
+                    clean = self.stop(client, session=session)
+                    self.assertEqual(self.continues(client, clean), warning)
+                    for poison in ("entries", "symlink"):
+                        with self.subTest(poison=poison):
+                            for marker in self.private.glob("scratch-s1.warned-*"):
+                                marker.unlink()
+                            child = snapshots if poison == "entries" else self.tmp / "snapshots"
+                            child.mkdir(mode=0o700)
+                            old = age_file(self.write("old-20260101T000000Z.json", "{}", child), 15)
+                            fifo_registry = self.private / "scratch-fifo"
+                            os.mkfifo(fifo_registry)
+                            age_file(fifo_registry, 15)
+                            if warning:
+                                registry = age_file(self.write("scratch-old", "", self.private), 15)
+                                orphan = self.write("scratch-orphan.warned-" + "a" * 32, "", self.private)
+                            if poison == "entries":
+                                fifo_snapshot = child / "fifo-20260101T000000Z.json"
+                                os.mkfifo(fifo_snapshot)
+                                age_file(fifo_snapshot, 15)
+                                invalid = self.write("bad-20260101T000000Z.json", "{", child)
+                            else:
+                                snapshots.symlink_to(child)
+                            result = self.stop(client, session=session)
+                            fifo_registry_kept = fifo_registry.exists()
+                            old_kept = old.exists()
+                            if poison == "entries":
+                                poison_kept = fifo_snapshot.exists() and invalid.exists()
+                            else:
+                                poison_kept = snapshots.is_symlink()
+                                snapshots.unlink()
+                            fifo_registry.unlink(missing_ok=True)
+                            shutil.rmtree(child)
+                            self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                             (clean.returncode, clean.stdout, clean.stderr))
+                            self.assertTrue(fifo_registry_kept)
+                            self.assertTrue(poison_kept)
+                            self.assertEqual(old_kept, poison == "symlink")
+                            if warning:
+                                self.assertFalse(registry.exists())
+                                self.assertFalse(orphan.exists())
+                    for marker in self.private.glob("scratch-s1.warned-*"):
+                        marker.unlink()
+
+    def test_stop_keeps_its_reminder_when_pruning_fails(self):
+        clean = self.stop("codex")
+        self.assertTrue(self.continues("codex", clean))
+        payload = {"hook_event_name": "Stop", "session_id": "s1", "cwd": str(self.tmp)}
+        for prune in ("prune_scratch", "prune_snapshots"):
+            with self.subTest(prune=prune):
+                marker, = self.private.glob("scratch-s1.warned-*")
+                marker.unlink()
+                result = run_hook_with_prune_failure("check_scratch_cleanup.py", "codex", "Stop",
+                                                     payload, self.env, prune)
+                self.assertEqual((result.returncode, result.stdout, result.stderr),
+                                 (clean.returncode, clean.stdout, clean.stderr))
+
+    def test_interrupted_pruning_leaves_the_reminder_for_the_next_stop(self):
+        payload = {"hook_event_name": "Stop", "session_id": "s1", "cwd": str(self.tmp)}
+        for prune in ("prune_scratch", "prune_snapshots"):
+            with self.subTest(prune=prune):
+                for marker in self.private.glob("*.warned-*"):
+                    marker.unlink()
+                interrupted = run_hook_with_prune_failure("check_scratch_cleanup.py", "codex", "Stop",
+                                                          payload, self.env, prune, exit_code=137)
+                self.assertEqual((interrupted.returncode, interrupted.stdout, interrupted.stderr),
+                                 (137, "", ""))
+                self.assertEqual(list(self.private.glob("*.warned-*")), [])
+                retry = self.stop("codex")
+                self.assertTrue(self.continues("codex", retry))
+                self.assertIn(str(self.scratch), retry.stdout)
+
+    def test_active_stop_and_ignored_registry_skip_pruning(self):
+        snapshots = self.private / "precompact"
+        snapshots.mkdir(mode=0o700)
+        age_file(self.write("old-20260101T000000Z.json", "{}", snapshots), 15)
+        age_file(self.write("scratch-old", "", self.private), 15)
+        before = tree_state(self.private)
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                result = self.stop(client, active=True)
+                self.assertFalse(self.continues(client, result))
+                self.assertEqual(result.stderr, "")
+                self.assertEqual(tree_state(self.private), before)
+        self.env["GONZALES_SCRATCH_REGISTRY"] = str(self.tmp / "scratch-outside")
+        result = self.stop("claude")
+        self.assertFalse(self.continues("claude", result))
+        self.assertEqual(result.stderr, "scratch registry ignored: "
+                         f"GONZALES_SCRATCH_REGISTRY must name a scratch file inside {self.private}\n")
+        self.assertEqual(tree_state(self.private), before)
+
+    def test_stop_keeps_supplied_and_session_registries_and_their_markers(self):
+        launcher = self.write("scratch-launcher", "", self.private)
+        self.env["GONZALES_SCRATCH_REGISTRY"] = str(launcher)
+        marker = ".warned-" + "1" * 32
+        keep = [self.registry, launcher, self.write(self.registry.name + marker, "", self.private),
+                self.write(launcher.name + marker, "", self.private)]
+        similar = age_file(self.write("scratch-s10", "", self.private), 15)
+        for path in keep:
+            age_file(path, 15)
+        result = self.stop("codex")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertFalse(similar.exists())
+        self.assertCountEqual(self.private.iterdir(), keep)
+        launcher.unlink()
+        keep.remove(launcher)
+        result = self.stop("codex")
+        self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertCountEqual(self.private.iterdir(), keep)
+
+    def test_stop_keeps_current_registry_with_a_marker_like_name(self):
+        session = "s1.warned-" + "3" * 32
+        registry = self.private / f"scratch-{session}"
+        self.registry.rename(registry)
+        age_file(registry, 15)
+        result = self.stop("claude", session=session)
+        self.assertTrue(self.continues("claude", result))
+        self.assertTrue(registry.is_file())
+
+    def test_kiro_refreshes_old_registry_and_preserves_its_warning(self):
+        age_file(self.registry, 15)
+        recent = time.time() - 60
+        first = self.stop("kiro")
+        self.assertTrue(self.continues("kiro", first))
+        self.assertGreater(self.registry.stat().st_mtime, recent)
+        marker, = self.private.glob("scratch-s1.warned-*")
+        age_file(self.registry, 15)
+        age_file(marker, 15)
+        second = self.stop("kiro")
+        self.assertEqual((second.returncode, second.stdout, second.stderr), (0, "", ""))
+        self.assertGreater(self.registry.stat().st_mtime, recent)
+        self.assertTrue(marker.is_file())
+
+    def test_concurrent_stops_prune_over_two_hundred_stale_files(self):
+        snapshots = self.private / "precompact"
+        snapshots.mkdir(mode=0o700)
+        for n in range(105):
+            age_file(self.write(f"scratch-old-{n}", "", self.private), 15)
+            age_file(self.write(f"old-{n}-20260101T000000Z.json", "{}", snapshots), 15)
+        with ThreadPoolExecutor(max_workers=8) as threads:
+            calls = [threads.submit(self.stop, "codex", session=f"worker-{n}") for n in range(8)]
+            for call in calls:
+                result = call.result()
+                self.assertEqual((result.returncode, result.stdout, result.stderr), (0, "{}\n", ""))
+        self.assertCountEqual(self.private.iterdir(), [snapshots, self.registry])
+        self.assertEqual(list(snapshots.iterdir()), [])
 
 
 class ProfileDeferralTest(TempDirTest):
@@ -2242,7 +3593,7 @@ class LauncherTest(TempDirTest):
         return project
 
     def run_command(self, command, client, payload, cwd, **env):
-        full = dict(os.environ, HOME=str(self.tmp / "empty-home"))
+        full = dict(os.environ, HOME=str(self.tmp / "empty-home"), TMPDIR=str(self.tmp_base))
         full.pop("CLAUDE_CONFIG_DIR", None)
         full.update(env)
         return subprocess.run(["/bin/sh", "-c", command], input=json.dumps(payload), text=True,

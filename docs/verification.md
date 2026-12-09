@@ -8,8 +8,9 @@ checks cover, and which checks are still pending.
 - **Observed.** Seen in a session of the client. The cell or sentence says
   whether the model API was a mock or real.
 - **Installed.** The automated tests checked the files the installer
-  writes, or a vendor CLI checked them outside a session; the cell says
-  which. It says nothing about a client reading them.
+  writes or ran the hooks directly, or a vendor CLI checked the files
+  outside a session. The cell says which. It says nothing about a client
+  reading them.
 - **Documented.** The vendor documents it; it was not tried here.
 - **Pending.** Needs a session, or another run, that nobody has run.
 
@@ -34,7 +35,7 @@ Each cell separates three claims: the client **finds** the file
 | Skills (profile) | Observed with a mock API. Discovery and activation by name put the full [`/reflect` body](#skills-and-guidelines) in the request. Activation by request and effect Pending. | Observed with a mock API. Discovery and activation by name put the full [`$reflect` body](#skills-and-guidelines) in the request. Activation by request and effect Pending. | Installed (installer tests). Chat stopped at sign-in. Discovery, activation and effect Pending in chat. | Installed (`agy plugin validate --strict` counted 15 skills). Chat stopped at sign-in. Discovery, activation and effect Pending in chat. |
 | Subagents (project) | Observed with a mock API. Discovery, activation and tool scope were recorded. Effect with a real model Pending. | Observed with a mock API. Discovery and spawn (activation). Effect with a real model Pending. | Installed (`kiro-cli agent upgrade --dry-run` read the files). Discovery, activation and effect on permissions Pending in a signed-in V3 session. | Documented. Project subagent discovery. Discovery, activation and effect on tool limits Pending in a session. |
 | Subagents (profile) | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
-| Hooks (profile and project) | Observed with a mock API. The portable registration invoked both Git guards and the profile-only registration invoked one (activation). The Git guard delivered one denial per run (effect). At `Stop`, the scratch reminder sent the registered path once (activation and effect). Interactive hook checks and execution of the diagram validator, `guard_canonical_sources` and PreCompact snapshot are Pending. | Observed with a mock API. Both trusted portable Git guards ran and the profile-only Git guard ran once after trust review (activation). The Git guard delivered one denial per run (effect). Execution of the diagram validator, scratch reminder and `guard_canonical_sources` is Pending. | Installed (installer tests). A signed-out session exposed no hook. Discovery, activation and effect Pending in a session that exposes hooks. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
+| Hooks (profile and project) | Observed with a mock API. The portable registration invoked both Git guards and the profile-only registration invoked one (activation). The Git guard delivered one denial per run (effect). At `Stop`, the scratch reminder sent the registered path once (activation and effect). Interactive hook checks and execution of the diagram validator, `guard_canonical_sources` and PreCompact snapshot are Pending. Stop pruning Pending. | Observed with a mock API. Both trusted portable Git guards ran and the profile-only Git guard ran once after trust review (activation). The Git guard delivered one denial per run (effect). Execution of the diagram validator, scratch reminder and `guard_canonical_sources` is Pending. Stop pruning Pending. | Installed (installer tests). A signed-out session exposed no hook. Discovery, activation and effect Pending in a session that exposes hooks. Stop pruning Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. Stop pruning Pending. |
 | Output styles and per-run append | Observed with a mock API. The selected custom style and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Observed with a mock API. The selected config profile and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Kiro documents no output-style equivalent. Documented (activation): per-run instructions prepended on stdin or supplied in a custom agent. Activation and effect Pending in a signed-in session. | Antigravity documents no output-style equivalent. Documented (activation): per-run instructions supplied in the `-p` prompt or in a custom agent. Activation and effect Pending in a signed-in session. |
 
 ## Pending checks
@@ -80,6 +81,9 @@ See the references page for [license terms that still need confirmation](referen
 - **Hooks.** Pending. Run hooks beyond the two Observed cases, the Git guard
   denial for `git commit --dry-run` with an AI trailer and the scratch reminder.
   [Hook checks](#hooks)
+- **Hooks.** Pending. Confirm that PreCompact prunes and can check a folder
+  recorded in a snapshot. [Hook checks](#hooks)
+- **Hooks.** Pending. Confirm Stop pruning in a session. [Hook checks](#hooks)
 - **Steering modes.** Pending. Start the session for a loop such as `ralph-loop`
   with the unattended append flag and exercise the loop in that session.
 - **Steering modes.** Pending. Check how a real model follows the steering
@@ -120,6 +124,7 @@ See the references page for [license terms that still need confirmation](referen
   `guard_canonical_sources`. The run at `b6adab6` recorded “the remaining four
   hooks” after the profile Git guard ran. The project Git guard ran later at
   `e2ee96a`. [Hook checks](#hooks)
+- **Hooks.** Pending. Confirm Stop pruning in a session. [Hook checks](#hooks)
 - **Steering modes.** Pending. Check how a real model follows the steering
   instructions.
 - **Plugins.** Pending. Repeat the check of the two humanizer commands and
@@ -164,6 +169,8 @@ See the references page for [license terms that still need confirmation](referen
   until one of them changes.
 - **Subagents.** Pending. Check discovery, activation and permissions of project
   and profile subagents in a signed-in V3 session. [Subagent checks](#subagents)
+- **Subagents.** Pending. Check in a V2 session that the engine skips the three
+  V3-only subagents. [CLI check](#subagents)
 - **Hooks.** Pending. Check discovery, activation and effect in a session that
   exposes hooks. [Signed-out check](#hooks)
 - **Hooks.** Pending. Check in a session that `"enabled": false` on an installed
@@ -174,6 +181,7 @@ See the references page for [license terms that still need confirmation](referen
   `--use-profile-git-guard`. [Offline check](#hooks)
 - **Hooks.** Pending. Check whether the scratch reminder starts another turn in a
   Kiro session. [Stop behavior](../hooks/README.md#known-limitations)
+- **Hooks.** Pending. Confirm Stop pruning in a session. [Hook checks](#hooks)
 - **Steering modes.** Pending. Exercise both per-run routes in signed-in chat,
   with the unattended instructions prepended on stdin and with those instructions
   in a custom agent. [Steering modes](steering-modes.md)
@@ -230,6 +238,7 @@ See the references page for [license terms that still need confirmation](referen
   and profile Git guards registered.
 - **Hooks.** Pending. Check the profile Git guard in a session after using
   `--use-profile-git-guard`. [Offline check](#hooks)
+- **Hooks.** Pending. Confirm Stop pruning in a session. [Hook checks](#hooks)
 - **Steering modes.** Pending. In a signed-in session, exercise both per-run
   routes, with the unattended instructions in the `-p` prompt and with those
   instructions in a custom agent. [Steering modes](steering-modes.md)
@@ -242,6 +251,13 @@ See the references page for [license terms that still need confirmation](referen
 
 ### No specific client
 
+- **GitHub Actions.** Pending. After the workflows reach the default branch,
+  confirm a run on a push to `main`, and a scheduled and a manual run of
+  the upstream workflow. [Hosted workflow runs](#hosted-workflow-runs)
+- **Hooks.** Pending. Run the last-client uninstall once in a disposable
+  account and confirm the cleanup line and the removed folder. The tests
+  replace the account-home lookup, so the cleanup has not run against a
+  real account home. [Hook checks](#hooks)
 - **Installer.** Pending. Run setup with the real util-linux `flock` program.
   [Lock helper checks](#installer)
 
@@ -372,6 +388,24 @@ Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
 - the stdin and stdout shapes that each vendor's documentation describes;
+- Stop pruning in all four clients, Installed (hook tests): registries and
+  snapshot files removed by age, markers removed once the registry is gone,
+  the hook's output kept during concurrent runs and cleanup failures, and the
+  reminder left for the next Stop when pruning is interrupted;
+- PreCompact pruning in Claude Code, Installed (hook tests): the snapshot of a
+  removed Git worktree, the just-written snapshot kept, and newer snapshots
+  kept when they lack confirmation that the recorded folder existed at
+  capture (legacy snapshots, a missing working folder, a repository with a
+  trailing newline in its name), plus retention limits, malformed snapshots,
+  dangling symlinks, FIFOs, file ownership and directory swaps;
+- temporary-file cleanup after the last client is uninstalled from the
+  account's default profile, Installed (hook tests): removal of a snapshot,
+  registry and warning marker created by the hooks, other entries kept,
+  matching stdout plans in real and dry runs, and the guards for other
+  profiles, project scope and refused, failed or interrupted uninstalls. The
+  cleanup is skipped while a profile hook file still names the hooks (a
+  custom scripts directory, or a partial uninstall with a missing manifest)
+  or cannot be read. The uninstall completes with stdout closed;
 - the installer.
 
 Where the documentation is silent, the tests encode the shape adopted here,
@@ -463,6 +497,7 @@ temporary directories.
   byte-identical, and the next run completes once it is fixed.
 - A hard-linked hook file and a symlinked `~/.gemini/config` are refused
   with a diagnostic, and nothing is written through the link.
+- Setup keeps existing hook temporary files in real and dry runs.
 - A run stopped with SIGINT or `kill -9` while installing the Codex
   subagents leaves no temporary file, and the next run converges to the
   state a single run produces. A handled SIGTERM, SIGINT or SIGHUP inside the
@@ -513,6 +548,61 @@ because macOS does not ship it.
 
 Claude Code loaded `.claude/rules/docs-parity.md` when reading `README.md`
 during development.
+
+### Local workflow checks
+
+At `802f23d`, the steps of the workflows that can run without a hosted
+runner ran on macOS in a fresh clone, with `HOME` and `TMPDIR` in a scratch
+folder:
+
+- The full suite passed on Python 3.15.2 and on Python 3.9.6, with the three
+  expected skips on 3.9.6.
+- ShellCheck 0.12.0 ran with `--severity=warning` on `setup.sh` and
+  `skills/drawio/scripts/validate-drawio.sh` and reported no warnings.
+- Every tracked Python file compiled with warnings as errors on both
+  interpreters.
+- Gitleaks 8.30.1 found no leaks in the tree or in the Git history.
+- `.github/scripts/check_upstream.py` matched the manifest to the pinned
+  archives.
+- The installer dry run in an empty test profile exited 0 and left the
+  profile empty. Afterwards `git status --porcelain --ignored` printed
+  nothing.
+
+Actionlint and zizmor are not installed locally.
+[Hosted workflow runs](#hosted-workflow-runs)
+
+### Hosted workflow runs
+
+At `0bac05f`, the first run on GitHub-hosted runners (run 48285338762)
+passed in the `macos-latest` leg (macOS 26 on arm64, Python 3.15.2), in
+both `ubuntu-24.04` legs, in the lint job with ShellCheck, actionlint and
+zizmor, in the secrets job and in the upstream workflow.
+
+The `macos-15-intel` leg (macOS 15.7.9, Python 3.9.25) failed in one setup
+test. `mv` refused to rename a skill folder with mode `0555` that setup had
+not installed: "Permission denied". Setup reported the failure for that
+skill and left the folder as it was. The same rename works on macOS 26 and
+27 and on Ubuntu 24.04. The test now checks the outcome that the system
+allows. [Skill copy limitations](installer.md#skill-copy-limitations)
+
+At `b75edf2`, with that test change, run 48289871672 passed in all four
+test legs, in the lint job and in the secrets job, and run 48289871687
+passed the upstream check. Both runs were started by the pull request.
+The lint log of that run shows:
+
+- ShellCheck 0.9.0 on Ubuntu reported no warnings for both scripts.
+- The actionlint download matched its pinned SHA-256 checksum, and
+  actionlint reported nothing.
+- zizmor 1.33.1 reported no findings on either workflow with its default
+  settings, and counted four as suppressed by those settings.
+
+The secrets job stops when the Gitleaks download does not match its pinned
+checksum or when a scan finds a leak, and it passed.
+
+The logs of the earlier runs, at `0bac05f` and at `d7f8233` (run
+48287350993), show `/bin/bash` 3.2.57 on both macOS runners, no skipped
+test in the `macos-latest` leg and three skipped tests in the
+`macos-15-intel` leg.
 
 ## Earlier runs
 

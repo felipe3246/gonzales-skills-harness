@@ -24,7 +24,7 @@ crashes in current draw.io Desktop. The two-step path is reliable.
 Match label language to the user's language.
 
 Full Mermaid syntax reference:
-https://raw.githubusercontent.com/jgraph/drawio-mcp/main/shared/mermaid-reference.md
+https://raw.githubusercontent.com/jgraph/drawio-mcp/eebe7def96409a15511a51fda958f4a620c2300a/shared/mermaid-reference.md
 
 ## ELK auto-layout for XML
 

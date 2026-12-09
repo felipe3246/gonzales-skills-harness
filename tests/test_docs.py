@@ -14,6 +14,8 @@ LINK = re.compile(
     r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
 )
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
+REFERENCES = "docs/references.md"
+SOURCE_ROW = re.compile(r"^\|[ \t]*\[`([a-z0-9-]+)`\]\(#([^)]+)\)[ \t]*\|")
 
 PROTECTED = {
     "docs/references.md": (
@@ -33,6 +35,14 @@ PROTECTED = {
         "## Installer",
         "## Verification status",
         "#### Opt-in: leave the Git guard to the profile (`--use-profile-git-guard`)",
+        "## Scratch registry (Stop)",
+    ),
+    "docs/verification.md": (
+        "### Hooks",
+        "### Subagents",
+        "### No specific client",
+        "### Local workflow checks",
+        "### Hosted workflow runs",
     ),
     "docs/skills.md": (
         "## How a skill starts",
@@ -79,6 +89,88 @@ def relative_links(text: str) -> list[tuple[int, str]]:
             line_number = prose.count("\n", 0, match.start()) + 1
             links.append((line_number, target))
     return links
+
+
+def reference_problem(line, rule):
+    return f"{REFERENCES}:{line}:1: {rule}"
+
+
+def source_row_problems(section, start, folders, anchors):
+    seen, problems = set(), []
+    for line, row in enumerate(section.split("\n"), start):
+        if not row.startswith("|") or row.startswith("| Skill |") or not row.strip("|:- \t"):
+            continue
+        match = SOURCE_ROW.match(row)
+        if not match:
+            problems.append(reference_problem(line, "invalid skill source row"))
+            continue
+        skill, anchor = match.groups()
+        if skill in seen:
+            problems.append(reference_problem(line, f"duplicate source row for {skill}"))
+        if skill not in folders:
+            problems.append(reference_problem(line, f"source row has no skill folder for {skill}"))
+        if anchor not in anchors:
+            problems.append(reference_problem(line, "source row anchor must match a heading"))
+        seen.add(skill)
+    return problems + [reference_problem(start - 1, f"missing source row for {skill}")
+                       for skill in sorted(folders - seen)]
+
+
+def reference_catalog_problems(text, folders):
+    prose = _without_fenced_code(text)
+    catalog = re.search(r"^## Bundled materials\n(.*?)(?=^### )", prose, re.MULTILINE | re.DOTALL)
+    if not catalog:
+        return [reference_problem(1, "expected a Bundled materials section before the first subheading")]
+    heading = prose.count("\n", 0, catalog.start()) + 1
+    section = catalog[1]
+    count = re.search(r"^This clone includes ([0-9]+) skills\b", section, re.MULTILINE)
+    problems = []
+    if not count or int(count[1]) != len(folders):
+        line = heading + 1 + section.count("\n", 0, count.start()) if count else heading
+        problems.append(reference_problem(line, "stated skill count must equal the folder count"))
+    anchors = {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
+               for title in re.findall(r"^#{1,6} ([^\n]+)", prose, re.MULTILINE)}
+    problems.extend(source_row_problems(section, heading + 1, folders, anchors))
+    links = {target for _, target in relative_links(text)}
+    problems.extend(reference_problem(heading, f"missing local SKILL.md link for {skill}")
+                    for skill in sorted(folders) if f"../skills/{skill}/SKILL.md" not in links)
+    return problems
+
+
+class ReferenceCatalogCheckerTests(unittest.TestCase):
+    def test_reports_stale_count_duplicate_row_missing_heading_and_missing_link(self):
+        text = (
+            "## Bundled materials\n"
+            "This clone includes 1 skills.\n"
+            "| Skill | Source | License | Open doubt |\n"
+            "| --- | --- | --- | --- |\n"
+            "| [`demo`](#a-source) | A | MIT | |\n"
+            "| [`demo`](#gone) | B | MIT | |\n"
+            "### A source\n"
+            "[Local skill](../skills/demo/SKILL.md)\n"
+        )
+        self.assertEqual(reference_catalog_problems(text, {"demo", "second"}), [
+            "docs/references.md:2:1: stated skill count must equal the folder count",
+            "docs/references.md:6:1: duplicate source row for demo",
+            "docs/references.md:6:1: source row anchor must match a heading",
+            "docs/references.md:1:1: missing source row for second",
+            "docs/references.md:1:1: missing local SKILL.md link for second",
+        ])
+
+    def test_reports_ghost_and_malformed_source_rows(self):
+        text = (
+            "## Bundled materials\n"
+            "This clone includes 1 skills.\n"
+            "| [`demo`](#a-source) | A | MIT | |\n"
+            "| [`ghost`](#a-source) | B | MIT | |\n"
+            "| `malformed` | C | MIT | |\n"
+            "### A source\n"
+            "[Local skill](../skills/demo/SKILL.md)\n"
+        )
+        self.assertEqual(reference_catalog_problems(text, {"demo"}), [
+            "docs/references.md:4:1: source row has no skill folder for ghost",
+            "docs/references.md:5:1: invalid skill source row",
+        ])
 
 
 class LinkExtractionTests(unittest.TestCase):
@@ -140,6 +232,11 @@ class ReadmeTests(unittest.TestCase):
         linked = set(re.findall(r"\]\(skills/([a-z0-9-]+)/SKILL\.md\)", catalog))
         folders = {p.name for p in (ROOT / "skills").iterdir() if p.is_dir()}
         self.assertEqual(linked, folders)
+
+    def test_references_list_one_source_per_skill(self):
+        references = (ROOT / REFERENCES).read_text(encoding="utf-8")
+        folders = {path.name for path in (ROOT / "skills").iterdir() if path.is_dir()}
+        self.assertEqual(reference_catalog_problems(references, folders), [])
 
 
 class ProtectedHeadingTests(unittest.TestCase):

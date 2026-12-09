@@ -19,13 +19,12 @@ hook, in non-interactive sessions where a scripted mock API answered in
 place of a real model. So nothing here measures whether a model follows the
 instructions. For Kiro and Antigravity the tests check the installed files
 only; no signed-in session has been run yet.
-[Support status](#support-status)
+[Verification](docs/verification.md)
 
 [Install](#install) · [What you get](#what-you-get) · [Skills](#skills) ·
 [Subagents](#subagents) · [Hooks](#hooks) · [Update](#update) ·
-[Uninstall](#uninstall) · [Support status](#support-status) ·
-[Documentation](#documentation) · [Contributing](#contributing) ·
-[License](#license)
+[Uninstall](#uninstall) · [Documentation](#documentation) ·
+[Contributing](#contributing) · [License](#license)
 
 ## What you get
 
@@ -62,7 +61,7 @@ and it was observed working for `reflect` in both. Kiro documents both
 start by request. Antigravity documents the setting only for skills inside a
 plugin; its effect on these installed skills is pending.
 [How a skill starts in each client](docs/skills.md#how-a-skill-starts) ·
-[Support status](#support-status)
+[Verification](docs/verification.md)
 
 | Skill | What it does | Starts |
 |---|---|---|
@@ -102,7 +101,7 @@ tools in the Can column, and a write by `verifier` outside it was refused;
 shell access can still write files. Kiro and Antigravity document the column,
 and no session has confirmed it yet. Codex does not enforce it: there a
 subagent has every tool of the session that called it.
-[Subagents](docs/subagents.md) · [Support status](#support-status)
+[Subagents](docs/subagents.md) · [Verification](docs/verification.md)
 
 ## Hooks
 
@@ -110,8 +109,16 @@ subagent has every tool of the session that called it.
 |---|---|---|---|
 | Git guard | Before a shell command | Denies a `git commit` or `gh pr create` command whose message credits an AI. For a push to the default branch, or one whose destination or default branch it cannot work out locally, Claude Code and Antigravity ask you to confirm and Codex and Kiro deny it | All four |
 | Diagram validator | After a file is written | Checks `.drawio` files and `diagram-design` HTML with the validators bundled in those two skills. It runs after the file is written, so it cannot stop the write. The report is returned to the agent in Claude Code and Codex, shown as a warning in Kiro, and in Antigravity only printed to stderr | All four |
-| Scratch reminder | When the agent stops | Reminds the agent once about temporary files listed in the session's scratch registry that still exist. Silent in a default session: setup creates no registry | All four |
-| PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) in a private temporary folder. Nothing reads it back; it is a record you can open yourself | Claude Code |
+| Scratch reminder | When the agent stops | Reminds the agent once about registered files that still exist. Setup creates no registry, so the reminder is silent in a default session | All four |
+| PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) you can open from a private temporary folder. Also prunes older snapshot files and snapshots of folders proven gone | Claude Code |
+
+At each finished turn, the scratch reminder in all four clients removes
+the hooks' own leftover files: expired registries and snapshot files, and
+warning markers whose registry is gone. It never deletes a registered file.
+Claude Code also prunes after each PreCompact snapshot. The hooks use a
+14-day limit, and the system may clear its temporary folder sooner.
+Pruning is Installed (hook tests), with session checks Pending.
+[Cleanup rules](hooks/README.md#scratch-registry-stop) · [Verification](docs/verification.md#hooks)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
 again whenever its definition changes. So far a hook has been seen running
@@ -119,7 +126,7 @@ inside a client only in Claude Code (Git guard, scratch reminder) and in
 Codex (Git guard).
 [How to turn hooks off](docs/hooks.md#turn-hooks-off) ·
 [Register temporary files](docs/hooks.md#register-temporary-files) ·
-[Support status](#support-status)
+[Verification](docs/verification.md)
 
 ## Install
 
@@ -200,9 +207,14 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    The command removes managed entries and removes the scripts when the last client
    is uninstalled. It keeps third-party entries and may leave the configuration file
    as `{}`. Leave the scripts folder in place while hook entries are still registered.
-   The hooks also leave their own files in the system temporary folder, under
-   `gonzales-harness-<uid>/` (PreCompact snapshots and scratch registries);
-   delete that folder too.
+   If you installed with `--scripts-dir`, uninstall with the same `--scripts-dir`.
+   When the last client is uninstalled from your account's default profile,
+   the command also removes the hooks' own files from
+   `gonzales-harness-<uid>/` in the temporary folder, whatever their age, and
+   the folder itself when nothing else is in it. In any other case, delete
+   that folder by hand.
+   [When the cleanup runs and what to delete by hand](hooks/README.md#installer) ·
+   [Installed (hook tests)](docs/verification.md#hooks)
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.
 3. **Guidelines.** Delete from `<!-- project-guidelines:start -->` through
@@ -218,21 +230,6 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
 
 `--no-agents` and `--no-hooks` skip those parts for that run and remove nothing.
 Keep `.bak-*` folders. They contain your earlier content.
-
-## Support status
-
-| Client | Observed | Still pending |
-|---|---|---|
-| Claude Code | Guidelines, `reflect`, the four subagents listed and `researcher` started, the Git guard and the scratch reminder | A real model following them, including a skill starting by request. Interactive sessions. The other hooks in a session |
-| Codex | Guidelines, `reflect`, the four subagents listed and `researcher` started, and the Git guard after it was trusted in `/hooks` | A real model following them, including a skill starting by request. Interactive sessions. The other hooks in a session |
-| Kiro | Nothing in a session. Tests check the files setup writes | Everything that needs a signed-in session |
-| Antigravity | Nothing in a session. Tests check the files setup writes | Everything that needs a signed-in session |
-
-Observed means the client loaded or ran it in a session. Unless a row says
-otherwise, that session was backed by a mock API. It does not measure
-whether a real model follows the instructions. The Kiro subagent and hook
-files are written for the Kiro CLI V3 engine; the older engine skips three
-of the four subagents. [Verification status](docs/verification.md)
 
 ## Documentation
 
@@ -257,6 +254,7 @@ For a first setup, start with [Install](#install).
 Report problems or propose changes in [GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
 Submit ready changes through [Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
 For the process and checks, see the [contributing guide](CONTRIBUTING.md).
+Every pull request runs the checks on GitHub Actions. [Hosted workflow runs](docs/verification.md#hosted-workflow-runs)
 
 ## License
 

@@ -9,6 +9,11 @@ directory), or is not private to the user (symlink, other owner, group or
 other permission bits), the hook skips with a note. It never blocks the
 compaction.
 
+After saving, Claude Code's PreCompact hook keeps the new snapshot and
+prunes snapshot files past the 14-day limit. It also prunes snapshots of
+folders that were present when recorded and are now proven gone. The system
+may clear its temporary folder sooner.
+
 Usage: precompact_snapshot.py --client claude
 """
 import datetime
@@ -22,7 +27,6 @@ import tempfile
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "lib"))
 import hook_io  # noqa: E402
 
-FOLDER = "precompact"
 MAX_STATUS_LINES = 200
 
 
@@ -41,7 +45,7 @@ def inside(path, folder):
 
 
 def snapshot_folder(base):
-    folder = hook_io.private_dir(str(base)) / FOLDER
+    folder = hook_io.private_dir(str(base)) / hook_io.SNAPSHOT_DIR
     try:
         os.mkdir(folder, 0o700)
     except FileExistsError:
@@ -74,6 +78,7 @@ def handle(event, args):
         "transcript_path": event.raw.get("transcript_path", ""),
         "cwd": cwd,
         "repository": top or "",
+        "folder_present": os.path.isdir(top or cwd),
         "branch": (git(cwd, "branch", "--show-current") or "") if top else "",
         "head": (git(cwd, "rev-parse", "--short", "HEAD") or "") if top else "",
         "status_short": lines[:MAX_STATUS_LINES],
@@ -86,6 +91,10 @@ def handle(event, args):
         handle_out.write("\n")
     os.replace(tmp, folder / name)
     sys.stderr.write(f"precompact snapshot: {folder / name}\n")
+    try:
+        hook_io.prune_snapshots(folder.parent, check_recorded_folders=True, keep_name=name)
+    except Exception:
+        pass
     return hook_io.noop(event)
 
 
