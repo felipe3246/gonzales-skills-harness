@@ -149,6 +149,21 @@ class ReferenceCatalogCheckerTests(unittest.TestCase):
             "docs/references.md:1:1: missing local SKILL.md link for second",
         ])
 
+    def test_reports_ghost_and_malformed_source_rows(self):
+        text = (
+            "## Bundled materials\n"
+            "This clone includes 1 skills.\n"
+            "| [`demo`](#a-source) | A | MIT | |\n"
+            "| [`ghost`](#a-source) | B | MIT | |\n"
+            "| `malformed` | C | MIT | |\n"
+            "### A source\n"
+            "[Local skill](../skills/demo/SKILL.md)\n"
+        )
+        self.assertEqual(reference_catalog_problems(text, {"demo"}), [
+            "docs/references.md:4:1: source row has no skill folder for ghost",
+            "docs/references.md:5:1: invalid skill source row",
+        ])
+
 
 class LinkExtractionTests(unittest.TestCase):
     def test_finds_relative_links_and_skips_code_urls_and_anchors(self):

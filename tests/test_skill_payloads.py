@@ -19,6 +19,8 @@ TOKEN_WARNING = 4500
 SKILL_BODY_BUDGETS = {"diagram-design": 14000, "drawio": 12000, "skill-creator": 14000}
 DESCRIPTION_BUDGET = 320
 BLOCK_SCALARS = (">", ">-", ">+", "|", "|-", "|+")
+# allowed-tools and hooks change what a skill can do without a prompt.
+# Adding any key here requires an explicit review.
 SKILL_FIELDS = {"name", "description", "license", "metadata", "argument-hint",
                 "disable-model-invocation"}
 INLINE_LINK = re.compile(
@@ -52,7 +54,7 @@ def split_frontmatter(data):
     return front.decode("utf-8").split("\n"), body
 
 
-def parse_fields(lines):
+def parse_fields(lines, allowed_keys=None):
     """Decode top-level YAML pairs, joining indented lines into their key's value."""
     fields, key = {}, None
     for line in lines:
@@ -62,16 +64,29 @@ def parse_fields(lines):
             continue
         key, sep, value = line.partition(":")
         if not sep or key in fields:
-            raise ValueError(f"bad or duplicate frontmatter line: {line!r}")
+            raise ValueError("bad or duplicate frontmatter line")
+        if allowed_keys is not None and key not in allowed_keys:
+            key = None
+            continue
         value = value.strip()
         fields[key] = "" if value in BLOCK_SCALARS else parse_scalar(value)
     return fields
 
 
 def parse_frontmatter(data):
-    """Split SKILL.md bytes into (top-level frontmatter dict, body bytes)."""
+    """Split SKILL.md bytes into (top-level frontmatter dict, body bytes).
+
+    Stdlib-only subset of YAML: top-level `key: value` pairs with plain,
+    single- or double-quoted scalars, and folded/literal block scalars.
+    Indented lines under a key (nested maps, block text) are joined into
+    that key's value. Duplicate keys and unclosed quotes raise ValueError.
+    """
     lines, body = split_frontmatter(data)
     return parse_fields(lines), body
+
+
+def skill_problem(path, rule, line=1):
+    return f"{path}:{line}:1: {rule}"
 
 
 def frontmatter_key_problems(path, lines):
@@ -79,7 +94,7 @@ def frontmatter_key_problems(path, lines):
     for number, line in enumerate(lines, 2):
         key, separator, _ = line.partition(":")
         if separator and line[:1] not in (" ", "\t") and key not in SKILL_FIELDS:
-            problems.append(f"{path}:{number}:1: unsupported frontmatter key {key!r}")
+            problems.append(skill_problem(path, f"unsupported frontmatter key {key!r}", number))
     return problems
 
 
@@ -180,25 +195,25 @@ def link_problems(skill_dir, text):
 
 def skill_problems(skill_dir):
     path = skill_dir / "SKILL.md"
+    problems = []
     try:
         lines, body = split_frontmatter(path.read_bytes())
-        problems = frontmatter_key_problems(path, lines)
-        if problems:
-            return problems
-        fields = parse_fields(lines)
+        problems.extend(frontmatter_key_problems(path, lines))
+        fields = parse_fields(lines, SKILL_FIELDS)
         text = body.decode("utf-8")
-    except UnicodeDecodeError as exc:
-        return [f"not valid UTF-8: {exc}"]
+    except UnicodeDecodeError:
+        return problems + [skill_problem(path, "not valid UTF-8")]
     except (OSError, ValueError) as exc:
-        return [f"frontmatter: {exc}"]
-    problems = []
+        return problems + [skill_problem(path, f"frontmatter: {exc}")]
     if fields.get("name") != skill_dir.name:
-        problems.append(f"name {fields.get('name')!r} != folder {skill_dir.name!r}")
+        problems.append(skill_problem(path, f"name {fields.get('name')!r} != folder {skill_dir.name!r}"))
     if not fields.get("description"):
-        problems.append("description is empty")
+        problems.append(skill_problem(path, "description is empty"))
     if len(body) > BODY_LIMIT:
-        problems.append(f"body is {len(body)} bytes (> {BODY_LIMIT})")
-    return problems + link_problems(skill_dir, text) + invocation_problems(skill_dir, fields)
+        problems.append(skill_problem(path, f"body is {len(body)} bytes (> {BODY_LIMIT})"))
+    problems.extend(skill_problem(path, rule) for rule in
+                    link_problems(skill_dir, text) + invocation_problems(skill_dir, fields))
+    return problems
 
 
 class SkillPayloadTests(unittest.TestCase):
@@ -432,6 +447,19 @@ class SkillCheckerTests(unittest.TestCase):
             f"{path}:5:1: unsupported frontmatter key 'hooks'",
         ])
 
+    def test_unsupported_frontmatter_key_does_not_hide_other_problems(self):
+        path = self.skill / "SKILL.md"
+        self.write("name: other\nhooks: {}\ndescription:\n", "[m](references/missing.md)\n")
+        problems = skill_problems(self.skill)
+        self.assertEqual([error.split(": ", 1)[1] for error in problems], [
+            "unsupported frontmatter key 'hooks'",
+            "name 'other' != folder 'demo'",
+            "description is empty",
+            "broken link: references/missing.md",
+        ])
+        for error in problems:
+            self.assertRegex(error, rf"^{re.escape(str(path))}:\d+:\d+: ")
+
     def test_byte_limit_counts_utf8_bytes_not_characters(self):
         self.write("name: demo\ndescription: d\n", "é" * (BODY_LIMIT // 2))
         self.assertEqual(skill_problems(self.skill), [])
@@ -461,7 +489,7 @@ class SkillCheckerTests(unittest.TestCase):
         (self.skill / "references" / "with space.md").write_text("ok\n")
         self.write("name: demo\ndescription: d\n", body)
         self.assertEqual(
-            skill_problems(self.skill),
+            [error.split(": ", 1)[1] for error in skill_problems(self.skill)],
             ["broken link: references/gone.md", "broken link: references/wrapped-missing.md"],
         )
 
@@ -498,7 +526,8 @@ class SkillCheckerTests(unittest.TestCase):
                             "duplicate": "---\nname: demo\nname: x\n---\n"}.items():
             with self.subTest(label=label):
                 (self.skill / "SKILL.md").write_text(text)
-                self.assertTrue(skill_problems(self.skill)[0].startswith("frontmatter:"))
+                self.assertTrue(skill_problems(self.skill)[0].startswith(
+                    f"{self.skill / 'SKILL.md'}:1:1: frontmatter:"))
 
 
 if __name__ == "__main__":
