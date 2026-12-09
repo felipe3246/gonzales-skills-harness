@@ -251,21 +251,9 @@ See the references page for [license terms that still need confirmation](referen
 
 ### No specific client
 
-- **GitHub Actions.** Pending. The first hosted runs need to confirm these
-  checks.
-  - All four test legs report `OK`. Check `macos-latest` with Python `3.x`,
-    `macos-15-intel` with `3.9`, and `ubuntu-24.04` with both. These Ubuntu
-    legs will check whether the full suite passes on Linux. Expect no
-    skips on `3.x`. On `3.9`, expect only the two tests that need `tomllib`
-    and the check that needs `sys.stdlib_module_names` to skip.
-  - The version logs show `/bin/bash` 3.2.57 on both macOS runners.
-  - ShellCheck 0.9.0 on Ubuntu reports no warnings for both scripts, like
-    ShellCheck 0.12.0 locally. [Local workflow checks](#local-workflow-checks)
-  - The actionlint and Gitleaks downloads match the pinned SHA-256 checksums.
-    Actionlint and zizmor pass on both workflows, and both Gitleaks scans pass.
-  - The separate upstream workflow matches the manifest to the pinned
-    archives. Confirm its scheduled and manual runs after it is merged
-    to the default branch.
+- **GitHub Actions.** Pending. After the workflows reach the default branch,
+  confirm a run on a push to `main`, and a scheduled and a manual run of
+  the upstream workflow. [Hosted workflow runs](#hosted-workflow-runs)
 - **Hooks.** Pending. Run the last-client uninstall once in a disposable
   account and confirm the cleanup line and the removed folder. The tests
   replace the account-home lookup, so the cleanup has not run against a
@@ -596,6 +584,25 @@ not installed: "Permission denied". Setup reported the failure for that
 skill and left the folder as it was. The same rename works on macOS 26 and
 27 and on Ubuntu 24.04. The test now checks the outcome that the system
 allows. [Skill copy limitations](installer.md#skill-copy-limitations)
+
+At `b75edf2`, with that test change, run 48289871672 passed in all four
+test legs, in the lint job and in the secrets job, and run 48289871687
+passed the upstream check. Both runs were started by the pull request.
+The lint log of that run shows:
+
+- ShellCheck 0.9.0 on Ubuntu reported no warnings for both scripts.
+- The actionlint download matched its pinned SHA-256 checksum, and
+  actionlint reported nothing.
+- zizmor 1.33.1 reported no findings on either workflow with its default
+  settings, and counted four as suppressed by those settings.
+
+The secrets job stops when the Gitleaks download does not match its pinned
+checksum or when a scan finds a leak, and it passed.
+
+The logs of the earlier runs, at `0bac05f` and at `d7f8233` (run
+48287350993), show `/bin/bash` 3.2.57 on both macOS runners, no skipped
+test in the `macos-latest` leg and three skipped tests in the
+`macos-15-intel` leg.
 
 ## Earlier runs
 

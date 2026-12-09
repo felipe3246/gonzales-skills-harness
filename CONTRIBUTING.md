@@ -98,8 +98,8 @@ passing run says nothing about Windows (native, Git Bash or WSL); Windows
 support has to be stated separately. Run the other
 [project checks](AGENTS.md#verify-before-you-claim-done) too.
 
-The first hosted workflow runs are Pending. The workflows are configured to
-run these checks. [Verification status](docs/verification.md#no-specific-client)
+The workflows run these checks on every pull request and on pushes to
+`main`. [Hosted workflow runs](docs/verification.md#hosted-workflow-runs)
 
 - The tests job runs the full suite on macOS and Ubuntu with Python `3.9`
   and `3.x`. It checks generated configs, Bash syntax, an installer dry
