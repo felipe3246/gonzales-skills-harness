@@ -72,9 +72,9 @@ def pinned_archive(content, commit, require_comment=False):
         yield archive
 
 
-def archive_rows(content, sources, local_hashes):
+def archive_rows(content, sources, local_hashes, *, require_comment=False):
     rows, mapped_paths = [], set()
-    with pinned_archive(content, sources[0][1]) as archive:
+    with pinned_archive(content, sources[0][1], require_comment=require_comment) as archive:
         for member in archive:
             # Codeload places all paths under a single archive root directory.
             upstream_path = member.name.partition("/")[2]
@@ -132,11 +132,12 @@ def pinned_rows(local_hashes):
         archives.setdefault(source[:2], []).append(source)
     rows = []
     for (owner_repo, commit), sources in archives.items():
-        if commit in TAGS:
-            content = download_archive(owner_repo, TAGS[commit])
-            with pinned_archive(content, commit, require_comment=True):
-                pass
-        rows.extend(archive_rows(download_archive(owner_repo, commit), sources, local_hashes))
+        ref = TAGS.get(commit, commit)
+        try:
+            content = download_archive(owner_repo, ref)
+            rows.extend(archive_rows(content, sources, local_hashes, require_comment=commit in TAGS))
+        except (OSError, HTTPException, tarfile.TarError, ValueError) as exc:
+            raise ValueError(f"{owner_repo}@{ref}: {exc}") from exc
     return rows
 
 
@@ -172,8 +173,7 @@ def main(argv=None):
                 print(line.removesuffix("\n"))
             print(f"Wrote {len(rows)} rows to {MANIFEST.relative_to(ROOT)}")
             return 0
-    except (OSError, subprocess.CalledProcessError, tarfile.TarError, ValueError,
-            HTTPException, EOFError, zlib.error) as exc:
+    except (OSError, subprocess.CalledProcessError, ValueError) as exc:
         message = " ".join(str(exc).splitlines()) or type(exc).__name__
         print(f"check_upstream.py: {message}", file=sys.stderr)
         return 1
@@ -181,6 +181,9 @@ def main(argv=None):
     if differences:
         for line in differences:
             print(line.removesuffix("\n"), file=sys.stderr)
+        print(f"{MANIFEST.relative_to(ROOT)} differs from the pinned archives. Review the diff "
+              "and run python3 .github/scripts/check_upstream.py --write for intended changes.",
+              file=sys.stderr)
         return 1
     print(f"Upstream manifest matches {len(rows)} files")
     return 0

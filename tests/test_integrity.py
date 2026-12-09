@@ -26,6 +26,8 @@ from urllib.parse import urlsplit
 ROOT = Path(__file__).resolve().parents[1]
 MANIFEST = "tests/data/upstream-identical.tsv"
 REFERENCES = "docs/references.md"
+UPSTREAM_CHECKER = ".github/scripts/check_upstream.py"
+PIN_LOCATION = f"See SOURCES and TAGS in {UPSTREAM_CHECKER}."
 UNCHANGED_COPIES = {
     "skills/frontend-design/SKILL.md",
     "skills/drawio/references/mxfile.xsd",
@@ -53,6 +55,7 @@ HIDDEN_CODEPOINTS = {
     0x034F, 0x115F, 0x1160, 0x17B4, 0x17B5, *range(0x180B, 0x1810), 0x3164, 0xFFA0,
     *range(0xE0100, 0xE01F0),
 }
+TEXT_EMOJI_BASES = set("#*0123456789\u203c\u2049\u2139\u3030\u303d")
 COMMAND_ALLOWLIST = (
     ("skills/diagram-design/scripts/drawio_extract.py", "b64decode", 1),
     ("skills/skill-creator/eval-viewer/viewer.html", "atob", 1),
@@ -77,14 +80,26 @@ IMPORT_EXCEPTIONS = {
 }
 SHELL_SPACE = r"(?:[ \t]|\\\r?\n)"
 DOWNLOAD = r"\b(?:curl|wget)\b"
-INTERPRETER = r"(?:[\w.~+/-]*/)?(?:sh|bash|zsh|dash|ksh|python3?)(?![\w.-])"
+COMMAND_PATH = r"(?:[\w.~+/-]*/)?"
+INTERPRETER = rf"{COMMAND_PATH}(?:sh|bash|zsh|dash|ksh|python3?)(?![\w.-])"
+SHELL_ESCAPE = r"\\(?:[^\r\n]|\r?\n)"
+SHELL_QUOTED = rf"""(?:'[^'\r\n]*'|"(?:[^"\\\r\n]|{SHELL_ESCAPE})*")"""
+SHELL_VALUE = rf"""(?:{SHELL_QUOTED}|[^"' \t\r\n\\|;&]+)"""
+ASSIGNMENT = rf"[A-Za-z_]\w*=(?:{SHELL_VALUE})?"
+WRAPPER_COMMAND = rf"{COMMAND_PATH}(?:sudo|env){SHELL_SPACE}+"
+WRAPPER_OPTION = (rf"-[\w-]+(?:={SHELL_VALUE}|"
+                  rf"{SHELL_SPACE}+(?!-|[A-Za-z_]\w*=|{WRAPPER_COMMAND}){SHELL_VALUE})?")
+WRAPPER = rf"{WRAPPER_COMMAND}(?:(?:{WRAPPER_OPTION}|{ASSIGNMENT}){SHELL_SPACE}+)*"
+PIPE = r"\|(?!\|)"
+PIPE_ARGUMENTS = rf"""(?:{SHELL_QUOTED}|{SHELL_ESCAPE}|[^"'|\\\r\n;&])*"""
 COMMAND_PATTERNS = (
     ("download piped to shell",
-     re.compile(rf"{DOWNLOAD}(?:[^|\\\r\n]|\\[^\r\n]|\\\r?\n)*\|{SHELL_SPACE}*"
-                rf"(?:(?:sudo|env){SHELL_SPACE}+(?:-[\w-]+{SHELL_SPACE}+)*)*{INTERPRETER}")),
+     re.compile(rf"{DOWNLOAD}{PIPE_ARGUMENTS}{PIPE}(?:{PIPE_ARGUMENTS}{PIPE})*"
+                rf"{SHELL_SPACE}*(?:{ASSIGNMENT}{SHELL_SPACE}+)*(?:{WRAPPER})*{INTERPRETER}")),
     ("download run through substitution",
-     re.compile(rf"(?<![\w./$-])(?:(?:{INTERPRETER}{SHELL_SPACE}+-c|eval)"
-                rf"{SHELL_SPACE}+[\"']?\$\(|{INTERPRETER}{SHELL_SPACE}+<\(){SHELL_SPACE}*{DOWNLOAD}")),
+     re.compile(rf"(?<![\w./$-])(?:(?:{INTERPRETER}{SHELL_SPACE}+-[A-Za-z]*c|eval)"
+                rf"{SHELL_SPACE}+[\"']?\$\(|(?:{INTERPRETER}|source|\.){SHELL_SPACE}+<\()"
+                rf"{SHELL_SPACE}*{DOWNLOAD}")),
     ("base64 decode", re.compile(r"\bbase64[ \t]+(?:-[a-zA-Z]*[dD][a-zA-Z]*|--decode)(?![\w-])")),
     ("b64decode", re.compile(r"b64decode\b")),
     ("atob", re.compile(r"\batob[ \t]*\(")),
@@ -105,14 +120,16 @@ RESOURCE_ATTRIBUTES = {
     "img": ("src", "srcset"),
     "iframe": ("src",),
 }
-RESOURCE_TAG = re.compile(r"<(script|link|img|iframe)\b[^>]*>", re.IGNORECASE)
+RESOURCE_TAG = re.compile(r"<(?:script|link|img|iframe)\b", re.IGNORECASE)
 RESOURCE_HOSTS = {"fonts.googleapis.com", "fonts.gstatic.com", "cdn.sheetjs.com"}
 SRI_HASH = re.compile(r"sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}")
 ASCII_WHITESPACE = " \t\r\n\f\v"
 RAW_GITHUB_URL = re.compile(
-    r"""(?<![\w.-])(?:https?://|//)?(?:raw\.githubusercontent\.com/[\w.-]+/[\w.-]+/"""
-    r"""|github\.com/[\w.-]+/[\w.-]+/raw/)([^/\s<>"'()\[\]`?#]+)/""", re.IGNORECASE
+    r"""(?<![\w.-])(?:https?://|//)?(?:raw\.githubusercontent\.com(?::[0-9]+)?/[\w.-]+/[\w.-]+/"""
+    r"""|(?:www\.)?github\.com(?::[0-9]+)?/[\w.-]+/[\w.-]+/raw/)([^/\s<>"'()\[\]`?#]+)/""",
+    re.IGNORECASE,
 )
+BASH_ALLOWLIST = ()
 BASH_PARAMETER = r"(?:[A-Za-z_]\w*|[0-9]+|[@*])(?:\[[^]\n]+\])?"
 BASH_PATTERNS = (
     ("associative array or nameref declaration",
@@ -176,9 +193,14 @@ def manifest_file_problem(path, digest, tracked, local_hashes):
     if path not in local_hashes:
         return "local file is missing or is not a regular file"
     if local_hashes[path] != digest:
-        return (f"{path} differs from the recorded upstream copy. If the change is intended, "
-                "delete its row or run python3 .github/scripts/check_upstream.py --write "
-                "(needs network). Never edit a hash by hand.")
+        mismatch = f"{path} differs from the recorded upstream copy."
+        if path in UNCHANGED_COPIES:
+            return (f"{mismatch} {REFERENCES} states this copy is byte-identical. Restore the file "
+                    "or update that statement and UNCHANGED_COPIES in tests/test_integrity.py together.")
+        return (f"{mismatch} If you synced a newer upstream, update its pin in SOURCES and, "
+                f"for a tag pin, TAGS in {UPSTREAM_CHECKER} and in {REFERENCES}, then run "
+                f"python3 {UPSTREAM_CHECKER} --write (needs network). If you adapted the file, "
+                "delete its row. Never edit a hash by hand.")
     return None
 
 
@@ -221,10 +243,21 @@ def manifest_problems(text, tracked, local_hashes):
 
 def load_upstream_checker():
     spec = importlib.util.spec_from_file_location(
-        "check_upstream", ROOT / ".github/scripts/check_upstream.py")
+        "check_upstream", ROOT / UPSTREAM_CHECKER)
     upstream = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(upstream)
     return upstream
+
+
+def documented_pin(references, owner_repo, ref, upstream_path):
+    link = (rf"\]\(https://github\.com/{re.escape(owner_repo)}/"
+            rf"(?:blob|commit|tree|releases/tag)/{re.escape(ref)}(?:/([^?#)\s]*))?(?=[?#)\s])")
+    upstream_path = upstream_path.rstrip("/")
+    for match in re.finditer(link, references):
+        linked_path = (match[1] or "").rstrip("/")
+        if not linked_path or upstream_path == linked_path or upstream_path.startswith(linked_path + "/"):
+            return True
+    return False
 
 
 def manifest_source_problems(text, references, upstream):
@@ -237,18 +270,19 @@ def manifest_source_problems(text, references, upstream):
         paths.add(path)
         source = upstream.matching_source(fields, upstream.SOURCES)
         if source is None:
-            problems.append(problem(MANIFEST, "row must match a pinned source and path mapping", line))
+            problems.append(problem(MANIFEST,
+                                    f"row must match a pinned source and path mapping. {PIN_LOCATION}",
+                                    line))
         else:
             covered.add(source)
     for source in upstream.SOURCES:
+        owner_repo, commit, upstream_path, local_path = source
         if source not in covered:
-            problems.append(problem(source[3], "source has no manifest rows"))
-    for owner_repo, commit in sorted({source[:2] for source in upstream.SOURCES}):
+            problems.append(problem(local_path, f"source has no manifest rows. {PIN_LOCATION}"))
         ref = upstream.TAGS.get(commit, commit)
-        link = (rf"\]\(https://github\.com/{re.escape(owner_repo)}/"
-                rf"(?:blob|commit|tree|releases/tag)/{re.escape(ref)}(?=[/?#)\s])")
-        if not re.search(link, references):
-            problems.append(problem(REFERENCES, f"{owner_repo} {ref} pin must appear in docs/references.md"))
+        if not documented_pin(references, owner_repo, ref, upstream_path):
+            problems.append(problem(REFERENCES, f"{owner_repo}@{ref}/{upstream_path} pin must appear "
+                                    f"in {REFERENCES}. {PIN_LOCATION}"))
     problems.extend(problem(path, "unchanged copy must be in the manifest")
                     for path in sorted(UNCHANGED_COPIES - paths))
     return problems
@@ -256,15 +290,16 @@ def manifest_source_problems(text, references, upstream):
 
 def hidden_characters(path, text):
     for line, content in enumerate(text.split("\n"), 1):
-        previous_category = None
+        previous_char, previous_category = None, None
         for column, char in enumerate(content, 1):
             category = unicodedata.category(char)
             code = ord(char)
             if (category in {"Cf", "Co", "Cs"} or (category == "Cc" and char not in "\t\r")
                     or code in HIDDEN_CODEPOINTS
-                    or (0xFE00 <= code <= 0xFE0F and previous_category not in {"So", "Sm"})):
+                    or (0xFE00 <= code <= 0xFE0F and previous_category not in {"So", "Sm"}
+                        and not (code >= 0xFE0E and previous_char in TEXT_EMOJI_BASES))):
                 yield path, code, line, column
-            previous_category = category
+            previous_char, previous_category = char, category
 
 
 def unicode_problems(payloads, allowlist):
@@ -444,12 +479,18 @@ def download_problems(sources, allowlist):
     return count_problems(hits, allowlist)
 
 
+class _StartTagFound(Exception):
+    pass
+
+
 class ResourceParser(HTMLParser):
     def __init__(self):
         super().__init__()
         self.resources = []
 
     def handle_starttag(self, tag, attributes):
+        if self.getpos() != (1, 0):
+            raise _StartTagFound
         # For duplicate attributes, HTML uses the first value.
         attrs = dict(reversed(attributes))
         for attr in RESOURCE_ATTRIBUTES.get(tag, ()):
@@ -460,6 +501,7 @@ class ResourceParser(HTMLParser):
             if attr == "srcset":
                 urls = [candidate.split()[0] for candidate in value.split(",") if candidate.strip()]
             self.resources.extend((tag, url, attrs.get("integrity")) for url in urls)
+        raise _StartTagFound
 
 
 def resource_problems(path, tag, url, integrity, line, column):
@@ -486,11 +528,12 @@ def html_problems(path, text):
     for match in RESOURCE_TAG.finditer(text):
         # Prose can mention raw-text tags or contain non-HTML markup declarations.
         parser = ResourceParser()
-        parser.feed(match[0])
-        parser.close()
-        line, column = location(text, match.start())
-        problems.extend(error for tag, url, integrity in parser.resources
-                        for error in resource_problems(path, tag, url, integrity, line, column))
+        try:
+            parser.feed(text[match.start():])
+        except _StartTagFound:
+            line, column = location(text, match.start())
+            problems.extend(error for tag, url, integrity in parser.resources
+                            for error in resource_problems(path, tag, url, integrity, line, column))
     return problems
 
 
@@ -499,11 +542,12 @@ def branch_url_problems(path, text):
             for match in RAW_GITHUB_URL.finditer(text) if not re.fullmatch(r"[0-9a-fA-F]{40}", match[1])]
 
 
-def bash_problems(path, text):
-    return [problem(path, f"Bash 3.2 does not support {rule}", line, match.start() + 1)
-            for line, content in enumerate(text.split("\n"), 1)
+def bash_problems(sources, allowlist):
+    hits = ((path, rule, line, match.start() + 1)
+            for path, text in sources for line, content in enumerate(text.split("\n"), 1)
             if not content.lstrip().startswith("#")
-            for rule, pattern in BASH_PATTERNS for match in pattern.finditer(content)]
+            for rule, pattern in BASH_PATTERNS for match in pattern.finditer(content))
+    return count_problems(hits, allowlist, lambda rule: f"Bash 3.2 does not support {rule}")
 
 
 def git_output(root, *args):
@@ -523,7 +567,7 @@ def git_entries(root):
     stdout, stderr = git_output(root, "rev-parse", "--show-toplevel")
     top_level = os.fsdecode(stdout.removesuffix(b"\n"))
     if not top_level or Path(top_level).resolve() != root.resolve():
-        raise AssertionError(f"Git top level does not match {root}: {stderr}")
+        raise AssertionError(f"Git reported top level {top_level!r}, expected {root}: {stderr}")
     data, _ = git_output(root, "ls-files", "-s", "-z")
     entries = []
     for record in filter(None, data.split(b"\0")):
@@ -632,8 +676,8 @@ class PayloadIntegrityTests(unittest.TestCase):
 
     def test_shipped_bash_entry_points_avoid_newer_constructs(self):
         paths = ("setup.sh", "skills/drawio/scripts/validate-drawio.sh")
-        self.assertEqual([error for path in paths
-                          for error in bash_problems(path, (ROOT / path).read_text(encoding="utf-8"))], [])
+        sources = ((path, (ROOT / path).read_text(encoding="utf-8")) for path in paths)
+        self.assertEqual(bash_problems(sources, BASH_ALLOWLIST), [])
 
     def test_copy_exclusions_match_the_installer(self):
         setup = (ROOT / "setup.sh").read_text(encoding="utf-8")
@@ -670,6 +714,22 @@ class IntegrityCheckerTests(unittest.TestCase):
         self.assertEqual(list(hidden_characters("text.md", "\u27a1\n\ufe0f")),
                          [("text.md", 0xFE0F, 2, 1)])
 
+    def test_accepts_standard_emoji_presentation_after_text_bases(self):
+        self.assertEqual(list(hidden_characters("text.md", "1\ufe0f\u20e3")), [])
+        for base in "#*0123456789\u203c\u2049\u2139\u3030\u303d":
+            with self.subTest(base=base):
+                for selector in ("\ufe0e", "\ufe0f"):
+                    self.assertEqual(list(hidden_characters("text.md", base + selector)), [])
+                for code in (0xFE00, 0xFE0D):
+                    self.assertEqual(list(hidden_characters("text.md", base + chr(code))),
+                                     [("text.md", code, 1, 2)])
+
+    def assert_git_failure(self, root, expected):
+        with self.assertRaises(Exception) as caught:
+            git_entries(root)
+        self.assertIs(type(caught.exception), AssertionError)
+        self.assertRegex(str(caught.exception), expected)
+
     def test_git_skips_only_for_source_exports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -677,26 +737,22 @@ class IntegrityCheckerTests(unittest.TestCase):
                 git_entries(root)
             (root / ".git").touch()
             with patch("subprocess.run", side_effect=FileNotFoundError):
-                with self.assertRaisesRegex(AssertionError, "Git is unavailable"):
-                    git_entries(root)
+                self.assert_git_failure(root, "Git is unavailable")
             with patch("subprocess.run", return_value=subprocess.CompletedProcess(
                     [], 128, b"", b"fatal: broken index")):
-                with self.assertRaisesRegex(AssertionError, "fatal: broken index"):
-                    git_entries(root)
+                self.assert_git_failure(root, "fatal: broken index")
+            other_root = root.with_name("other-worktree")
             with patch("subprocess.run", return_value=subprocess.CompletedProcess(
-                    [], 0, os.fsencode(root.parent), b"warning: parent checkout")):
-                with self.assertRaisesRegex(AssertionError, "warning: parent checkout"):
-                    git_entries(root)
+                    [], 0, os.fsencode(other_root), b"warning: different checkout")):
+                self.assert_git_failure(root, rf"{re.escape(str(other_root))}.*warning: different checkout")
             with patch("subprocess.run", return_value=subprocess.CompletedProcess(
                     [], 0, b"", b"warning: no top level")):
-                with self.assertRaisesRegex(AssertionError, "warning: no top level"):
-                    git_entries(root)
+                self.assert_git_failure(root, "warning: no top level")
             with patch("subprocess.run", side_effect=[
                     subprocess.CompletedProcess([], 0, os.fsencode(root.resolve()), b""),
                     subprocess.CompletedProcess([], 128, b"", b"fatal: cannot read index"),
             ]):
-                with self.assertRaisesRegex(AssertionError, "fatal: cannot read index"):
-                    git_entries(root)
+                self.assert_git_failure(root, "fatal: cannot read index")
 
     def test_limits_unicode_exception_to_exact_path_code_point_and_count(self):
         allowlist = (("allowed.md", 0xFEFF, 1),)
@@ -870,6 +926,14 @@ class IntegrityCheckerTests(unittest.TestCase):
             ("curl URL | /bin/bash", "download piped to shell"),
             ("curl URL | env bash", "download piped to shell"),
             ("curl URL | sudo -E bash -", "download piped to shell"),
+            ("curl URL | sudo -u root bash", "download piped to shell"),
+            ("curl URL | sudo --user=root bash", "download piped to shell"),
+            ("curl URL | sudo env FOO=1 bash", "download piped to shell"),
+            ("curl URL | /usr/bin/env bash", "download piped to shell"),
+            ("curl URL | /usr/bin/sudo bash", "download piped to shell"),
+            ("curl URL | INSTALL_K3S_EXEC=x sh -", "download piped to shell"),
+            ("curl URL | tee x | bash", "download piped to shell"),
+            ("curl 'URL?a=1&b=2' | bash", "download piped to shell"),
             ("curl URL \\\n | bash", "download piped to shell"),
             ("curl URL | \\\n bash", "download piped to shell"),
             ("curl URL | dash", "download piped to shell"),
@@ -877,9 +941,12 @@ class IntegrityCheckerTests(unittest.TestCase):
             ("curl URL | python", "download piped to shell"),
             ("wget URL | python3", "download piped to shell"),
             ('bash -c "$(curl URL)"', "download run through substitution"),
+            ('bash -lc "$(curl URL)"', "download run through substitution"),
             ('sh -c "$(wget URL)"', "download run through substitution"),
             ('eval "$(curl URL)"', "download run through substitution"),
             ("bash <(curl URL)", "download run through substitution"),
+            ("source <(curl URL)", "download run through substitution"),
+            (". <(curl URL)", "download run through substitution"),
             ("base64 -d", "base64 decode"),
             ("base64 -D", "base64 decode"),
             ("base64 -di", "base64 decode"),
@@ -919,8 +986,10 @@ class IntegrityCheckerTests(unittest.TestCase):
                 column = source.index("b64decode") + 1 if rule == "b64decode" else 1
                 self.assertEqual(download_problems([("skills/demo/a.md", "\n" + source)], ()),
                                  [f"skills/demo/a.md:2:{column}: {rule}"])
-        self.assertEqual(download_problems([("setup.sh", "curl URL || bash\nuv install thing")],
-                                           ()), [])
+        for source in ("curl URL || bash", "curl URL | sudo tee", "curl URL | tar xz",
+                       "curl URL | tee || bash", "curl URL | tee; bash", "uv install thing"):
+            with self.subTest(source=source):
+                self.assertEqual(download_problems([("setup.sh", source)], ()), [])
 
     def test_limits_command_exception_to_exact_count(self):
         path = "skills/demo/a.md"
@@ -971,6 +1040,16 @@ class IntegrityCheckerTests(unittest.TestCase):
                 self.assertEqual(html_problems(path, text),
                                  [f"{path}:2:3: remote resource host is not approved"])
 
+    def test_scans_complete_tags_with_greater_than_signs_and_unquoted_apostrophes(self):
+        path = "skills/demo/a.md"
+        src = 'src="https://unapproved.example/x.png"'
+        for tag in (f'<img alt="a > b" {src}>', f'<img {src} alt="a > b">',
+                    f"<img alt=don't {src}>"):
+            with self.subTest(tag=tag):
+                self.assertEqual(html_problems(path, "\n " + tag),
+                                 [f"{path}:2:2: remote resource host is not approved"])
+        self.assertEqual(html_problems(path, f'<img {src} alt="open >'), [])
+
     def test_checks_srcset_script_href_and_first_duplicate_src(self):
         path = "skills/demo/a.md"
         for tag in (
@@ -991,7 +1070,7 @@ class IntegrityCheckerTests(unittest.TestCase):
                     path, f'<script src="https://cdn.sheetjs.com/script.js" integrity="{integrity}">'
                 ), [f"{path}:1:1: remote script requires a SHA-256, SHA-384 or SHA-512 integrity attribute"])
         for url in ("https:unapproved.example/x", "http:/unapproved.example/x", "http://[invalid/x",
-                    "HTTPS:///unapproved.example/x"):
+                    "HTTPS:///unapproved.example/x", "https:\t//cdn.sheetjs.com/x"):
             with self.subTest(url=url):
                 self.assertEqual(html_problems(path, f'<img src="{url}">'),
                                  [f"{path}:1:1: invalid remote resource URL"])
@@ -1003,7 +1082,9 @@ class IntegrityCheckerTests(unittest.TestCase):
         bases = ("https://raw.githubusercontent.com/owner/repo/",
                  "https://RAW.GITHUBUSERCONTENT.COM/owner/repo/",
                  "raw.githubusercontent.com/owner/repo/", "//raw.githubusercontent.com/owner/repo/",
-                 "https://github.com/owner/repo/raw/", "GITHUB.COM/owner/repo/raw/")
+                 "https://github.com/owner/repo/raw/", "GITHUB.COM/owner/repo/raw/",
+                 "https://www.github.com/owner/repo/raw/", "https://github.com:443/owner/repo/raw/",
+                 "https://raw.githubusercontent.com:443/owner/repo/")
         for base in bases:
             for ref in ("main", "master", "refs/heads/main", "HEAD", "v1.3.1", "a" * 39):
                 with self.subTest(base=base, ref=ref):
@@ -1032,15 +1113,31 @@ class IntegrityCheckerTests(unittest.TestCase):
             ("${a[@]@Q}", "parameter transformation"),
         ]:
             with self.subTest(source=source):
-                self.assertEqual(bash_problems("setup.sh", f"  # {source}\n  {source}\n"), [
+                self.assertEqual(bash_problems([("setup.sh", f"  # {source}\n  {source}\n")], ()), [
                     f"setup.sh:2:3: Bash 3.2 does not support {rule}",
                 ])
         for source, column in (("${a[-1]}", 5), ("${a[ -1 ]}", 5), ("a[-1]=x", 3),
                                ("unset 'a[-1]'", 10)):
             with self.subTest(source=source):
-                self.assertEqual(bash_problems("setup.sh", f"  # {source}\n  {source}\n"),
+                self.assertEqual(bash_problems([("setup.sh", f"  # {source}\n  {source}\n")], ()),
                                  [f"setup.sh:2:{column}: Bash 3.2 does not support negative array index"])
-        self.assertEqual(bash_problems("setup.sh", 'sed "s|&|x|"\nlocal -a data\n${a[1]}\n'), [])
+        self.assertEqual(bash_problems([("setup.sh", 'sed "s|&|x|"\nlocal -a data\n${a[1]}\n')], ()), [])
+
+    def test_bash_allowlist_counts_named_hits_at_only_the_listed_path(self):
+        path = "setup.sh"
+        rule = "negative array index"
+        message = f"Bash 3.2 does not support {rule}"
+        allowlist = ((path, rule, 1),)
+        fixture = """python3 -c 'print(sys.argv[-1])'\n"""
+        self.assertEqual(bash_problems([(path, fixture)], allowlist), [])
+        self.assertEqual(bash_problems([(path, fixture * 2 + "mapfile items\n")], allowlist), [
+            f"{path}:2:23: {message}",
+            f"{path}:3:1: Bash 3.2 does not support mapfile builtin",
+        ])
+        self.assertEqual(bash_problems([("other.sh", fixture)], allowlist), [
+            f"other.sh:1:23: {message}",
+            f"{path}:1:1: expected 1 occurrence(s) of {message}, found 0",
+        ])
 
 
 class UpstreamManifestTests(unittest.TestCase):
@@ -1106,21 +1203,18 @@ class UpstreamManifestTests(unittest.TestCase):
         local = {"skills/demo/file": self.HASH}
         tag_url = "https://codeload.github.com/owner/repo/tar.gz/v1.3.1"
         for tag_comment in (None, "b" * 40, self.COMMIT):
-            def fetch(url, *, timeout):
-                self.assertEqual(timeout, 30)
-                if url == tag_url:
-                    return io.BytesIO(self.upstream_archive(tag_comment, member_comment=self.COMMIT))
-                return io.BytesIO(self.upstream_archive(self.COMMIT))
-
+            response = io.BytesIO(self.upstream_archive(tag_comment, member_comment=self.COMMIT))
             with self.subTest(comment=tag_comment), patch.multiple(
                     self.upstream, SOURCES=sources, TAGS={self.COMMIT: "v1.3.1"}):
-                with patch.object(self.upstream, "urlopen", side_effect=fetch) as urlopen:
+                with patch.object(self.upstream, "urlopen", side_effect=[response]) as urlopen:
                     if tag_comment == self.COMMIT:
-                        self.assertEqual(len(self.upstream.pinned_rows(local)), 1)
+                        self.assertEqual(self.upstream.pinned_rows(local), [
+                            (self.HASH, "skills/demo/file", "owner/repo", self.COMMIT, "src/file"),
+                        ])
                     else:
-                        with self.assertRaisesRegex(ValueError, "archive commit"):
+                        with self.assertRaisesRegex(ValueError, r"owner/repo@v1\.3\.1.*archive commit"):
                             self.upstream.pinned_rows(local)
-                    urlopen.assert_any_call(tag_url, timeout=30)
+                    urlopen.assert_called_once_with(tag_url, timeout=30)
 
     def test_formats_five_columns_sorted_by_local_path_with_lf(self):
         rows = [
@@ -1172,24 +1266,30 @@ class UpstreamManifestTests(unittest.TestCase):
                 for error in problems:
                     self.assertRegex(error, rf"^{re.escape(MANIFEST)}:\d+:\d+: ")
                     if "recorded upstream copy" in error:
-                        self.assertIn("delete its row", error)
+                        self.assertIn("If you synced a newer upstream", error)
+                        self.assertIn("SOURCES", error)
+                        self.assertIn("TAGS", error)
+                        self.assertIn("docs/references.md, then run", error)
                         self.assertIn("python3 .github/scripts/check_upstream.py --write (needs network)",
                                       error)
+                        self.assertIn("If you adapted the file, delete its row", error)
                         self.assertIn("Never edit a hash by hand", error)
 
     def test_manifest_provenance_requires_exact_rows_documented_pins_and_coverage(self):
         sources = (
             ("owner/repo", self.COMMIT, "src/", "skills/demo/"),
-            ("owner/repo", self.COMMIT, "other/", "skills/second/"),
+            ("owner/repo", self.COMMIT, "other/subdir/", "skills/second/"),
             ("other/tagged", "b" * 40, "src/file", "skills/tagged/file"),
         )
         references = (f"[source](https://github.com/owner/repo/tree/{self.COMMIT}/src)\n"
+                      f"[parent](https://github.com/owner/repo/tree/{self.COMMIT}/other)\n"
                       "[tag](https://github.com/other/tagged/releases/tag/v1.3.1)\n")
         rows = [
             (self.HASH, "skills/demo/file", "owner/repo", self.COMMIT, "src/file"),
-            (self.HASH, "skills/second/file", "owner/repo", self.COMMIT, "other/file"),
+            (self.HASH, "skills/second/file", "owner/repo", self.COMMIT, "other/subdir/file"),
             (self.HASH, "skills/tagged/file", "other/tagged", "b" * 40, "src/file"),
         ]
+        pin_location = "SOURCES and TAGS in .github/scripts/check_upstream.py"
         with patch.multiple(self.upstream, SOURCES=sources, TAGS={"b" * 40: "v1.3.1"}), \
                 patch(f"{__name__}.UNCHANGED_COPIES", {"skills/demo/file"}):
             check = self.upstream.format_manifest
@@ -1200,16 +1300,25 @@ class UpstreamManifestTests(unittest.TestCase):
                 (self.HASH, "skills/demo/file", "owner/repo", self.COMMIT, "src/different"),
             ):
                 errors = manifest_source_problems(check([wrong, *rows[1:]]), references, self.upstream)
-                self.assertIn(f"{MANIFEST}:1:1: row must match a pinned source and path mapping",
-                              errors)
+                row_error, = [error for error in errors if error.startswith(f"{MANIFEST}:1:1:")]
+                self.assertIn("row must match a pinned source and path mapping", row_error)
+                self.assertIn(pin_location, row_error)
             errors = manifest_source_problems(check(rows[1:]), references, self.upstream)
-            self.assertTrue(any("skills/demo/:1:1: source has no manifest rows" in e for e in errors))
+            empty_source, = [e for e in errors if "skills/demo/:1:1: source has no manifest rows" in e]
+            self.assertIn(pin_location, empty_source)
             self.assertTrue(any("skills/demo/file:1:1: unchanged copy must be in the manifest" in e
                                 for e in errors))
             wrong_docs = references.replace(self.COMMIT, "c" * 40).replace("other/tagged", "other/wrong")
             errors = manifest_source_problems(check(rows), wrong_docs, self.upstream)
-            self.assertEqual(len(errors), 2)
-            self.assertTrue(all("pin must appear in docs/references.md" in error for error in errors))
+            self.assertEqual(len(errors), 3)
+            for error in errors:
+                self.assertIn("pin must appear in docs/references.md", error)
+                self.assertIn(pin_location, error)
+            for unrelated in ("LICENSE", "oth", "other/subdir/unrelated.md"):
+                with self.subTest(unrelated=unrelated):
+                    wrong_path = references.replace(f"/{self.COMMIT}/other)", f"/{self.COMMIT}/{unrelated})")
+                    error, = manifest_source_problems(check(rows), wrong_path, self.upstream)
+                    self.assertIn("other/subdir/", error)
 
     def test_main_handles_failed_and_damaged_downloads_in_one_line(self):
         url = "https://codeload.github.com/owner/repo/tar.gz/" + self.COMMIT
@@ -1230,7 +1339,37 @@ class UpstreamManifestTests(unittest.TestCase):
                     self.assertEqual(self.upstream.main([]), 1)
                 urlopen.assert_called_once_with(url, timeout=30)
                 self.assertEqual(len(stderr.getvalue().splitlines()), 1)
+                self.assertIn(f"owner/repo@{self.COMMIT}", stderr.getvalue())
                 self.assertIn(cause, stderr.getvalue())
+
+    def test_main_reports_matches_and_dropped_rows_after_a_good_download(self):
+        path = "skills/demo/file"
+        row = (self.HASH, path, "owner/repo", self.COMMIT, "src/file")
+        expected = self.upstream.format_manifest([row])
+        sources = [("owner/repo", self.COMMIT, "src/", "skills/demo/")]
+        url = "https://codeload.github.com/owner/repo/tar.gz/" + self.COMMIT
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            manifest = root / "copies.tsv"
+            manifest.write_text(expected, encoding="utf-8")
+            for digest, status in ((self.HASH, 0), ("0" * 64, 1)):
+                with self.subTest(status=status), patch.multiple(
+                        self.upstream, ROOT=root, MANIFEST=manifest, SOURCES=sources, TAGS={}):
+                    response = io.BytesIO(self.upstream_archive(self.COMMIT))
+                    with patch.object(self.upstream, "tracked_skill_hashes", return_value={path: digest}), \
+                            patch.object(self.upstream, "urlopen", side_effect=[response]) as urlopen, \
+                            redirect_stderr(io.StringIO()) as stderr, redirect_stdout(io.StringIO()) as stdout:
+                        self.assertEqual(self.upstream.main([]), status)
+                    urlopen.assert_called_once_with(url, timeout=30)
+                    if status == 0:
+                        self.assertIn("matches 1 files", stdout.getvalue())
+                        self.assertEqual(stderr.getvalue(), "")
+                    else:
+                        lines = stderr.getvalue().splitlines()
+                        self.assertIn("-" + expected.rstrip("\n"), lines[:-1])
+                        self.assertIn("copies.tsv", lines[-1])
+                        self.assertIn("python3 .github/scripts/check_upstream.py --write", lines[-1])
+                    self.assertEqual(manifest.read_bytes(), expected.encode("utf-8"))
 
     def test_write_reports_changed_rows_and_rejects_an_empty_source_mapping(self):
         row = (self.HASH, "skills/demo/file", "owner/repo", self.COMMIT, "src/file")
@@ -1256,7 +1395,7 @@ class UpstreamManifestTests(unittest.TestCase):
             for line in expected.splitlines():
                 self.assertIn(f"+{line}\n", stdout.getvalue())
 
-    def test_each_documented_unchanged_copy_is_required(self):
+    def test_each_documented_unchanged_copy_is_required_and_has_a_specific_remedy(self):
         sources = [("owner/repo", self.COMMIT, "src/", "skills/")]
         references = f"[source](https://github.com/owner/repo/tree/{self.COMMIT}/src)"
         copies = (
@@ -1273,3 +1412,13 @@ class UpstreamManifestTests(unittest.TestCase):
                     self.assertEqual(manifest_source_problems(
                         self.upstream.format_manifest(rows), references, self.upstream
                     ), [f"{missing}:1:1: unchanged copy must be in the manifest"])
+                    changed = (self.HASH, missing, "owner/repo", self.COMMIT,
+                               "src/" + missing.removeprefix("skills/"))
+                    error, = manifest_problems(self.upstream.format_manifest([changed]),
+                                               {missing}, {missing: "0" * 64})
+                    self.assertIn(f"{missing} differs from the recorded upstream copy", error)
+                    self.assertIn("docs/references.md states this copy is byte-identical", error)
+                    self.assertIn("Restore the file", error)
+                    self.assertIn("update that statement and UNCHANGED_COPIES", error)
+                    self.assertNotIn("delete its row", error)
+                    self.assertNotIn("--write", error)
