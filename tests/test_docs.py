@@ -52,12 +52,22 @@ PROTECTED = {
         "## Turn hooks off",
         "## Register temporary files",
     ),
+    "README.md": (
+        "## Install",
+        "## Update",
+        "## Uninstall",
+    ),
+    "CONTRIBUTING.md": (
+        "## Review an upstream update",
+        "## Run the checks",
+    ),
 }
 
 
 def doc_files() -> list[Path]:
     paths = [ROOT / "README.md", ROOT / "CONTRIBUTING.md", ROOT / "AGENTS.md",
-             *sorted((ROOT / "docs").glob("*.md")), ROOT / "hooks/README.md"]
+             ROOT / "SECURITY.md", *sorted((ROOT / "docs").glob("*.md")),
+             ROOT / "hooks/README.md"]
     return [path for path in paths if path.is_file()]
 
 
