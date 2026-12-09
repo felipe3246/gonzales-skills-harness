@@ -43,6 +43,9 @@ The four sources leave model and effort selection to each client. [Model and eff
 [Kiro agent configuration](https://kiro.dev/docs/custom-agents/configuration-reference/) ·
 [Antigravity subagents](https://antigravity.google/docs/subagents)
 
+Installed (CLI check). Kiro's V2 engine skips three of the four bundled
+subagents. [Verification status](verification.md#subagents)
+
 **Profile.** `setup.sh` runs `scripts/install_agents.py`, which renders
 the same four files into `~/.claude/agents/`, `~/.codex/agents/`,
 `~/.kiro/agents/` and `~/.gemini/config/agents/`. A profile file is managed
