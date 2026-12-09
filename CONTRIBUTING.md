@@ -91,8 +91,9 @@ an agent to do requires reading it yourself.
 
    On GitHub, open `https://github.com/OWNER/REPO/compare/OLD..NEW`.
    The two dots compare the pins directly. If the page hides files or long
-   diffs, run `git diff OLD..NEW -- PATH` in a clone of the upstream repository.
-   Read every changed line of bundled scripts. Read the changed prose too.
+   diffs, or does not list a bundled path, run `git diff OLD..NEW -- PATH`
+   in a clone of the upstream repository. Read every changed line of the
+   bundled files.
    In a VirusTotal study, 62% of 6,637 malicious skills carried the entire
    attack in plain-language instructions.
    [VirusTotal study](https://blog.virustotal.com/2026/10/from-automation-to-infection-part-iii.html)
@@ -101,12 +102,18 @@ an agent to do requires reading it yourself.
    - New or changed commands the skill asks the agent or the user to run.
      Look at every installer and download, and at package launchers such
      as `npx` or `uvx` that run a package without an exact version.
-   - For new hosts and changed URLs, the suite fails if a host is missing
-     from the skill's `SKILL_URL_HOSTS` list and appears in an `http`,
-     `https`, `ws`, `wss` or `ftp` URL or a scheme-relative URL in code or
-     markup. Read for hosts written without a scheme, new paths on listed
-     hosts and hosts that code assembles at run time. Add a host only after
-     you know why the skill uses it. [Integrity tests](tests/test_integrity.py)
+   - New hosts and changed URLs. The suite fails when it reads a URL host
+     missing from the skill's list in `SKILL_URL_HOSTS`. It looks for `http`,
+     `https`, `ws`, `wss` and `ftp` URLs with two slash separators after the
+     scheme. It counts `/`, a backslash and `\/` as separators. It also
+     looks for scheme-relative URLs directly after a quote, a backtick,
+     `(` or `=`. Read for bare host names, other schemes and URLs with
+     fewer than two separators. Check for character references and escapes
+     other than `\/` in the scheme, separators or host. Read code that
+     assembles hosts at run time. Check new paths on listed hosts. Look
+     closely at unusual punctuation in or just after a host. The scan reads
+     common written forms, and a crafted URL can still pass. Add a host only
+     after you know why the skill uses it. [Integrity tests](tests/test_integrity.py)
    - Text that asks the agent to skip a confirmation, hide output from the
      user, stay quiet about a step, or turn off a check or permission prompt.
    - Writes to files used in later sessions, such as instruction, memory or
@@ -223,10 +230,8 @@ The URL host inventory names the host of a URL written out in an inline
 `fetch()`, an inline `import()` or a CSS `@import`. It checks host names
 only. Review what listed hosts serve. The markup check requires an
 `integrity` attribute only for remote scripts and script preloads.
-During review, look for bare host names and URLs with other schemes.
-Look for URLs written with one slash, or with escapes or character
-references in the scheme or host. Read the code that assembles host names
-at run time.
+For the URL forms to check by hand, see
+[Review an upstream update](#review-an-upstream-update).
 The Python policy is a review aid for direct forms such as imports and calls.
 
 Look up the action tag and its target commit before bumping a pin.

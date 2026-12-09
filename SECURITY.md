@@ -31,10 +31,13 @@ When a report about a bundled skill is confirmed, the fix is a pull request
 that removes the skill from `skills/` or returns it to its last reviewed
 version. The pull request says why.
 
-A skill removed from `skills/` stays in your profile when you run setup
-again. Delete that skill's `<name>/` folder from each client's skills folder
-where you installed it, such as `~/.claude/skills/<name>/`.
-[Skills folders](README.md#what-a-run-changes-in-your-profile)
+When the fix removes a skill, run `git pull` in your clone. Until you do,
+`./setup.sh` can reinstall the skill. A client opening that clone as a
+project can still load the skill. A skill removed from `skills/` stays in
+your profile when you run setup again. Delete that skill's `<name>/` folder
+from each client's skills folder where you installed it, such as
+`~/.claude/skills/<name>/`.
+[Skills folders](README.md#what-a-run-changes-in-your-profile) · [Update](README.md#update)
 
 When the fix restores the last reviewed version, run `git pull` in your
 clone and run `./setup.sh` again with the same options to replace the
