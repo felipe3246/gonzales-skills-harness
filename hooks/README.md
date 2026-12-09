@@ -110,8 +110,10 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
     and identity this run published.
   - A file someone changed afterwards is left as is and reported.
   - Folders are removed only if this run created them, they are empty, and
-    they are still the same folder (same device and inode). A folder that
-    another process created or replaced is kept and reported.
+    they still have the same device and inode. A folder another process
+    replaced is kept and reported when its device or inode differs. A
+    folder another process created first or filled with files is kept
+    without a report. See [Known limitations](#known-limitations).
   - Every conflict is listed in the error, and the exit code is 2.
   - This narrows the window but cannot exclude every race with a process
     that edits the same files at the same moment.
@@ -391,6 +393,8 @@ names in place.
     folder it uses.
   - Session IDs containing `.warned-` followed by 32 hexadecimal
     characters are unsupported.
+- On file systems that reuse inode numbers, installer rollback can remove an empty
+  folder that another process recreated.
 - **Codex:**
   - In Codex a hook runs only after you review and trust it in `/hooks`, and
     again whenever its definition changes. Codex documents a new review after

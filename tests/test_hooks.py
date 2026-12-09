@@ -2100,7 +2100,7 @@ class InstallerTest(TempDirTest):
 
         def intruder(target):
             if target == claude:
-                shutil.rmtree(root)
+                root.rename(root.with_name("moved-harness"))
                 root.mkdir()
                 raise OSError("disk full")
 
@@ -2109,6 +2109,7 @@ class InstallerTest(TempDirTest):
         self.assertEqual(code, 2)
         self.assertTrue(root.is_dir(), "a folder with another identity is not ours to remove")
         self.assertIn("could not restore", err)
+        self.assertIn(f"{root}: replaced by another process", err)
 
     def test_generated_command_in_another_event_matcher_or_type_is_not_owned(self):
         command = install_hooks.command_for("claude", "profile", "guard_git_policy", self.scripts,

@@ -247,6 +247,21 @@ See the references page for [license terms that still need confirmation](referen
 
 - **Hooks.** Pending. Confirm Stop pruning in a session of Claude Code, Codex,
   Kiro and Antigravity. [Hook checks](#hooks)
+- **GitHub Actions.** Pending. The first hosted runs need to confirm these
+  checks.
+  - All four test legs report `OK`. Check `macos-latest` with Python `3.x`,
+    `macos-15-intel` with `3.9`, and `ubuntu-24.04` with both. These Ubuntu
+    legs will check whether the full suite passes on Linux. Expect no
+    skips on `3.x`. On `3.9`, expect only the two tests that need `tomllib`
+    and the check that needs `sys.stdlib_module_names` to skip.
+  - The version logs show `/bin/bash` 3.2.57 on both macOS runners.
+  - ShellCheck 0.9.0 on Ubuntu reports no warnings for both scripts, like
+    ShellCheck 0.12.0 locally. [Local workflow checks](#local-workflow-checks)
+  - The actionlint and Gitleaks downloads match the pinned SHA-256 checksums.
+    Actionlint and zizmor pass on both workflows, and both Gitleaks scans pass.
+  - The separate upstream workflow matches the manifest to the pinned
+    archives. Confirm its scheduled and manual runs after it is merged
+    to the default branch.
 - **Installer.** Pending. Run setup with the real util-linux `flock` program.
   [Lock helper checks](#installer)
 
@@ -532,6 +547,11 @@ because macOS does not ship it.
 
 Claude Code loaded `.claude/rules/docs-parity.md` when reading `README.md`
 during development.
+
+### Local workflow checks
+
+At `35de012`, ShellCheck 0.12.0 ran with `--severity=warning` on `setup.sh`
+and `skills/drawio/scripts/validate-drawio.sh` and reported no warnings.
 
 ## Earlier runs
 
