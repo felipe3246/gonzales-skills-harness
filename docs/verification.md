@@ -266,6 +266,10 @@ See the references page for [license terms that still need confirmation](referen
   - The separate upstream workflow matches the manifest to the pinned
     archives. Confirm its scheduled and manual runs after it is merged
     to the default branch.
+- **Hooks.** Pending. Run the last-client uninstall once in a disposable
+  account and confirm the cleanup line and the removed folder. The tests
+  replace the account-home lookup, so the cleanup has not run against a
+  real account home. [Hook checks](#hooks)
 - **Installer.** Pending. Run setup with the real util-linux `flock` program.
   [Lock helper checks](#installer)
 
@@ -396,26 +400,24 @@ Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
 - the stdin and stdout shapes that each vendor's documentation describes;
-- Installed (hook tests). Age-based pruning of registries and snapshot files
-  at Stop in all four clients, marker pruning when the registry is gone, and
-  preservation of the hook's output during concurrent runs and cleanup failures.
-  An interruption during pruning leaves the reminder for the next Stop.
-- Installed (hook tests). PreCompact pruning in Claude Code, including the
-  snapshot of a removed Git worktree and preservation of the just-written
-  snapshot. Newer snapshots stay when they lack confirmation that the
-  recorded folder existed at capture, including legacy snapshots, a missing
-  working folder and a repository with a trailing newline in its name.
-  Coverage of retention limits, malformed snapshots, dangling symlinks,
-  FIFOs, file ownership and directory swaps.
-- Installed (hook tests). Temporary-file cleanup after the last client is
-  successfully uninstalled from the account's default profile. Removal of a
-  snapshot, registry and warning marker created by the hooks, preservation of
-  other entries, and matching stdout plans in real and dry runs. Cleanup
-  guards for other profiles, project scope, and refused, failed or
-  interrupted uninstalls. Cleanup is skipped when a default uninstall leaves
-  profile hooks registered from a custom scripts directory or after a partial
-  uninstall with a missing manifest. An unreadable profile hook file also
-  prevents cleanup. The uninstall completes with stdout closed.
+- Stop pruning in all four clients, Installed (hook tests): registries and
+  snapshot files removed by age, markers removed once the registry is gone,
+  the hook's output kept during concurrent runs and cleanup failures, and the
+  reminder left for the next Stop when pruning is interrupted;
+- PreCompact pruning in Claude Code, Installed (hook tests): the snapshot of a
+  removed Git worktree, the just-written snapshot kept, and newer snapshots
+  kept when they lack confirmation that the recorded folder existed at
+  capture (legacy snapshots, a missing working folder, a repository with a
+  trailing newline in its name), plus retention limits, malformed snapshots,
+  dangling symlinks, FIFOs, file ownership and directory swaps;
+- temporary-file cleanup after the last client is uninstalled from the
+  account's default profile, Installed (hook tests): removal of a snapshot,
+  registry and warning marker created by the hooks, other entries kept,
+  matching stdout plans in real and dry runs, and the guards for other
+  profiles, project scope and refused, failed or interrupted uninstalls. The
+  cleanup is skipped while a profile hook file still names the hooks (a
+  custom scripts directory, or a partial uninstall with a missing manifest)
+  or cannot be read. The uninstall completes with stdout closed;
 - the installer.
 
 Where the documentation is silent, the tests encode the shape adopted here,

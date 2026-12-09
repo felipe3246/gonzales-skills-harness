@@ -39,6 +39,9 @@ PROTECTED = {
     ),
     "docs/verification.md": (
         "### Hooks",
+        "### Subagents",
+        "### No specific client",
+        "### Local workflow checks",
     ),
     "docs/skills.md": (
         "## How a skill starts",
