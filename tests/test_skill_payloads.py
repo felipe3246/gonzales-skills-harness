@@ -51,7 +51,11 @@ def split_frontmatter(data):
     front, separator, body = data[4:].partition(b"\n---\n")
     if not separator:
         raise ValueError("frontmatter has no closing '---' line")
-    return front.decode("utf-8").split("\n"), body
+    lines = front.decode("utf-8").split("\n")
+    for number, line in enumerate(lines, 2):
+        if any(line_break in line for line_break in "\r\u0085\u2028\u2029"):
+            raise FrontmatterSyntaxError(number, "only LF line breaks are allowed")
+    return lines, body
 
 
 class FrontmatterSyntaxError(ValueError):
@@ -457,6 +461,20 @@ class SkillCheckerTests(unittest.TestCase):
             f"{path}:4:1: unsupported frontmatter key 'allowed-tools'",
             f"{path}:5:1: unsupported frontmatter key 'hooks'",
         ])
+        for nested_text, line_break in (
+            ("metadata:\n  v: 1", "\r"),
+            ("license: >-\n  MIT", "\r"),
+            ("metadata:\n  v: 1", "\u0085"),
+            ("metadata:\n  v: 1", "\u2028"),
+            ("metadata:\n  v: 1", "\u2029"),
+        ):
+            with self.subTest(nested_text=nested_text, line_break=line_break):
+                self.write(f"name: demo\ndescription: d\n{nested_text}{line_break}allowed-tools: Bash(*)\n")
+                self.assertEqual(skill_problems(self.skill), [
+                    f"{path}:5:1: frontmatter: only LF line breaks are allowed",
+                ])
+        self.write("name: demo\ndescription: d\n", "Line one.\r\nLine two.\r\n")
+        self.assertEqual(skill_problems(self.skill), [])
 
     def test_unsupported_frontmatter_key_does_not_hide_other_problems(self):
         path = self.skill / "SKILL.md"
