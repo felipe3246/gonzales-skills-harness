@@ -1,4 +1,4 @@
-"""Check links in the repository's current documentation."""
+"""Check links, heading anchors and the skill tables in current documentation."""
 
 from html import unescape
 from html.entities import html5
@@ -16,6 +16,10 @@ LINK = re.compile(
     rf"(?<![!\\])\[(?P<label>(?:{LABEL_CHAR}|\[{LABEL_CHAR}*\])*)\]\(\s*"
     r"(?:<(?P<angled>[^<>]+)>|(?P<plain>(?:[^\s()<>]|\([^()\s]*\))+))"
     r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
+)
+UNCHECKED_LINK_MARKUP = re.compile(
+    r"^ {0,3}\[(?:[^\[\]\\\n]|\\[^\n])+\]:|\bhref\s*=",
+    re.MULTILINE | re.IGNORECASE,
 )
 ATX_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+)$", re.MULTILINE)
 FRONT_MATTER = re.compile(r"\A---[ \t]*\n.*?^(?:---|\.\.\.)[ \t]*$", re.MULTILINE | re.DOTALL)
@@ -139,6 +143,10 @@ def heading_anchors(text: str) -> set[str]:
 
     Setext headings are outside this check. Padded code spans, reference links,
     images and raw HTML blocks other than comments are processed as source text.
+    A fence marker inside an HTML comment can hide headings that follow it.
+    The anchor keeps letters, marks, decimal digits, connector punctuation
+    and hyphens, and turns spaces into hyphens. GitHub's treatment of dropped
+    letter numbers such as U+2163 is unverified here.
     """
     numbers = {}
     prose = _without_fenced_code(FRONT_MATTER.sub(_blank_lines, text, count=1))
@@ -158,9 +166,15 @@ def heading_anchors(text: str) -> set[str]:
     return set(numbers)
 
 
+def _without_code(text: str) -> str:
+    return CODE_SPAN.sub(lambda match: " " + "\n" * match[0].count("\n"), _without_fenced_code(text))
+
+
 def relative_links(text: str) -> list[tuple[int, str]]:
-    prose = _without_fenced_code(text)
-    prose = CODE_SPAN.sub(lambda match: " " + "\n" * match[0].count("\n"), prose)
+    return _relative_links(_without_code(text))
+
+
+def _relative_links(prose: str) -> list[tuple[int, str]]:
     links = []
     for match in LINK.finditer(prose):
         target = match["angled"] or match["plain"]
@@ -171,9 +185,23 @@ def relative_links(text: str) -> list[tuple[int, str]]:
 
 
 def relative_link_problems(paths: list[Path], root: Path) -> list[str]:
+    """Check targets of inline Markdown links outside code spans and fences.
+
+    Skip images, targets with a URL scheme and links immediately preceded
+    by a backslash. The check handles at most one level of nesting in labels
+    and skips escaped brackets in labels and escaped quotes in titles.
+    Absolute paths resolve on the local file system. Compare fragments as
+    written on .md files only. Flag single-line reference labels at the start
+    of a prose line and HTML href assignments.
+    """
     anchors, broken = {}, []
     for path in paths:
-        for line, target in relative_links(path.read_text(encoding="utf-8")):
+        prose = _without_code(path.read_text(encoding="utf-8"))
+        for match in UNCHECKED_LINK_MARKUP.finditer(prose):
+            line = prose.count("\n", 0, match.start()) + 1
+            broken.append(f"{path.relative_to(root)}:{line} -> use inline Markdown links "
+                          "or put syntax examples in code spans or fences")
+        for line, target in _relative_links(prose):
             filename, _, fragment = target.partition("#")
             linked = (path.parent / (filename or path.name)).resolve()
             valid = linked.exists()
@@ -240,8 +268,8 @@ def disclosure_row_problems(rows, heading, folders):
         if len(cells) != len(DISCLOSURE_COLUMNS):
             problems.append(disclosure_problem(line, "disclosure row must have five cells"))
             continue
-        if not all(cells):
-            problems.append(disclosure_problem(line, "disclosure row has an empty cell"))
+        if not all(cell == "None" or LINK.search(CODE_SPAN.sub(" ", cell)) for cell in cells[1:]):
+            problems.append(disclosure_problem(line, "disclosure cell must be None or link to its source"))
             continue
         match = DISCLOSURE_LINK.fullmatch(cells[0])
         if not match:
@@ -273,23 +301,26 @@ def extra_disclosure_problems(lines):
         cells = disclosure_cells(row) if "|" in row else []
         if previous_cells and is_table_delimiter(cells, len(previous_cells)):
             problems.append(disclosure_problem(line - 1, "second table in disclosure section"))
-        if cells and cells[0].startswith("["):
+        if cells and DISCLOSURE_LINK.fullmatch(cells[0]):
             problems.append(disclosure_problem(line, "disclosure row outside the table"))
         previous_cells = cells
     return problems
 
 
 def skill_disclosure_problems(text, folders):
-    prose = _without_fenced_code(text)
-    section = re.search(rf"^{re.escape(DISCLOSURE_HEADING)}\n(.*?)(?=^## |\Z)",
-                        prose, re.MULTILINE | re.DOTALL)
-    if not section:
+    prose = COMMENT_BLOCK.sub(_blank_lines, _without_fenced_code(text))
+    sections = list(re.finditer(rf"^{re.escape(DISCLOSURE_HEADING)}(?:\n|\Z)(.*?)(?=^## |\Z)",
+                                prose, re.MULTILINE | re.DOTALL))
+    if not sections:
         return [disclosure_problem(1, "missing skill disclosure section")]
+    if len(sections) > 1:
+        return [disclosure_problem(1, "skill disclosure section appears more than once")]
+    section = sections[0]
     heading = prose.count("\n", 0, section.start()) + 1
     rows, after = [], []
     lines = enumerate(section[1].splitlines(), heading + 1)
     for line, row in lines:
-        if row.lstrip().startswith("|"):
+        if re.match(r" {0,3}\|", row):
             rows.append((line, disclosure_cells(row)))
         elif rows:
             if row.strip() and not ATX_HEADING.match(row):
@@ -377,9 +408,18 @@ class SkillDisclosureCheckerTests(unittest.TestCase):
         self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
             "docs/skills.md:6:1: disclosure row must have five cells",
             "docs/skills.md:7:1: disclosure row must have five cells",
-            "docs/skills.md:8:1: disclosure row has an empty cell",
+            "docs/skills.md:8:1: disclosure cell must be None or link to its source",
             "docs/skills.md:9:1: disclosure row must link to its skill's SKILL.md",
         ])
+
+    def test_requires_a_source_link_in_content_cells(self):
+        for cell in ("-", "TODO", "&nbsp;", "<!-- -->", "\u200b", "`[source](../skills/demo/SKILL.md)`"):
+            with self.subTest(cell=cell):
+                text = self.table.replace("| None | None |", f"| {cell} | None |", 1)
+                self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
+                    "docs/skills.md:5:1: disclosure cell must be None or link to its source",
+                    "docs/skills.md:1:1: missing disclosure row for demo",
+                ])
 
     def test_requires_a_table_with_the_disclosure_columns(self):
         text = self.table.replace("| Skill | Runs |", "| Skill | Commands |")
@@ -392,6 +432,22 @@ class SkillDisclosureCheckerTests(unittest.TestCase):
         self.assertEqual(skill_disclosure_problems(text, {"demo"}), [
             "docs/skills.md:1:1: missing skill disclosure section",
         ])
+
+    def test_reports_duplicate_disclosure_sections(self):
+        for second in (self.table.replace("demo", "ghost"), DISCLOSURE_HEADING):
+            with self.subTest(second=second):
+                self.assertEqual(skill_disclosure_problems(self.table + "\n" + second, {"demo"}), [
+                    "docs/skills.md:1:1: skill disclosure section appears more than once",
+                ])
+
+    def test_rejects_a_table_in_a_comment_or_indented_code(self):
+        heading, table = self.table.split("\n", 1)
+        indented = "\n".join("    " + line for line in table.splitlines())
+        for hidden in (f"<!--\n{table}\n-->", indented):
+            with self.subTest(hidden=hidden):
+                self.assertEqual(skill_disclosure_problems(f"{heading}\n\n{hidden}", {"demo"}), [
+                    "docs/skills.md:1:1: expected a table with Skill, Runs, Fetches, Sends and Writes",
+                ])
 
     def test_requires_a_valid_delimiter_row(self):
         for delimiter in ("|---|---|---|---|", "|---|---|---|---|Writes|"):
@@ -431,12 +487,38 @@ class SkillDisclosureCheckerTests(unittest.TestCase):
             "docs/skills.md:11:1: disclosure row outside the table",
         ])
 
+    def test_accepts_detail_note_lines_that_start_with_a_link_and_contain_a_pipe(self):
+        for link in ("[`run.sh`](../skills/demo/run.sh)", "[demo](../skills/demo/SKILL.md)"):
+            with self.subTest(link=link):
+                text = self.table + f"\n### Details\n\n{link} runs `a | b`.\n"
+                self.assertEqual(skill_disclosure_problems(text, {"demo"}), [])
+
     def test_reports_a_second_table_even_without_disclosure_rows(self):
         for second in ("| Label | Detail |\n|---|---|\n", "Label | Detail\n--- | ---\n"):
             with self.subTest(second=second):
                 self.assertEqual(skill_disclosure_problems(self.table + "\n" + second, {"demo"}), [
                     "docs/skills.md:7:1: second table in disclosure section",
                 ])
+
+    def test_pins_cell_and_row_boundaries(self):
+        row = "| [ghost](../skills/ghost/SKILL.md) | None | None | None | None |\n"
+        for text in (
+            self.table.replace("| None | None |", "| `a \\| b` [source](x.md) | None |", 1),
+            self.table.replace("|---|---|---|---|---|", "|:---|---:|:---:|---|---|"),
+            self.table.replace("\n|", "\n  |"),
+            self.table.replace("\n|", "\n   |"),
+            self.table + "\n### Details\n\nSee [x](y) for `a | b`.\n",
+            self.table + "\n```\n" + row + "```\n",
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(skill_disclosure_problems(text, {"demo"}), [])
+        self.assertEqual(skill_disclosure_problems(self.table.replace("SKILL.md) |", "SKILL.md) x |"), {"demo"}), [
+            "docs/skills.md:5:1: disclosure row must link to its skill's SKILL.md",
+            "docs/skills.md:1:1: missing disclosure row for demo",
+        ])
+        self.assertEqual(skill_disclosure_problems(self.table.replace("|---|---|---|---|---|", "||||||"), {"demo"}), [
+            "docs/skills.md:1:1: expected a table with Skill, Runs, Fetches, Sends and Writes",
+        ])
 
 
 class SkillDisclosureTests(unittest.TestCase):
@@ -556,6 +638,16 @@ class HeadingAnchorTests(unittest.TestCase):
             "a-1", "a", "a-2", "-url", "url-", "trailing-spaces",
         })
 
+    def test_pins_syntax_boundaries(self):
+        text = (
+            "--- \t\n# Front\n... \t\n"
+            "##\tTab\n"
+            "    <!--\n## Shown\n"
+            "## _foo_bar baz\n"
+            "## \\<b> and \\&amp;\n"
+        )
+        self.assertEqual(heading_anchors(text), {"tab", "shown", "_foo_bar-baz", "b-and-amp"})
+
     def test_numbers_duplicate_headings_and_skips_fenced_code(self):
         text = (
             "# Repeat\n"
@@ -610,9 +702,36 @@ class DocsLinkTests(unittest.TestCase):
                 "source.md:13 -> plain.md#intro",
             ])
 
+    def test_requires_inline_links_outside_code(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            page = root / "source.md"
+            page.write_text(
+                "Use `href=` in a code example.\n"
+                "````html\n"
+                '<a href="fenced.md">\n'
+                "[fenced]: fenced.md\n"
+                "````\n"
+                "`Code spans can wrap.\n"
+                '[inside-span]: hidden.md <a href="hidden.md">`\n'
+                "\n"
+                "   [ref]: missing.md#here\n"
+                "[literal \\]]: missing.md\n"
+                '<a HREF =\n'
+                '  "missing.md#here">\n',
+                encoding="utf-8",
+            )
+            message = "use inline Markdown links or put syntax examples in code spans or fences"
+            self.assertEqual(relative_link_problems([page], root), [
+                f"source.md:9 -> {message}",
+                f"source.md:10 -> {message}",
+                f"source.md:11 -> {message}",
+            ])
+
     def test_relative_links_resolve(self):
         paths = doc_files()
         self.assertIn(ROOT / "README.md", paths)
+        self.assertIn(ROOT / "SECURITY.md", paths)
         self.assertEqual(relative_link_problems(paths, ROOT), [])
 
 
