@@ -3,16 +3,20 @@
 import re
 import unittest
 from pathlib import Path
+from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?(?<!`)\1(?!`)")
 LABEL_CHAR = r"(?:[^\[\]\n]|\n(?![ \t]*\n))"
 LINK = re.compile(
-    rf"(?<![!\\])\[(?:{LABEL_CHAR}|\[{LABEL_CHAR}*\])*\]\(\s*"
+    rf"(?<![!\\])\[(?P<label>(?:{LABEL_CHAR}|\[{LABEL_CHAR}*\])*)\]\(\s*"
     r"(?:<(?P<angled>[^<>]+)>|(?P<plain>(?:[^\s()<>]|\([^()\s]*\))+))"
     r"""(?:\s+(?:"[^"]*"|'[^']*'|\([^)]*\)))?\s*\)"""
 )
+ATX_HEADING = re.compile(r"^ {0,3}#{1,6}[ \t]+(.+)$", re.MULTILINE)
+# Match code spans first so link-like text inside code stays literal.
+HEADING_INLINE = re.compile(rf"{CODE_SPAN.pattern}|{LINK.pattern}")
 URL_SCHEME = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 REFERENCES = "docs/references.md"
 SOURCE_ROW = re.compile(r"^\|[ \t]*\[`([a-z0-9-]+)`\]\(#([^)]+)\)[ \t]*\|")
@@ -94,16 +98,48 @@ def _without_fenced_code(text: str) -> str:
     return "\n".join(lines)
 
 
+def heading_anchors(text: str) -> set[str]:
+    """Return the anchors for Markdown headings that start with hashes."""
+    numbers = {}
+    for match in ATX_HEADING.finditer(_without_fenced_code(text)):
+        title = re.sub(r"(?:^|[ \t]+)#+[ \t]*$", "", match[1]).strip()
+        title = HEADING_INLINE.sub(lambda span: span[0] if span["label"] is None else span["label"], title)
+        base = "".join(char for char in title.lower()
+                       if char.isalpha() or char.isdigit() or char in "_- ").replace(" ", "-")
+        anchor = base
+        while anchor in numbers:
+            numbers[base] += 1
+            anchor = f"{base}-{numbers[base]}"
+        numbers[anchor] = 0
+    return set(numbers)
+
+
 def relative_links(text: str) -> list[tuple[int, str]]:
     prose = _without_fenced_code(text)
     prose = CODE_SPAN.sub(lambda match: " " + "\n" * match[0].count("\n"), prose)
     links = []
     for match in LINK.finditer(prose):
         target = match["angled"] or match["plain"]
-        if not target.startswith("#") and not URL_SCHEME.match(target):
+        if not URL_SCHEME.match(target):
             line_number = prose.count("\n", 0, match.start()) + 1
             links.append((line_number, target))
     return links
+
+
+def relative_link_problems(paths: list[Path], root: Path) -> list[str]:
+    anchors, broken = {}, []
+    for path in paths:
+        for line, target in relative_links(path.read_text(encoding="utf-8")):
+            filename, _, fragment = target.partition("#")
+            linked = (path.parent / (filename or path.name)).resolve()
+            valid = linked.exists()
+            if valid and fragment and linked.suffix.lower() == ".md" and linked.is_file():
+                if linked not in anchors:
+                    anchors[linked] = heading_anchors(linked.read_text(encoding="utf-8"))
+                valid = fragment in anchors[linked]
+            if not valid:
+                broken.append(f"{path.relative_to(root)}:{line} -> {target}")
+    return broken
 
 
 def reference_problem(line, rule):
@@ -143,9 +179,7 @@ def reference_catalog_problems(text, folders):
     if not count or int(count[1]) != len(folders):
         line = heading + 1 + section.count("\n", 0, count.start()) if count else heading
         problems.append(reference_problem(line, "stated skill count must equal the folder count"))
-    anchors = {re.sub(r"[^\w -]", "", title.lower()).replace(" ", "-")
-               for title in re.findall(r"^#{1,6} ([^\n]+)", prose, re.MULTILINE)}
-    problems.extend(source_row_problems(section, heading + 1, folders, anchors))
+    problems.extend(source_row_problems(section, heading + 1, folders, heading_anchors(text)))
     links = {target for _, target in relative_links(text)}
     problems.extend(reference_problem(heading, f"missing local SKILL.md link for {skill}")
                     for skill in sorted(folders) if f"../skills/{skill}/SKILL.md" not in links)
@@ -302,7 +336,7 @@ class SkillDisclosureTests(unittest.TestCase):
 
 
 class LinkExtractionTests(unittest.TestCase):
-    def test_finds_relative_links_and_skips_code_urls_and_anchors(self):
+    def test_finds_relative_links_and_skips_code_and_external_urls(self):
         text = (
             "[a](docs/a.md#x) `[b](nope.md)` [c](https://e.org) [d](#top)\n"
             "```\n"
@@ -312,7 +346,7 @@ class LinkExtractionTests(unittest.TestCase):
         )
         self.assertEqual(
             relative_links(text),
-            [(1, "docs/a.md#x"), (5, "../f.md"), (5, "/abs/setup.sh:31")],
+            [(1, "docs/a.md#x"), (1, "#top"), (5, "../f.md"), (5, "/abs/setup.sh:31")],
         )
 
     def test_finds_links_whose_text_wraps_and_skips_other_code_forms(self):
@@ -337,16 +371,70 @@ class LinkExtractionTests(unittest.TestCase):
         )
 
 
+class HeadingAnchorTests(unittest.TestCase):
+    def test_uses_visible_heading_text(self):
+        text = (
+            "### Step 4: Apply the result\n"
+            "### Step 4 — Preview the diff\n"
+            "  ## Café_42 + 标题! ##\n"
+            "## Run `setup.sh` with `--all`\n"
+            "## Read [the guide](target.md#heading)\n"
+            "## Write `[label](target.md)`\n"
+        )
+        self.assertEqual(heading_anchors(text), {
+            "step-4-apply-the-result", "step-4--preview-the-diff", "café_42--标题",
+            "run-setupsh-with---all", "read-the-guide", "write-labeltargetmd",
+        })
+
+    def test_numbers_duplicate_headings_and_skips_fenced_code(self):
+        text = (
+            "# Repeat\n"
+            "~~~markdown\n"
+            "# Hidden\n"
+            "# Repeat\n"
+            "~~~\n"
+            "# repeat\n"
+            "```markdown\n"
+            "# Also hidden\n"
+            "```\n"
+            "## Repeat\n"
+            "## Repeat-1\n"
+        )
+        self.assertEqual(heading_anchors(text), {"repeat", "repeat-1", "repeat-2", "repeat-1-1"})
+
+
 class DocsLinkTests(unittest.TestCase):
+    def test_reports_only_missing_targets_and_fragments(self):
+        with TemporaryDirectory() as directory:
+            root = Path(directory)
+            page = root / "source.md"
+            page.write_text(
+                "# Local heading\n"
+                "[known](target.MD#intro)\n"
+                "[duplicate](target.MD#intro-1)\n"
+                "[dead](target.MD#missing)\n"
+                "[fenced](target.MD#hidden)\n"
+                "[same page](#local-heading)\n"
+                "[dead on same page](#missing-here)\n"
+                "[another file type](code.txt#line-1)\n"
+                "[missing file](absent.md#intro)\n",
+                encoding="utf-8",
+            )
+            (root / "target.MD").write_text(
+                "# Intro\n## Intro\n```md\n# Hidden\n```\n", encoding="utf-8"
+            )
+            (root / "code.txt").write_text("example\n", encoding="utf-8")
+            self.assertEqual(relative_link_problems([page], root), [
+                "source.md:4 -> target.MD#missing",
+                "source.md:5 -> target.MD#hidden",
+                "source.md:7 -> #missing-here",
+                "source.md:9 -> absent.md#intro",
+            ])
+
     def test_relative_links_resolve(self):
         paths = doc_files()
         self.assertIn(ROOT / "README.md", paths)
-        broken = []
-        for path in paths:
-            for line, target in relative_links(path.read_text(encoding="utf-8")):
-                if not (path.parent / target.split("#", 1)[0]).exists():
-                    broken.append(f"{path.relative_to(ROOT)}:{line} -> {target}")
-        self.assertEqual(broken, [])
+        self.assertEqual(relative_link_problems(paths, ROOT), [])
 
 
 class ReadmeTests(unittest.TestCase):

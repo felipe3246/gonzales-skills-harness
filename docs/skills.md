@@ -215,7 +215,7 @@ model provider with the conversation. The Sends column covers other transfers.
   [Trigger cleanup](../skills/skill-creator/scripts/run_eval.py) ·
   [Reports](../skills/skill-creator/scripts/run_loop.py) ·
   [Transcripts](../skills/skill-creator/scripts/improve_description.py) ·
-  [Applying the description](../skills/skill-creator/references/description-optimization.md#step-4--apply-the-result) ·
+  [Applying the description](../skills/skill-creator/references/description-optimization.md#step-4-apply-the-result) ·
   [Packager](../skills/skill-creator/scripts/package_skill.py)
 
 ## The grill skills
