@@ -1342,6 +1342,53 @@ class InstallerTest(TempDirTest):
                 self.assertNotIn(str(folder), out)
                 self.assertEqual(tree_state(folder.parent), before)
 
+    def test_default_uninstall_keeps_hook_temp_after_custom_install(self):
+        folder = self.seed_hook_temp()
+        code, _, err = self.install("--client", "all", "--scripts-dir", str(self.tmp / "custom-scripts"))
+        self.assertEqual((code, err), (0, ""))
+        before = tree_state(folder.parent)
+        profile = self.contents()
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra), mock.patch.object(
+                    tempfile, "gettempdir", side_effect=AssertionError("temp base was resolved")) as resolve:
+                code, out, err = self.install("--client", "claude", "--uninstall", *extra)
+                resolve.assert_not_called()
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+                self.assertEqual(self.contents(), profile)
+
+    def test_partial_uninstall_without_manifest_keeps_hook_temp(self):
+        folder = self.seed_hook_temp()
+        code, _, err = self.install("--client", "all")
+        self.assertEqual((code, err), (0, ""))
+        (self.scripts / install_hooks.MANIFEST).unlink()
+        before = tree_state(folder.parent)
+        other_configs = {client: self.config(client) for client in CLIENTS if client != "claude"}
+        for extra in (("--dry-run",), ()):
+            with self.subTest(extra=extra), mock.patch.object(
+                    tempfile, "gettempdir", side_effect=AssertionError("temp base was resolved")) as resolve:
+                code, out, err = self.install("--client", "claude", "--uninstall", *extra)
+                resolve.assert_not_called()
+                self.assertEqual((code, err), (0, ""))
+                self.assertNotIn(str(folder), out)
+                self.assertEqual(tree_state(folder.parent), before)
+        self.assertEqual(self.config("claude"), {})
+        for client, config in other_configs.items():
+            self.assertEqual(self.config(client), config)
+
+    def test_uninstall_keeps_hook_temp_if_another_clients_hook_file_is_unreadable(self):
+        folder = self.seed_hook_temp()
+        (self.home / CONFIG["codex"]).mkdir(parents=True)
+        before = tree_state(folder.parent)
+        with mock.patch.object(tempfile, "gettempdir",
+                               side_effect=AssertionError("temp base was resolved")) as resolve:
+            code, out, err = self.install("--client", "claude", "--uninstall")
+        resolve.assert_not_called()
+        self.assertEqual((code, err), (0, ""))
+        self.assertNotIn(str(folder), out)
+        self.assertEqual(tree_state(folder.parent), before)
+
     def test_uninstall_with_refused_or_failed_client_ignores_hook_temp(self):
         folder = self.seed_hook_temp()
         codex = self.home / CONFIG["codex"]

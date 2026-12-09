@@ -1025,9 +1025,27 @@ def _should_clean_hook_temp(opts, targets):
     if not any(target.path == manifest and target.new is None for target in targets):
         return False
     try:
-        return os.path.realpath(opts.home) == os.path.realpath(account_home())
+        if os.path.realpath(opts.home) != os.path.realpath(account_home()):
+            return False
     except (OSError, KeyError):
         return False
+    planned = {target.path: target.new for target in targets}
+    for rel in hook_io.PROFILE_FILES.values():
+        path = opts.home / rel
+        if path in planned:
+            content = planned[path]
+        else:
+            try:
+                if not stat.S_ISREG(path.stat().st_mode):
+                    return False
+                content = path.read_bytes()
+            except FileNotFoundError:
+                continue
+            except OSError:
+                return False
+        if content and (b"check_scratch_cleanup.py" in content or b"precompact_snapshot.py" in content):
+            return False
+    return True
 
 
 def main(argv=None):

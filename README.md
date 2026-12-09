@@ -211,13 +211,16 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    with the default scripts directory, the command also removes the hooks'
    files from `gonzales-harness-<uid>/` in the current temporary folder, and
    the folder itself when nothing else is in it. It keeps other entries
-   there. The user database determines your account's home even when `HOME`
-   is set elsewhere.
-   The cleanup does not run when the uninstall uses another `--home` or
-   `--scripts-dir`, or runs with `HOME` set to another folder. It also does
-   not reach a different temporary folder that the hooks used. In those
-   cases, delete `${TMPDIR:-/tmp}/gonzales-harness-$(id -u)/` by hand, with
-   the `TMPDIR` the hooks ran with.
+   there. Cleanup runs only for your account's home as recorded in the
+   user database and only once the profile hook files no longer name the
+   scratch reminder or PreCompact hook. Setting `HOME` to another folder
+   selects another profile by default, so cleanup is skipped. Passing
+   another `--home` also selects another profile. A default uninstall can
+   leave hooks from a custom scripts directory registered. Use the same
+   `--scripts-dir` you used to install them.
+   If cleanup is skipped or the hooks used a different temporary folder,
+   delete `${TMPDIR:-/tmp}/gonzales-harness-$(id -u)/` by hand, with the
+   `TMPDIR` the hooks ran with.
    The cleanup and the deletion by hand both remove registries, warning
    markers and snapshots of any age. That includes files still in use by a
    session of the same account that runs from another profile, such as a

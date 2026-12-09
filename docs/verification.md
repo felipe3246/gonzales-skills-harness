@@ -412,7 +412,10 @@ profiles and repositories:
   snapshot, registry and warning marker created by the hooks, preservation of
   other entries, and matching stdout plans in real and dry runs. Cleanup
   guards for other profiles, project scope, and refused, failed or
-  interrupted uninstalls.
+  interrupted uninstalls. Cleanup is skipped when a default uninstall leaves
+  profile hooks registered from a custom scripts directory or after a partial
+  uninstall with a missing manifest. An unreadable profile hook file also
+  prevents cleanup.
 - the installer.
 
 Where the documentation is silent, the tests encode the shape adopted here,
