@@ -1,136 +1,132 @@
-# Guia de uso do T3 Code
+# Using T3 Code
 
-Use uma thread principal para acompanhar uma entrega. Ela pode continuar no
-mesmo modelo enquanto outro agente pesquisa, implementa ou verifica uma
-parte do trabalho. Neste repositório, o ambiente do T3 Code reúne os MCPs
-comuns e o `TEAMS.md` descreve o trabalho que você pode delegar.
+T3 Code is optional. You can run Claude Code, Codex, Kiro or Antigravity
+directly after running `setup.sh`. The installer adds the collection to
+the client profiles you select. Its guidelines tell agents to consult
+`TEAMS.md` before delegating when the project has that file at its root.
+[Installer](installer.md) ·
+[Guidelines](guidelines.md#where-each-client-reads-the-guidelines)
 
-## Cadastre cada MCP uma vez por ambiente
+If you choose T3 Code, you install it separately and manage shared MCP
+servers in its **Settings → Tools**. You decide which servers to register
+and supply their credentials. `setup.sh` has no T3 Code installation option
+and does not write its settings. [T3 Code tools](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md)
 
-Se você usa Context7 tanto no Claude Code quanto no Codex dentro do T3 Code,
-mantenha **um cadastro de `context7` no ambiente do T3 Code**. Nome, comando
-ou URL e credencial ficam em **Settings → Tools**. Quando a credencial mudar,
-atualize esse cadastro. Para um servidor usado por um único projeto, faça o
-cadastro no projeto. Se o projeto só precisa desligar um servidor herdado,
-desative-o pelo mesmo nome. Informar um novo comando ou URL nesse nome
-substitui o servidor do ambiente para aquele projeto. [MCP por ambiente e projeto](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md)
+## Share an MCP server across harnesses
 
-Se o servidor já está cadastrado nos clientes, migre um cliente por vez.
+If you use Context7 in both Claude Code and Codex through T3 Code, register
+`context7` once for the environment. Both harnesses then pick up the same
+definition when their next sessions start. If only one project needs a
+server, add it at project scope. A project can also disable an inherited
+server by name or replace it with a different command or URL under the
+same name. [Project overrides](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md#per-project)
 
-1. Em **Settings → Tools → Found in your agents**, localize o servidor e use
-   **Add** uma vez. O T3 Code copia a definição e preserva referências a
-   variáveis. Para chaves que estavam gravadas diretamente, use o campo
-   **Secret**. Para OAuth, faça o login no T3 Code.
-2. Desative temporariamente a cópia nativa em um cliente e abra uma nova
-   sessão dele pelo T3 Code, ou use **Restart agent session** na paleta.
-   Peça uma leitura identificável, por exemplo, consultar no Context7 a
-   documentação de uma biblioteca do projeto. Confira no registro de atividade
-   qual ferramenta foi chamada e se ela devolveu a documentação.
-3. Repita a leitura no segundo harness antes de aposentar sua cópia local.
-   O T3 Code preserva os arquivos nativos e os servidores ali definidos
-   continuam disponíveis. Se você também abre um cliente diretamente no
-   terminal, considere esse uso ao decidir quais cadastros locais retirar.
-   [Importação e autenticação](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md) · [Reinício da sessão](https://github.com/pingdotgg/t3code/blob/main/docs/user/composer.md#commands-and-skills)
+If you already maintain the same server in several clients, migrate one
+harness at a time.
 
-Claude Code e Codex recebem os servidores habilitados pelo T3 Code. Kiro e
-Antigravity os recebem pelo protocolo ACP. Se o agente ACP não aceitar
-servidores por URL, ele ainda recebe os servidores por comando e aqueles
-nos quais o T3 Code se autenticou pelo **MCP gateway**. Se faltar uma
-ferramenta, confira a exceção do projeto, o aviso **Sign in** e o log do
-servidor para variáveis ausentes antes de criar outro cadastro.
-[Compatibilidade dos clientes](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md#mcp-servers)
+1. In **Settings → Tools → Found in your agents**, choose the server and
+   click **Add** once. Variable references carry over. Re-enter literal
+   keys as **Secret** or sign in again for an OAuth server.
+2. Temporarily disable the native entry in one harness. Start a fresh
+   session for that harness in T3 Code, or choose **Restart agent session**
+   in the command palette. Ask for an identifiable read, such as looking
+   up a library in Context7. Check the tool name and result in the activity
+   log. Repeat with each harness that will rely on the shared entry.
+3. Retire the duplicate entries once those reads succeed. If you also
+   launch a harness directly from the terminal, keep any native entry
+   that standalone session needs. T3 Code loads its registrations alongside
+   the harness's own configuration. [Import and authentication](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md) · [Restart a session](https://github.com/pingdotgg/t3code/blob/main/docs/user/composer.md#commands-and-skills)
 
-**Um cadastro único ainda pode iniciar vários processos.** Um MCP local
-iniciado por comando pode rodar uma vez por sessão. Quando o trabalho em
-paralelo pesar na máquina, compare processos e memória com o líder sozinho
-e depois com os filhos ativos em **Settings → Maintenance → Diagnostics**.
-Desative para o projeto os servidores que a tarefa dispensa. Essa é a
-aplicação prática da seção 2.4 do artigo de Codez. [Diagnóstico do ambiente](https://github.com/pingdotgg/t3code/blob/main/docs/user/diagnostics.md#diagnostics-view) · [Artigo de Codez](https://x.com/0xCodez/status/2124586834072330269)
+Claude Code and Codex receive the environment's enabled servers. Kiro and
+Antigravity receive them over ACP. An ACP agent without URL support can
+use command-based servers and servers that T3 Code signed in to through
+the MCP gateway. If a tool is missing, check the project override, the
+**Sign in** notice and the server log for a missing environment variable.
+[MCP server support](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md#mcp-servers)
 
-## Escreva o `TEAMS.md` a partir do trabalho da equipe
+One registration can still start several processes. A command-based MCP
+server may start a new process for each session. If parallel work slows
+the machine, open **Settings → Maintenance → Diagnostics**. Compare running
+processes and memory use with the lead agent alone and with its children
+active. Disable unused servers for that project. [Diagnostics](https://github.com/pingdotgg/t3code/blob/main/docs/user/diagnostics.md#diagnostics-view)
 
-Comece com uma tarefa recorrente. Quem decide se ela terminou? Quem precisa
-editar arquivos? Quem consegue verificar o resultado sem ter participado da
-mudança? Escreva uma linha por papel dizendo quando chamá-lo, o que ele
-pode alterar e qual evidência deve devolver. Depois registre como o líder
-repassa a tarefa e como confere o trabalho integrado. Se a equipe
-precisar de um redator, por exemplo, delimite os arquivos de documentação e
-peça como retorno o trecho que o usuário passará a seguir.
+## Write a project team charter
 
-O artigo usa `TEAM.md` no singular. Aqui o arquivo é `TEAMS.md`, na raiz.
-Nele estão os quatro agentes da coleção, seus papéis e o modelo dos sete
-campos do brief. Escolha o modelo de acordo com a tarefa e com os provedores
-disponíveis. O mesmo papel de verificação pode ser atribuído a outro modelo
-sem reescrever a carta. Codez propõe até três rodadas de revisão e quatro
-repasses entre agentes. Se adotar um limite, defina também o que o líder
-traz à pessoa quando o atingir, como o teste que continua falhando ou as
-duas interpretações do requisito. [Carta deste repositório](../TEAMS.md) · [Papéis dos subagentes](subagents.md) · [Codez, seção 3](https://x.com/0xCodez/status/2124586834072330269)
+Create `TEAMS.md` at the repository root. Start with a task your team
+repeats. Give each role a reason to be called, a scope it can edit and
+something concrete to return. For example, a documentation writer can
+own a change under `docs/` and return the revised instructions and the
+links they checked. The lead agent owns the acceptance criterion and
+checks the combined result.
 
-Para adotar a carta em outro repositório, coloque a instrução abaixo no
-`AGENTS.md` ou no steering que o projeto carrega em toda sessão.
+This repository's charter describes its four subagents and provides a
+seven-field brief you can adapt. Keep model selection in the request so
+the same role can run on any available model. [Team charter](../TEAMS.md) ·
+[Subagent roles](subagents.md#the-four-subagents)
 
-> Antes de delegar, leia o `TEAMS.md` na raiz do projeto e leve as decisões
-> relevantes para o brief.
+Put a short pointer in the project's `AGENTS.md` or always-loaded steering
+file so people can delegate without pasting the charter into every prompt.
 
-Aqui a referência já está no `AGENTS.md`. Um `CLAUDE.md` pessoal na raiz
-pode importar esse mapa com `@AGENTS.md`. As
-guidelines desta coleção também levam a referência condicional às regras do
-Claude Code, ao `AGENTS.md` de perfil do Codex e do Antigravity e ao steering
-do Kiro. Assim, a pessoa pode pedir a delegação sem colar a carta em cada
-prompt. [Mapa do projeto](../AGENTS.md#claudemd-coexistence) · [Destinos das guidelines](guidelines.md#where-each-client-reads-the-guidelines) · [Estado da verificação](verification.md#pending-checks)
+> Before delegating, read `TEAMS.md` at the project root. Include its path
+> and the decisions that apply to this task in the child's brief.
 
-## Conduza uma entrega com o líder
+In this repository, `AGENTS.md` already contains that pointer. A personal
+`CLAUDE.md` at the root can import it with `@AGENTS.md`. The installed
+guidelines carry the conditional lookup into the Claude Code rules, the
+Codex and Antigravity profile instructions and the Kiro steering file.
+[Project instructions](../AGENTS.md#claudemd-coexistence) · [Verification status](verification.md#pending-checks)
 
-Em **New thread**, escolha o projeto e confira a branch, o modelo e o modo
-de permissão. Diga ao líder qual resultado você quer conferir, como neste
-pedido sobre o instalador da coleção.
+## Delegate and review a change
 
-> Verifique se o dry-run do instalador preserva um perfil temporário cujo
-> caminho contém espaços. Se houver uma falha, delegue a correção em uma
-> worktree própria. Peça uma verificação independente sobre a versão final.
-> Quero o comando, a comparação do perfil antes e depois e o diff.
+Open **New thread** in the project and check the branch, model and
+permission mode. Give the lead agent a result you can verify, as in this
+request about the installer.
 
-Se quiser escolher o modelo de uma parte, digite `@` e selecione uma opção
-do ambiente, por exemplo `@opus` para a implementação. A menção escolhe o
-destinatário da delegação. O seletor da thread continua controlando o modelo
-do líder. Para uma tarefa dentro do mesmo provedor, o líder pode usar um
-subagente nativo. Peça delegação pelo T3 Code (`delegate_task`) quando quiser
-outro provedor, trabalho em segundo plano ou uma worktree isolada. [Threads](https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md#start-a-thread) · [Subagentes e menções](https://github.com/pingdotgg/t3code/blob/main/docs/user/subagents.md) · [Codez, seção 4](https://x.com/0xCodez/status/2124586834072330269)
+> Check whether the installer dry run preserves a temporary profile whose
+> path contains spaces. If it fails, delegate the fix in its own worktree.
+> Have a verifier repeat the check on the final diff. Return the command,
+> the before-and-after comparison and the diff.
 
-Um filho iniciado com `delegate_task` recebe apenas o brief da tarefa, sem o
-histórico da conversa. O checkout compartilhado inclui as edições locais do
-líder. Uma worktree delegada nasce no commit do líder. Para revisar um diff
-ainda sem commit, use o checkout que contém a edição ou forneça o patch.
-Este seria o brief de verificação para o pedido acima. [Contrato da delegação](https://github.com/pingdotgg/t3code/blob/main/apps/server/src/mcp/toolkits/orchestrator/tools.ts) · [Isolamento do checkout](https://github.com/pingdotgg/t3code/blob/main/packages/contracts/src/orchestratorMcp.ts)
+To pick a model for the implementation, type `@` and choose an available
+model such as `@opus`. The lead thread keeps its current model. A provider's
+native subagent can handle work within that provider. Ask for T3 Code
+delegation when you need another provider, background work or an isolated
+worktree. [Start a thread](https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md#start-a-thread) · [Subagents and delegation](https://github.com/pingdotgg/t3code/blob/main/docs/user/subagents.md)
+
+A child started with `delegate_task` gets the task brief without the lead
+thread's conversation. Specify where it can see the change. A shared
+checkout includes local edits. A new worktree starts from the parent's
+commit. For an uncommitted fix, send the patch or have the verifier use
+the checkout containing it.
 
 ```text
-BRIEF FOR   verifier, no checkout compartilhado com o diff final.
-ROLE        Verificador. Siga o contrato ub-mode de guidelines/AGENTS.md.
-GOAL        Confirmar que o dry-run preserva um perfil com espaços no caminho.
-CONTEXT     Leia TEAMS.md, setup.sh e tests/test_setup.py. Execute a edição
-            local de ./setup.sh --all --dry-run em um perfil temporário.
-DONE WHEN   O comando retorna 0. A lista de arquivos e seus conteúdos
-            permanecem idênticos no perfil de teste antes e depois do dry-run.
-DO NOT      Editar o código sob revisão ou usar o perfil real.
-RETURN      Comando, código de saída, comparação antes/depois e divergências.
-            Remova os seus temporários e confirme a limpeza.
+BRIEF FOR   verifier, in the shared checkout containing the final diff
+ROLE        Verify the change. Follow the ub-mode contract in guidelines/AGENTS.md.
+GOAL        Check that the dry run preserves a profile whose path contains spaces.
+CONTEXT     Read TEAMS.md, setup.sh and tests/test_setup.py. Follow the temporary
+            HOME procedure in CONTRIBUTING.md to run ./setup.sh --all --dry-run.
+DONE WHEN   The command exits with 0. The profile's file list and file contents
+            are identical before and after the run.
+DO NOT      Edit the code under review or use your real profile.
+RETURN      Give the command, exit status and comparison. Report any difference.
+            Remove your temporary files and confirm cleanup.
 ```
 
-Para sustentar a tarefa entre turnos, use `/goal <critério>` em Claude Code,
-Codex ou OpenCode 2.2.5+. Antigravity oferece a meta quando o runtime tem
-suporte. Em outros casos, escreva o critério no pedido inicial.
-[Metas no T3 Code](https://github.com/pingdotgg/t3code/blob/main/docs/user/composer.md#goals) · [Metas no Antigravity](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-antigravity.md#models-planning-and-goals)
+If the task should continue across turns, send `/goal <criteria>` in
+Claude Code, Codex or OpenCode 2.2.5+. Antigravity supports goals when
+its runtime offers them. In other clients, put the criterion in the
+initial request. [Goals](https://github.com/pingdotgg/t3code/blob/main/docs/user/composer.md#goals) · [Antigravity goals](https://github.com/pingdotgg/t3code/blob/main/docs/user/providers-antigravity.md#models-planning-and-goals)
 
-Abra o cartão do filho ou o painel **Agents** para acompanhar o trabalho.
-Um filho delegado tem conversa própria e suas aprovações também aparecem
-no líder. Para orientar um subagente nativo, fale com o líder. Para tirar
-uma dúvida enquanto ele continua, use `/btw` ou `/side` na web ou no
-desktop. Por exemplo, `/btw Como o teste detecta um arquivo novo no perfil?`.
-[Acompanhamento e aprovações](https://github.com/pingdotgg/t3code/blob/main/docs/user/subagents.md) · [Conversas laterais](https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md#side-chats)
+Open a child's card or the **Agents** panel to follow its work. You can
+message a T3-delegated child directly. Its approval requests also appear
+in the parent thread. To steer a native subagent, message the parent.
+On web or desktop, `/btw How does the test detect a new file?` opens a
+side chat while the lead agent keeps working. `/side` does the same.
+[Subagent approvals](https://github.com/pingdotgg/t3code/blob/main/docs/user/subagents.md) · [Side chats](https://github.com/pingdotgg/t3code/blob/main/docs/user/thread-sidebar.md#side-chats)
 
-Na entrega, abra **Diff → Uncommitted** para conferir as edições pendentes
-ou **Changes** para comparar a branch com a base. No exemplo, abra também
-a chamada do teste e confira a comparação do perfil. O código de saída `0`
-sozinho deixaria passar uma alteração indevida. Se encontrar uma
-divergência, selecione a linha no diff e devolva ao líder o comportamento
-esperado. [Revisão de diffs](https://github.com/pingdotgg/t3code/blob/main/docs/user/diffs.md) · [Registro de atividade](https://github.com/pingdotgg/t3code/blob/main/docs/user/activity-log.md)
+Review pending edits in **Diff → Uncommitted**, or select **Changes** to
+compare the branch with its base. For this example, expand the test call
+in the activity log and inspect the file comparison as well as the exit
+status. If the dry run created a file, select the relevant line in the
+diff and send the lead agent the path and the expected behavior.
+[Diffs](https://github.com/pingdotgg/t3code/blob/main/docs/user/diffs.md) · [Activity log](https://github.com/pingdotgg/t3code/blob/main/docs/user/activity-log.md)

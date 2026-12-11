@@ -243,7 +243,7 @@ For a first setup, start with [Install](#install).
 | See how skills start, what they need and what they run, fetch, send and write | [Skills](docs/skills.md) |
 | Read the coding principles and see how setup installs them | [Guidelines](docs/guidelines.md) |
 | Choose a subagent and see how each client loads it | [Subagents](docs/subagents.md) |
-| Share MCP tools across harnesses and delegate work in T3 Code | [Guia de uso do T3 Code (PT-BR)](docs/t3-code.md) · [TEAMS.md](TEAMS.md) |
+| Use T3 Code (optional) to share MCP servers across harnesses and delegate work | [Using T3 Code](docs/t3-code.md) · [Team charter](TEAMS.md) |
 | See what each hook does and how to turn it off | [Hooks](docs/hooks.md) |
 | Look up hook settings, decision formats and exit codes | [Hooks reference](hooks/README.md) |
 | Install catalog plugins or find optional checks and manual installs | [Plugins](docs/plugins.md) · [Suggested, not installed](docs/plugins.md#suggested-not-installed) |

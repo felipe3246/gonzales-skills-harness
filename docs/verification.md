@@ -43,11 +43,13 @@ Each cell separates three claims: the client **finds** the file
 Kiro and Antigravity sessions are reserved for manual checks by the repository
 owner.
 
-**T3 Code delegation.** Installed. An installation in a temporary profile
-placed the same conditional `TEAMS.md` reference in all four clients'
-guidelines. Pending in each client: ask for a scoped delegation without
-naming the file and check that the leader reads the project charter and
-passes its acceptance criterion to the child. [Usage guide (PT-BR)](t3-code.md)
+**Guideline for project team charters.** Installed. In a temporary profile,
+`./setup.sh --all --no-plugins` placed the conditional `TEAMS.md` reference
+in all four clients' guidelines. The run created no `.t3` directory. A rerun
+with an existing `.t3/userdata/settings.json` preserved the directory contents.
+Pending in each client: request a delegation without naming the file and
+check that the lead agent reads the project charter and passes the acceptance
+criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 
 See the references page for [license terms that still need confirmation](references.md#terms-still-unconfirmed).
 

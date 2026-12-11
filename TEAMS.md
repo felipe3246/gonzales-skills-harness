@@ -1,57 +1,55 @@
-# Como delegamos neste repositório
+# Delegating work in this repository
 
-Quem recebe o pedido na thread principal lidera a entrega. Resolva ali uma
-tarefa que você consegue fazer e conferir numa única etapa. Delegue
-quando houver uma pergunta independente, uma parte da mudança com limites
-claros ou uma revisão que ganhe com um segundo olhar.
+The agent handling the user's request leads the task. Keep a change in
+the lead thread when one agent can make and check it in a single step.
+Delegate an independent question, a change with a clear scope, or a
+review that benefits from a second reader. Use this charter with the
+client's native subagents or with T3 Code.
 
-## Quem faz o quê
+## Roles
 
-| Papel | Quando chamar | O que deve voltar |
+| Role | When to use it | What to return |
 |---|---|---|
-| Líder da thread | Recebe o pedido, define o critério de aceite, distribui as partes e integra o resultado. Pode implementar uma parte. | Entrega conjunta, verificações e decisões que ainda dependem da pessoa. |
-| `researcher` | Uma decisão depende de documentação ou de outra fonte primária. Trabalha em leitura. | Resposta à pergunta, fontes e limites do que conseguiu confirmar. |
-| `interface-designer` | Precisamos comparar interfaces para um módulo. Recebe uma restrição de design e trabalha em leitura. | Uma proposta de interface, um exemplo de uso e o custo da escolha. |
-| `coding-worker` | Há uma mudança delimitada, com arquivos e critério de aceite conhecidos. | Diff, verificações executadas e decisões de implementação. |
-| `verifier` | O diff está disponível e precisamos conferir o comportamento. Preserva os arquivos sob revisão. | Comandos, resultados e, para uma falha, passos, resultado esperado e obtido. |
+| Lead agent | Own the acceptance criterion, assign the parts and integrate the result. The lead can implement a part. | The combined change, checks and any decision the user still needs to make. |
+| `researcher` | Read documentation or another primary source to answer a specific question. | Findings, sources and what the sources leave unresolved. |
+| `interface-designer` | Explore one alternative for a module interface under a stated design constraint. Preserve the implementation. | The proposed interface, an example caller and the tradeoff. |
+| `coding-worker` | Implement one change with named files and an acceptance criterion. | The diff, checks run and implementation decisions. |
+| `verifier` | Check the behavior of a specific revision or diff. Preserve the files under review. | Commands and results. For failures, include steps to reproduce and the expected and actual behavior. |
 
-Os quatro nomes correspondem aos agentes da coleção. Em uma delegação pelo
-T3 Code, escreva o papel no pedido mesmo que já tenha escolhido o modelo.
-Indique o escopo de escrita no brief e respeite as permissões da sessão.
-[Definições e permissões por cliente](docs/subagents.md)
+Name the role and the files it may edit in the brief, even if the user
+has already selected a model. Use the permissions available in the
+session. [Subagent definitions and permissions](docs/subagents.md)
 
-## O que enviar ao agente
+## Delegation brief
 
-Escreva o pedido de modo que o agente consiga começar em uma conversa vazia.
-Use estes sete campos e preencha `CONTEXT` com caminhos e decisões que ele
-consiga consultar no checkout que vai receber.
+Write the brief so an agent can start in an empty conversation. Give it
+paths and decisions it can use in the checkout it will receive.
 
 ```text
-BRIEF FOR   Destinatário. Inclua provedor ou modelo quando a pessoa escolher um.
-ROLE        Papel e responsabilidade nesta tarefa.
-GOAL        Resultado que o agente deve produzir.
-CONTEXT     TEAMS.md, arquivos, estado do diff ou branch e decisões já tomadas.
-DONE WHEN   Teste, comando ou observação que demonstra o resultado.
-DO NOT      Limites de escrita e ações fora do escopo.
-RETURN      Formato da entrega, evidências e dúvidas em aberto.
+BRIEF FOR   Name the agent and any provider or model the user selected.
+ROLE        State the agent's responsibility for this task.
+GOAL        Describe the result to produce.
+CONTEXT     Give the charter path, relevant files, revision or diff, and decisions.
+DONE WHEN   Name the test, command or observation that demonstrates success.
+DO NOT      Specify write limits and actions outside the task.
+RETURN      Describe the deliverable, evidence and open questions to report.
 ```
 
-Para implementação ou verificação de código, inclua o contrato `ub-mode` das
-guidelines quando o agente receber apenas o brief. Os agentes nativos
-`coding-worker` e `verifier` já o trazem no próprio prompt. Em toda delegação,
-peça a remoção dos temporários criados pelo agente e confira o retorno.
-[Guidelines](guidelines/AGENTS.md)
+For implementation or code verification, include the `ub-mode` contract
+when the child receives only the brief. The native `coding-worker` and
+`verifier` already carry it in their prompts. Ask each child to remove the
+temporary files it creates and confirm cleanup when it returns.
+[Coding guidelines](guidelines/AGENTS.md)
 
-## Como integrar o retorno
+## Integration and verification
 
-- Dê a cada parte um responsável. Se dois agentes precisam escrever ao mesmo
-  tempo, use worktrees separadas e informe a base de cada uma. Se a segunda
-  tarefa depende da primeira, entregue o diff ou a revisão exata antes de
-  iniciá-la. Um arquivo ainda só presente na worktree do líder precisa ser
-  fornecido no brief ou examinado no checkout compartilhado.
-- Confira o resultado de `DONE WHEN` antes de incorporar a parte. Encaminhe
-  um achado ao responsável pelo arquivo, com os passos que o demonstram.
-  Quando a correção mudar o comportamento, verifique de novo no conjunto
-  integrado. Se a mesma dúvida persistir, descreva a decisão que falta.
-- Entregue à pessoa o diff conjunto, as evidências e o que ficou pendente.
-  Commit e push seguem a autorização do pedido. [Instruções do projeto](AGENTS.md)
+- Give each change one owner. Use separate worktrees for concurrent edits
+  and name the base for each. If one task depends on another, give the
+  second agent the exact revision or patch. For uncommitted work, share
+  the checkout containing the edits or include the diff in the brief.
+- Check each result against `DONE WHEN`. Send a finding to the file's
+  owner with the steps that reproduce it, then check the fix in the
+  combined change. If progress depends on a decision, give the user the
+  failing check or the requirement that needs clarification.
+- Return the combined diff, verification results and outstanding questions.
+  Commit and push when the user asks. [Project instructions](AGENTS.md)
