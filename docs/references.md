@@ -28,7 +28,7 @@ redistributing a standalone copy. [Installer](../setup.sh)
 | [`handoff`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`reflect`](#fabio-akitas-my-skills) | Fabio Akita, `akitaonrails/my-skills`. Rewritten as a client-neutral review that starts by name, using Anthropic's steering article. | The import-era and current source trees provide no explicit license. Akita publishes the skills “for reference and inspiration” and asks readers to avoid verbatim reuse. Felipe Gonzales's MIT license covers only his original contributions. | Redistribution permission for Akita's material remains unconfirmed. |
 | [`research`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
-| [`skill-creator`](#anthropic-skill-creator) | Anthropic, `anthropics/skills` (`skills/skill-creator`, September 24, 2026) | Apache 2.0. The bundled license file matches upstream. | Seven files lack individual change notices called for by Section 4(b) of Apache 2.0. |
+| [`skill-creator`](#anthropic-skill-creator) | Anthropic, `anthropics/skills` (`skills/skill-creator`, September 24, 2026). The modified `eval-viewer/generate_review.py` carries a change notice and escapes embedded JSON to keep evaluation output inside the script element. | Apache 2.0. The bundled license file matches upstream. | Seven files lack individual change notices called for by Section 4(b) of Apache 2.0. |
 | [`teach`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`ub-mode`](#robert-c-martins-ub-mode) | Robert C. Martin, `unclebob/ub-mode` | MIT, added upstream on November 2, 2026. That revision retains the import-era `SKILL.md` byte for byte. | The upstream README credits parts of `poteto-mode` / `pstack` without identifying their revision or separate terms. |
 | [`verification-planning`](#fabio-akitas-my-skills) | Fabio Akita, `akitaonrails/my-skills`. Retains most of Akita's wording verbatim. | The import-era and current source trees provide no explicit license. Akita publishes the skills “for reference and inspiration” and asks readers to avoid verbatim reuse. Felipe Gonzales's MIT license covers only his original contributions. | Redistribution permission for Akita's material remains unconfirmed. |
@@ -90,6 +90,10 @@ matches the upstream file and retains `Copyright 2026 Anthropic, PBC.`
 [Local license](../skills/skill-creator/LICENSE.txt) ·
 [Upstream source](https://github.com/anthropics/skills/tree/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator) ·
 [Upstream license](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator/LICENSE.txt)
+
+The modified `eval-viewer/generate_review.py` carries a change notice and
+escapes less-than signs in embedded JSON to keep evaluation output inside
+the script element. [Review generator](../skills/skill-creator/eval-viewer/generate_review.py)
 
 `SKILL.md` identifies its local modifications. Section 4(b) of Apache 2.0
 calls for notices in modified files. Seven files lack individual change
