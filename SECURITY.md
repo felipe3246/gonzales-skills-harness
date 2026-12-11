@@ -20,7 +20,9 @@ gh release verify TAG -R felipe3246/gonzales-skills-harness
 ```
 
 The output shows the commit the tag resolves to. Compare it with the output
-of `git rev-parse HEAD` in your clone.
+of `git rev-parse 'TAG^{commit}'` in your clone, using the same tag in place
+of `TAG`. Right after the README's checkout, `git rev-parse HEAD` prints
+the same commit.
 [Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases) ·
 [Verify a release](https://cli.github.com/manual/gh_release_verify)
 

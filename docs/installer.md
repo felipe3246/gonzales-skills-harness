@@ -201,31 +201,41 @@ even when the command exits 0.
 
 ### Keep edits across releases
 
-The README's checkout carries over uncommitted edits when it can keep them
-and stops if they would be overwritten. It checks out the release commit,
-so local commits on `main` or made after an earlier release are left out
-of the working tree when you run `./setup.sh`.
+Use the rebase below for this update and every later update. The README's
+checkout leaves your branch, so running `./setup.sh` after that checkout
+installs the release without your committed edits.
+[Update](../README.md#update)
 
-Before updating, create a branch with your edits checked out.
+If you need to create `my-skill-edits`, choose one command for where your
+edits are.
+
+- If your edits are checked out, run `git checkout -b my-skill-edits`.
+- If you already ran the README's checkout and left commits on `main`,
+  run `git checkout -b my-skill-edits main`.
+- If you left a detached commit, set `commit` to the SHA Git printed when
+  you left it and run `git checkout -b my-skill-edits "$commit"`.
+
+With your branch checked out, stage and commit any uncommitted edits. For
+an edit to `diagram-design`, use these commands. Staging the folder includes
+files you added. Replace `diagram-design` with the skill you edited.
 
 ```bash
-git checkout -b my-skill-edits
-```
-
-If your edits are uncommitted, stage and commit them. For an edit to
-`diagram-design`, use these commands.
-
-```bash
-git add skills/diagram-design/SKILL.md &&
+git add skills/diagram-design &&
 git commit -m "Keep my skill edits"
 ```
 
-For later updates, fetch tags and rebase your branch onto the latest release.
+Fetch tags and rebase your branch onto the latest release. If `origin` is
+a fork, use this repository's URL in place of `origin` in the fetch command.
 
 ```bash
 git fetch --tags origin &&
 git rebase "refs/tags/$(git tag --list 'v*' --sort=-version:refname |
   grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')" my-skill-edits
 ```
+
+If the rebase stops on a conflict, edit and stage each conflicted file
+with `git add`, then run `git rebase --continue`. Run `git rebase --abort`
+to return to the branch as it was before the rebase. `git rebase --skip`
+drops your conflicting commit.
 
 After the rebase succeeds, run `./setup.sh` again with the same options.

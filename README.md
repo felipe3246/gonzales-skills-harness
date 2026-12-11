@@ -198,7 +198,9 @@ skills, guidelines and subagents are removed by hand. [Uninstall](#uninstall)
 
 ## Update
 
-In the clone, fetch tags and check out the latest release.
+If you changed files in the clone, follow
+[Keep edits across releases](docs/installer.md#keep-edits-across-releases).
+For a clone with no edits, fetch tags and check out the latest release.
 
 ```bash
 git fetch --tags origin &&
@@ -213,7 +215,6 @@ and `hooks/`.
 
 - Setup replaces changed managed skill copies in full, including files you
   added inside them. Keep edits to `skills/<name>/` on your own branch.
-  [Keep edits across releases](docs/installer.md#keep-edits-across-releases)
 - Everything outside the guidelines markers stays, along with `.bak-*` folders.
 - A skill removed or renamed in `skills/` stays in your profile until you
   delete its folder. For selected clients, setup removes managed subagent

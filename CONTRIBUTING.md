@@ -287,9 +287,13 @@ profile afterward.
 
 ## Publish a release
 
-This repository has immutable releases enabled. Confirm the setting before
-publishing.
+This repository has immutable releases enabled. Before publishing, run
+this command and check that it reports `"enabled":true`.
 [Repository settings](docs/verification.md#repository-settings)
+
+```sh
+gh api repos/felipe3246/gonzales-skills-harness/immutable-releases
+```
 
 Use `vMAJOR.MINOR.PATCH` tags for final releases only.
 
@@ -301,34 +305,47 @@ Publishing is irreversible because the tag stays locked to its commit while
 the release exists and its name can never be reused.
 
 1. In a clone with this repository as `origin`, fetch tags and print the
-   latest release tag.
+   latest release tag on `origin`. Keep `latest` in the same shell for
+   the remaining steps.
 
    ```sh
    git fetch --tags origin &&
-   git tag --list 'v*' --sort=-version:refname |
-     grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$'
+   remote_tags=$(git ls-remote --tags --refs --sort=-version:refname origin) &&
+   latest=$(printf '%s\n' "$remote_tags" | cut -f 2 | cut -d / -f 3- |
+     grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$') &&
+   printf '%s\n' "$latest"
    ```
 
-   The pipeline prints nothing and exits 1 when there are no release tags.
-   Set `tag` to `v1.0.0` for the first release. For later releases, set `tag`
-   to the new tag and confirm it is one MAJOR, MINOR or PATCH step after the
-   printed tag.
-2. Confirm that the tag does not exist on GitHub. The command must exit with
-   status 2.
+   Both Git commands must succeed. If `origin` has no release tag, the block
+   prints nothing and exits 1. Set `tag` to `v1.0.0` for the first release.
+   For later releases, set `tag` to the new tag and confirm it is one MAJOR,
+   MINOR or PATCH step after the printed tag.
+2. Confirm that `tag` matches the release format and is available on `origin`.
 
    ```sh
+   test "${tag:?set tag first}" = "$(printf '%s\n' "$tag" |
+     grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$')" &&
    git ls-remote --exit-code --tags origin "refs/tags/$tag"
    ```
 
+   The format check must exit 0. `git ls-remote` must print nothing and
+   exit 2.
 3. Set `commit` to the full SHA of the commit to release. Confirm that it
    is on `main` and that its required checks passed.
 
    ```sh
    git fetch origin refs/heads/main &&
-   git merge-base --is-ancestor "$commit" FETCH_HEAD &&
-   gh run list --commit "$commit" --workflow ci.yml
+   git merge-base --is-ancestor "${commit:?set commit first}" FETCH_HEAD &&
+   if [ -n "${latest?run step 1 first}" ]; then
+     git merge-base --is-ancestor "refs/tags/$latest" "$commit" &&
+     ! git merge-base --is-ancestor "$commit" "refs/tags/$latest"
+   fi &&
+   gh run list --commit "$commit" --workflow ci.yml -R felipe3246/gonzales-skills-harness
    ```
 
+   The block must exit 0. For a later release, the commit must descend
+   from the latest release commit and differ from it. The first release
+   skips that check.
    The run list must show a completed push run on `main` with a `success`
    conclusion.
    [Required checks](#run-the-checks) · [List workflow runs](https://cli.github.com/manual/gh_run_list)
@@ -337,16 +354,18 @@ the release exists and its name can never be reused.
    and publish.
 
    ```sh
-   gh release create "$tag" --target "${commit:?set commit first}" --title "$tag" --notes-file "$notes"
+   gh release create "${tag:?set tag first}" --target "${commit:?set commit first}" \
+     --title "$tag" --notes-file "$notes" -R felipe3246/gonzales-skills-harness
    ```
 
+   The command must exit 0.
    [Create a release](https://cli.github.com/manual/gh_release_create)
 5. Confirm that the first command prints `$commit` for the tag and that
    the second succeeds.
 
    ```sh
-   git ls-remote origin "refs/tags/$tag"
-   gh release verify "$tag"
+   git ls-remote origin "refs/tags/${tag:?set tag first}" &&
+   gh release verify "$tag" -R felipe3246/gonzales-skills-harness
    ```
 
    [Verify a release](https://cli.github.com/manual/gh_release_verify)
