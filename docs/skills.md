@@ -147,11 +147,13 @@ for that column.
   `default.md` in `~/.diagram-design/profiles/` if one is missing. The
   first `save`, `load`, `switch` or `reset` and a project marker naming
   `default` can also create it. The snapshot uses Bash `mkdir` for the
-  directory and has no separate approval step. `save` creates named style
-  profiles there and `update` refreshes them. Overwriting a saved style
-  profile with `save` and deleting one require confirmation.
+  directory and has no separate approval step. Onboarding offers to save the
+  finished guide as a named style profile. `save` writes it to that directory,
+  outside the skills folders, and `update` refreshes it. Overwriting a saved
+  style profile with `save` and deleting one require confirmation.
   [Default snapshot](../skills/diagram-design/references/profiles.md#built-in-default) ·
   [Onboarding apply](../skills/diagram-design/references/onboarding.md#step-5--apply) ·
+  [Save after onboarding](../skills/diagram-design/references/onboarding.md#multiple-clients-save-a-profile) ·
   [Style profile procedures](../skills/diagram-design/references/profiles.md#verb-procedures)
 - Onboarding writes `references/style-guide.md` inside the skill folder
   after approval. Without a controlling marker, `load`, `switch` and
@@ -161,9 +163,10 @@ for that column.
   setup install or in `skills/diagram-design/` when run from the clone.
   Later runs in any project using that copy read it without a valid marker
   and skip the first-diagram style question once the guide is customized.
-  Each generation checks the optional `.diagram-design` marker and reads
-  the full style profile it resolves to. Writing or replacing the marker
-  requires explicit consent.
+  When the optional `.diagram-design` project marker names a valid style
+  profile, each generation reads it directly for that project and leaves
+  the working copy intact. Writing or replacing the marker requires
+  explicit consent.
   [Working copy](../skills/diagram-design/references/profiles.md#paths-and-terms) ·
   [Style profile procedures](../skills/diagram-design/references/profiles.md#verb-procedures) ·
   [Install paths](../README.md#what-a-run-changes-in-your-profile) ·
@@ -171,6 +174,11 @@ for that column.
   [Approval and marker consent](../skills/diagram-design/references/onboarding.md#the-flow-all-methods) ·
   [Resolution](../skills/diagram-design/references/profiles.md#2-resolve-without-a-valid-marker) ·
   [Project marker](../skills/diagram-design/references/profiles.md#1-inspect-the-project-marker)
+- Re-running `./setup.sh` replaces a changed managed skill copy in full.
+  A custom guide kept only in that working copy is lost. Saved style
+  profiles survive the update.
+  [Installer behavior](installer.md#what-happens-to-existing-files) ·
+  [Saved style profiles](../skills/diagram-design/references/profiles.md#failure-and-recovery-cases)
 
 ### Draw.io details
 
