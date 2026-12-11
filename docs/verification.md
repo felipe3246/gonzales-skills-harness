@@ -265,10 +265,6 @@ See the references page for [license terms that still need confirmation](referen
 
 - **GitHub Actions.** Pending. Confirm a scheduled run and a manual run of
   the upstream workflow. [Hosted workflow runs](#hosted-workflow-runs)
-- **Releases.** Pending. After `v1.0.0` is published with immutable releases
-  enabled, confirm that `gh release verify v1.0.0` accepts it and the tag
-  resolves to the released commit.
-  [Release procedure](../CONTRIBUTING.md#publish-a-release)
 - **Hooks.** Pending. Run the last-client uninstall once in a disposable
   account and confirm the cleanup line and the removed folder. The tests
   replace the account-home lookup, so the cleanup has not run against a
@@ -641,12 +637,14 @@ The logs of the earlier runs, at `0bac05f` and at `d7f8233` (run
 test in the `macos-latest` leg and three skipped tests in the
 `macos-15-intel` leg.
 
-The GitHub API check on December 11, 2026 showed two CI runs started by
-pushes of merge commits to `main`. Both passed `tests (macos-latest, 3.x)`,
-`tests (macos-15-intel, 3.9)`, `tests (ubuntu-24.04, 3.x)`,
-`tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`.
+The GitHub API check on December 11, 2026 showed three CI runs started by
+pushes of merge commits to `main`. The push of the merge commit of pull
+request #13 started run 48862545098. All three passed
+`tests (macos-latest, 3.x)`, `tests (macos-15-intel, 3.9)`,
+`tests (ubuntu-24.04, 3.x)`, `tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`.
 [Run 48319392514 at `b9d82a2`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48319392514) ·
-[Run 48787382836 at `525fe38`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48787382836)
+[Run 48787382836 at `525fe38`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48787382836) ·
+[Run 48862545098 at `a12d573`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48862545098)
 
 ### Repository settings
 
@@ -666,6 +664,44 @@ The GitHub API reported these settings on December 11, 2026.
 - The `require-ci` ruleset is active on the default branch and has no
   bypass actor. It requires the six CI checks by name from GitHub Actions.
   [Hosted workflow runs](#hosted-workflow-runs)
+
+### Releases
+
+On December 11, 2026, `v1.0.0` was published with GitHub CLI 2.106.0
+using the release procedure. The released commit was `a12d573`, the merge
+commit of pull request #13 on `main`. The release had no attached files.
+[Publish a release](../CONTRIBUTING.md#publish-a-release)
+
+Before publishing, the settings command printed `true`. Step 1 printed
+nothing and exited 1 because `origin` had no release tag. Step 2 printed
+only `exit 2`. Step 3 exited 0 and listed CI run 48862545098, a completed
+push run on `main` with a `success` conclusion.
+
+The `gh release create` command exited 0. In step 5, `git ls-remote origin
+refs/tags/v1.0.0` printed the full SHA of `a12d573` for the tag.
+`gh release verify v1.0.0 -R felipe3246/gonzales-skills-harness` exited 0
+and printed three lines.
+
+```text
+Resolved tag v1.0.0 to sha1:a12d57314e7478307fb32841d746a93d2a203f41
+Loaded attestation from GitHub API
+Release v1.0.0 verified!
+```
+
+After publishing, the GitHub API reported `v1.0.0` as immutable
+(`immutable: true`) and as the latest release, and showed the tag ref
+pointing directly at `a12d573`. Publishing started no workflow run.
+
+In fresh clones made after publishing, the README's Install commands
+checked out `a12d573` in zsh 5.9. `git describe --tags --exact-match`
+printed `v1.0.0`. In a clone on `main`, the Update commands in Bash
+3.2.57 checked out the same commit.
+[Install](../README.md#install) · [Update](../README.md#update)
+
+`git rev-parse 'v1.0.0^{commit}'` printed the same commit as `gh release
+verify` in the check described by the security policy. From that checkout,
+`./setup.sh --claude --dry-run` in an empty test profile exited 0 and left
+the profile empty. [Supported release](../SECURITY.md#supported-release)
 
 ## Earlier runs
 
