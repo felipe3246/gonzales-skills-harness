@@ -61,12 +61,17 @@ session starts in that folder. Before editing these files, read the rule:
 - `setup.sh`, `tests/test_setup.py` → `rules/setup-installer.md`
   (Bash 3.2.57 + `set -euo pipefail`, atomic writes, `--dry-run` /
   `--no-plugins` semantics, byte-for-byte preservation).
-- `README.md`, `CONTRIBUTING.md`, `docs/**`, `hooks/README.md` →
+- `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/**`, `hooks/README.md` →
   `rules/docs-parity.md` (where each fact lives; per-client discovery /
   activation / effect; evidence only in `docs/verification.md`).
 - `skills/*/SKILL.md` → `rules/skill-authoring.md` (24,000-byte body cap,
   essentials first, invocation policy in sync with `agents/openai.yaml`,
   docs to update when a skill is added, removed or renamed).
+- Other files under `skills/`. When a change alters what a skill runs,
+  fetches, sends or writes, update its row and notes in
+  [docs/skills.md](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes).
+  Before taking upstream text, follow
+  [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update).
 - `guidelines/AGENTS.md` → `rules/guidelines-budget.md` (95-110 lines,
   client-neutral).
 

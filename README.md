@@ -76,7 +76,7 @@ plugin; its effect on these installed skills is pending.
 | [handoff](skills/handoff/SKILL.md) | Compacts the current conversation into a handoff document for another agent to pick up | By name |
 | [teach](skills/teach/SKILL.md) | Teaches you a new skill or concept over several sessions, as short HTML lessons. It keeps the lessons, notes and your progress as files in the folder where you start it | By name |
 | [reflect](skills/reflect/SKILL.md) | Reviews recent work for repeated friction and proposes the smallest change to your instructions, path-scoped rules, skills, subagents or hooks, or no change. It waits for your approval before writing | By name |
-| [diagram-design](skills/diagram-design/SKILL.md) | Draws diagrams as self-contained HTML with inline SVG, with PNG or SVG export on request | By name or request |
+| [diagram-design](skills/diagram-design/SKILL.md) | Draws HTML diagrams with inline SVG, with PNG or SVG export on request | By name or request |
 | [drawio](skills/drawio/SKILL.md) | Generates editable `.drawio` files for draw.io, with optional PNG, SVG or PDF export | By name or request |
 | [frontend-design](skills/frontend-design/SKILL.md) | Guides distinctive, intentional visual design when you build a new UI or reshape an existing one | By name or request |
 | [skill-creator](skills/skill-creator/SKILL.md) | Creates, improves and measures skills | By name or request |
@@ -86,6 +86,9 @@ with AWS icons. Use `diagram-design` for HTML with inline SVG. Some skills
 need other programs for part of what they do, for example draw.io Desktop
 for `drawio` exports.
 [What each skill needs](docs/skills.md#what-each-skill-needs)
+
+Before installing, check which skills run programs, use the network or
+write files. [What each skill runs, fetches, sends and writes](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes)
 
 ## Subagents
 
@@ -237,7 +240,7 @@ For a first setup, start with [Install](#install).
 
 | To ... | Read ... |
 |---|---|
-| See how skills start and what they need | [Skills](docs/skills.md) |
+| See how skills start, what they need and what they run, fetch, send and write | [Skills](docs/skills.md) |
 | Read the coding principles and see how setup installs them | [Guidelines](docs/guidelines.md) |
 | Choose a subagent and see how each client loads it | [Subagents](docs/subagents.md) |
 | See what each hook does and how to turn it off | [Hooks](docs/hooks.md) |
@@ -247,11 +250,12 @@ For a first setup, start with [Install](#install).
 | Check the evidence and see what still needs a run | [Verification](docs/verification.md) |
 | Use Claude Code output styles, append `guidelines/unattended-append.md` for one run, or set model and effort per client | [Steering modes](docs/steering-modes.md) |
 | Find upstream sources, licenses and notices | [References and credits](docs/references.md) |
-| Report a problem, send a pull request, add a skill, look up the vocabulary or run the checks | [Contributing guide](CONTRIBUTING.md) |
+| Report a problem, send a pull request, add a skill, review an upstream update, look up the vocabulary or run the checks | [Contributing guide](CONTRIBUTING.md) · [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) |
 
 ## Contributing
 
 Report problems or propose changes in [GitHub Issues](https://github.com/felipe3246/gonzales-skills-harness/issues).
+For security reports, follow the [security policy](SECURITY.md).
 Submit ready changes through [Pull requests](https://github.com/felipe3246/gonzales-skills-harness/pulls).
 For the process and checks, see the [contributing guide](CONTRIBUTING.md).
 Every pull request runs the checks on GitHub Actions. [Hosted workflow runs](docs/verification.md#hosted-workflow-runs)

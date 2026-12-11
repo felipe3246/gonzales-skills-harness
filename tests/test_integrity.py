@@ -1,6 +1,7 @@
 """Check the files shipped by this repository."""
 
 import ast
+from bisect import bisect_right
 from collections import defaultdict
 from contextlib import redirect_stderr, redirect_stdout
 import hashlib
@@ -8,6 +9,7 @@ from html.parser import HTMLParser
 from http.client import IncompleteRead
 import importlib.util
 import io
+from ipaddress import IPv6Address
 import os
 from pathlib import Path
 import re
@@ -30,8 +32,8 @@ UPSTREAM_CHECKER = ".github/scripts/check_upstream.py"
 PIN_LOCATION = f"See SOURCES and TAGS in {UPSTREAM_CHECKER}."
 TRACKED_TOP_LEVEL = {
     ".agents", ".claude", ".codex", ".github", ".gitignore", ".kiro", "AGENTS.md",
-    "CONTRIBUTING.md", "LICENSE", "README.md", "agents", "docs", "guidelines",
-    "hooks", "rules", "scripts", "setup.sh", "skills", "tests",
+    "CONTRIBUTING.md", "LICENSE", "README.md", "SECURITY.md", "agents", "docs",
+    "guidelines", "hooks", "rules", "scripts", "setup.sh", "skills", "tests",
 }
 PROJECT_HOOK_FILES = (
     ".agents/hooks.json", ".claude/settings.json", ".codex/hooks.json",
@@ -139,6 +141,30 @@ RESOURCE_ATTRIBUTES = {
 }
 RESOURCE_TAG = re.compile(rf"<(?:{'|'.join(RESOURCE_ATTRIBUTES)})\b", re.IGNORECASE)
 RESOURCE_HOSTS = {"fonts.googleapis.com", "fonts.gstatic.com", "cdn.sheetjs.com"}
+SKILL_URL_HOSTS = {
+    "diagram-design": {
+        "example.com", "fonts.googleapis.com", "github.com", "purl.org",
+        "simpleicons.org", "tabler.io", "www.w3.org",
+    },
+    "drawio": {"app.diagrams.net", "raw.githubusercontent.com", "www.drawio.com", "www.w3.org"},
+    "reflect": {"claude.com"},
+    "skill-creator": {
+        "cdn.sheetjs.com", "fonts.googleapis.com", "fonts.gstatic.com", "localhost", "www.apache.org",
+    },
+    "teach": {"example.com", "reddit.com"},
+    "ub-mode": {"github.com"},
+}
+SKILL_URL_ALLOWLIST = (
+    # The upstream script compares both literal schemes as URL prefixes.
+    ("skills/diagram-design/scripts/self_check.py", "URL host cannot be read", 2),
+)
+SKILL_URL_START = re.compile(
+    # Count a JSON-escaped forward slash as one separator.
+    r"(?ai:https?|wss?|ftp):(?:\\/|[/\\]){2}"
+    r"""|(?<=["'`(=])//(?=[^\s<>"'`()\]/\\?#,;!])"""
+)
+SKILL_URL_AUTHORITY = re.compile(r"""[^\s<>"`/\\?#]*""")
+SKILL_URL_CLOSERS = {'"': '"', "'": "'", "`": "`", "<": ">"}
 SRI_HASH = re.compile(r"sha(?:256|384|512)-[A-Za-z0-9+/]+={0,2}")
 ASCII_WHITESPACE = " \t\r\n\f\v"
 RAW_GITHUB_URL = re.compile(
@@ -322,7 +348,8 @@ def manifest_source_problems(text, references, upstream):
     problems.extend(problem(path, "unchanged copy must be in the manifest")
                     for path in sorted(UNCHANGED_COPIES - paths))
     for name, allowlist in (("COMMAND_ALLOWLIST", COMMAND_ALLOWLIST),
-                            ("UNICODE_ALLOWLIST", UNICODE_ALLOWLIST)):
+                            ("UNICODE_ALLOWLIST", UNICODE_ALLOWLIST),
+                            ("SKILL_URL_ALLOWLIST", SKILL_URL_ALLOWLIST)):
         problems.extend(problem(path, f"{name} path must be in the upstream manifest")
                         for path in sorted({entry[0] for entry in allowlist} - paths))
     return problems
@@ -611,6 +638,91 @@ def html_problems(path, text):
     return problems
 
 
+def skill_url_host(authority, *, scheme_relative=False):
+    host_port = authority.rpartition("@")[2]
+    try:
+        host = urlsplit("//" + host_port).hostname
+        if "[" in host_port:
+            # Older Python versions accept malformed bracketed hosts in urlsplit.
+            if not re.fullmatch(r"\[[0-9a-fA-F:.]+\](?::[0-9]*)?", host_port):
+                return None
+            IPv6Address(host)
+    except ValueError:
+        return None
+    host = (host or "").removesuffix(".")
+    if re.search(r"[^A-Za-z0-9._:-]", host) or "" in host.split("."):
+        return None
+    if scheme_relative and host != "localhost" and not re.search(r"[.:]", host):
+        return None
+    return host
+
+
+def skill_url_hosts(text):
+    for match in SKILL_URL_START.finditer(text):
+        offset = match.start()
+        before = text[offset - 1:offset]
+        token = SKILL_URL_AUTHORITY.match(text, match.end())
+        authority = token[0]
+        # Apostrophes can occur in userinfo as well as delimit a URL string.
+        if before == "'":
+            authority = authority.partition("'")[0]
+        end = match.end() + len(authority)
+        # Readers disagree about whether a bare backslash ends the authority.
+        if text.startswith("\\", end) and not text.startswith("\\/", end):
+            yield offset, None
+            continue
+        if not text.startswith(("/", "\\/", "?", "#"), end):
+            closer = SKILL_URL_CLOSERS.get(before)
+            if closer:
+                if not text.startswith(closer, end):
+                    yield offset, None
+                    continue
+            else:
+                # A quote or angle bracket can also interrupt a bare Markdown destination.
+                if (text[offset - 2:offset] == "]("
+                        and (not authority.endswith(")") or "(" in authority)
+                        and text.startswith(('"', "`", "<", ">"), end)):
+                    yield offset, None
+                    continue
+                authority = authority.rstrip("),;!'*_~.。．｡")
+        yield offset, skill_url_host(authority, scheme_relative=match[0] == "//")
+
+
+def skill_url_problems(sources, inventory, skill_folders, allowlist=()):
+    named = defaultdict(set)
+    problems, unreadable = [], []
+    for path, text in sources:
+        skill, separator, _ = path.removeprefix("skills/").partition("/")
+        listed = inventory.get(skill, ()) if separator else ()
+        starts = None
+        for offset, host in skill_url_hosts(text):
+            if host in listed:
+                named[skill].add(host)
+                continue
+            if starts is None:
+                starts = [0, *(match.end() for match in re.finditer("\n", text))]
+            line = bisect_right(starts, offset)
+            column = offset - starts[line - 1] + 1
+            if not separator:
+                problems.append(problem(path, "URL in a file outside a skill folder (move it into a skill)",
+                                        line, column))
+            elif host is None:
+                unreadable.append((path, "URL host cannot be read", line, column))
+            else:
+                problems.append(problem(
+                    path, "URL host is not listed for this skill (see SKILL_URL_HOSTS)", line, column
+                ))
+    for skill, hosts in sorted(inventory.items()):
+        path = f"skills/{skill}"
+        if skill not in skill_folders:
+            problems.append(problem(path, "skill folder listed in SKILL_URL_HOSTS does not exist"))
+        for host in sorted(set(hosts) - named[skill]):
+            problems.append(problem(path, f"URL host {host} is listed but no longer named (see SKILL_URL_HOSTS)"))
+    return problems + count_problems(
+        unreadable, allowlist, lambda rule: f"{rule} (see SKILL_URL_ALLOWLIST)"
+    )
+
+
 def branch_url_problems(path, text):
     return [problem(path, "raw GitHub URL must use a 40-hex commit", *location(text, match.start()))
             for match in RAW_GITHUB_URL.finditer(text) if not re.fullmatch(r"[0-9a-fA-F]{40}", match[1])]
@@ -810,7 +922,7 @@ def git_output(root, *args):
 
 def git_entries(root):
     if not (root / ".git").exists():
-        raise unittest.SkipTest("No .git entry in source export: ten tracked-file checks did not run")
+        raise unittest.SkipTest("No .git entry in source export: tracked-file checks did not run")
     stdout, stderr = git_output(root, "rev-parse", "--show-toplevel")
     top_level = os.fsdecode(stdout.removesuffix(b"\n"))
     if not top_level or Path(top_level).resolve() != root.resolve():
@@ -900,6 +1012,11 @@ class TrackedIntegrityTests(unittest.TestCase):
     def test_skill_markup_uses_reviewed_remote_hosts_and_script_integrity(self):
         sources = self.text_sources(lambda path: path.startswith("skills/"))
         self.assertEqual([error for path, text in sources for error in html_problems(path, text)], [])
+
+    def test_skill_urls_name_only_listed_hosts(self):
+        sources = self.text_sources(lambda path: path.startswith("skills/"))
+        skills = {path.name for path in (ROOT / "skills").iterdir() if path.is_dir()}
+        self.assertEqual(skill_url_problems(sources, SKILL_URL_HOSTS, skills, SKILL_URL_ALLOWLIST), [])
 
     def test_shipped_raw_github_urls_use_commit_refs(self):
         folders = ("skills/", "agents/", "guidelines/", "rules/", "hooks/lib/", "hooks/scripts/")
@@ -1048,7 +1165,7 @@ class IntegrityCheckerTests(unittest.TestCase):
     def test_git_skips_only_for_source_exports(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            with self.assertRaisesRegex(unittest.SkipTest, "source export.*ten tracked-file checks did not run"):
+            with self.assertRaisesRegex(unittest.SkipTest, "source export: tracked-file checks did not run"):
                 git_entries(root)
             (root / ".git").touch()
             with patch("subprocess.run", side_effect=FileNotFoundError):
@@ -1104,6 +1221,8 @@ class IntegrityCheckerTests(unittest.TestCase):
             (unicode_problems([("text.md", "\u200d".encode("utf-8"))], ()),
              "UNICODE_ALLOWLIST"),
             (download_problems([("text.md", "npx demo")], ()), "COMMAND_ALLOWLIST"),
+            (skill_url_problems([("skills/demo/check.py", 'prefix = "https://"')], {}, {"demo"}),
+             "SKILL_URL_ALLOWLIST"),
         )
         for errors, constant in findings:
             with self.subTest(constant=constant):
@@ -1525,6 +1644,290 @@ class IntegrityCheckerTests(unittest.TestCase):
         self.assertEqual(html_problems(
             path, '<link href="https://cdn.sheetjs.com/x.css" rel="preload" as="style">'
         ), [])
+
+    def test_skill_urls_find_unlisted_hosts_in_prose_and_code(self):
+        for filename, prefix, suffix in (
+            ("guide.md", "See ", "/page for details."),
+            ("guide.md", "[x](", "/p)"),
+            ("guide.md", "<", ">"),
+            ("check.py", 'url = "', '/p"'),
+            ("check.py", r'print("Docs:\n', '/p")'),
+            ("check.sh", "curl -L", "/x"),
+            ("check.sh", "${BASE}", "/x"),
+            ("page.html", "%20", "/x"),
+            ("page.html", '<script>fetch("', '/x")</script>'),
+            ("page.html", "@import url(", "/a.css)"),
+            ("page.html", "<!-- ", "/p -->"),
+            ("guide.md", "详见", "/docs"),
+            ("guide.md", "café", "/docs"),
+            ("guide.md", "_", "/_"),
+            ("guide.md", "guide.", ""),
+            ("guide.md", "guide-", ""),
+        ):
+            with self.subTest(filename=filename, prefix=prefix):
+                path = f"skills/demo/{filename}"
+                text = f"First line\n{prefix}https://a.example{suffix}\n"
+                self.assertEqual(skill_url_problems([(path, text)], {}, {"demo"}), [
+                    f"{path}:2:{len(prefix) + 1}: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+                ])
+
+    def test_skill_urls_read_hosts_from_literal_urls(self):
+        path = "skills/demo/guide.md"
+        for text, column, host in (
+            ("see https://a.example.", 5, "a.example"),
+            ("see https://a.example...", 5, "a.example"),
+            ("(https://a.example)", 2, "a.example"),
+            ("**https://a.example**", 3, "a.example"),
+            ("_https://a.example_", 2, "a.example"),
+            ("~~https://a.example~~", 3, "a.example"),
+            ("https://a.example_", 1, "a.example"),
+            ("**See https://a.example**", 7, "a.example"),
+            ("Visit **https://a.example**.", 9, "a.example"),
+            ("*See https://a.example*", 6, "a.example"),
+            ("_See https://a.example_", 6, "a.example"),
+            ("~~See https://a.example~~", 7, "a.example"),
+            ("(see https://a.example).", 6, "a.example"),
+            ("详见https://a.example。", 3, "a.example"),
+            ("https://a.example．", 1, "a.example"),
+            ("https://a.example｡", 1, "a.example"),
+            ("https://a.example, and", 1, "a.example"),
+            ("x = 'https://a.example'+path", 6, "a.example"),
+            ('[docs](https://a.example "Title")', 8, "a.example"),
+            ('[docs](https://a.example)"', 8, "a.example"),
+            ("HTTPS://A.Example./", 1, "a.example"),
+            ("https://node_name.example/", 1, "node_name.example"),
+            ("https://xn--bcher-kva.example/", 1, "xn--bcher-kva.example"),
+            ("http://localhost:3117/", 1, "localhost"),
+            ("http://button/", 1, "button"),
+            ("http://192.0.2.1/", 1, "192.0.2.1"),
+            ("HTTPS://[2001:DB8::1]:3117/", 1, "2001:db8::1"),
+            ("WS://a.example/x", 1, "a.example"),
+            ("wSs://a.example/x", 1, "a.example"),
+            ("FtP://a.example/x", 1, "a.example"),
+            (r'<a href="https:\\a.example/x">', 10, "a.example"),
+            (r"http:/\a.example/x", 1, "a.example"),
+            (r'{"url": "https:\/\/remote.example\/x"}', 10, "remote.example"),
+            (r'{"url": "https:\//remote.example/x"}', 10, "remote.example"),
+            (r'{"url": "https:/\/remote.example/x"}', 10, "remote.example"),
+            ("https://github.com@evil.example/", 1, "evil.example"),
+            ("https://github.com]@evil.example/", 1, "evil.example"),
+            ("https://github.com(user)@evil.example/", 1, "evil.example"),
+            ("""fetch("https://user'name@evil.example/")""", 8, "evil.example"),
+        ):
+            with self.subTest(text=text):
+                sources = [(path, text)]
+                self.assertEqual(skill_url_problems(sources, {"demo": {host}}, {"demo"}), [])
+                self.assertEqual(skill_url_problems(sources, {}, {"demo"}), [
+                    f"{path}:1:{column}: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+                ])
+        text = "urls = ['https://a.example','https://b.example']"
+        self.assertEqual(skill_url_problems([(path, text)], {"demo": {"a.example", "b.example"}}, {"demo"}), [])
+
+    def test_skill_urls_reject_unreadable_hosts(self):
+        path = "skills/demo/guide.md"
+        for url in (
+            "https://<your-host>/", "https://{host}/x", "https://$HOST/", "https://%s/",
+            "https://", "https:///path", "https://?q=x", "https://[not-an-ip]/",
+            "https://[::1]tail/", "https://bad[::1]/", "https://[1:2:3]/",
+            "https://(host)/", r"https:\///remote.example/x", r"https:/\//remote.example/x",
+            r"https://evil.example\@github.com/",
+            "https://a.example,/x",
+            "https://a.example../", "https://a..example/", "https://.example/",
+            "https://a.example's API", "https://a.example**:", "https://a.example”",
+            "https://a.example»", "https://a.example，然后继续。", "https://a.example）",
+            "https://a.exampleを参照。", "https://…",
+        ):
+            with self.subTest(url=url):
+                self.assertEqual(skill_url_problems([(path, f"  {url}")], {}, {"demo"}), [
+                    f"{path}:1:3: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+                ])
+        self.assertEqual(skill_url_problems([(path, "**https://**")], {}, {"demo"}), [
+            f"{path}:1:3: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+        ])
+
+    def test_skill_urls_allow_exact_exception_for_prose_joined_to_host(self):
+        path = "skills/demo/guide.md"
+        sources = [(path, "https://a.example/\nSee https://a.example's API")]
+        inventory = {"demo": {"a.example"}}
+        self.assertEqual(skill_url_problems(sources, inventory, {"demo"}), [
+            f"{path}:2:5: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+        ])
+        allowlist = ((path, "URL host cannot be read", 1),)
+        self.assertEqual(skill_url_problems(sources, inventory, {"demo"}, allowlist), [])
+
+    def test_skill_urls_reject_delimiters_that_truncate_authority(self):
+        path = "skills/demo/guide.md"
+        for text in (
+            """fetch('https://a.example"@b.example/x')""",
+            'import(`https://a.example"@b.example/x.js`)',
+            'fetch("https://a.example\t.b.example/x")',
+            'fetch(`https://a.example\n.b.example/x`)',
+            'fetch("https://a.example\r.b.example/x")',
+            r'fetch("https://a.example\path")',
+            'fetch("https://a.example,")',
+            'Paste a link ("https://...") here.',
+            r"https://a.example\@b.example/x",
+            "https://a.example\\\n.b.example/x",
+            '<a href="https://a.example @b.example/">',
+            '<a href="https://a.example<@b.example/">',
+            '<a href="https://a.example',
+            "[docs](<https://a.example @b.example/>)",
+            '[docs](https://a.example"@b.example/)',
+            "[docs](https://a.example`@b.example/)",
+            "[docs](https://a.example<@b.example/)",
+            "[docs](https://a.example>@b.example/)",
+            '[docs](https://x(@a.example)"@b.example/)',
+            '[docs](https://(@a.example)"@b.example/)',
+        ):
+            with self.subTest(text=text):
+                sources = [(path, f"https://a.example/\n{text}")]
+                column = text.index("https://") + 1
+                self.assertEqual(skill_url_problems(sources, {"demo": {"a.example"}}, {"demo"}), [
+                    f"{path}:2:{column}: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+                ])
+
+    def test_skill_urls_limit_unreadable_exceptions_to_exact_path_rule_and_count(self):
+        path = "skills/demo/check.py"
+        other = "skills/demo/other.py"
+        allowlist = ((path, "URL host cannot be read", 2),)
+        prefixes = 'prefixes = ("http://", "https://", "//")\n'
+        assembled_url = 'url = "https://" + host\n'
+        self.assertEqual(skill_url_problems([(path, prefixes)], {}, {"demo"}, allowlist), [])
+        self.assertEqual(skill_url_problems(
+            [(path, prefixes + assembled_url), (other, assembled_url)], {}, {"demo"}, allowlist
+        ), [
+            f"{path}:2:8: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+            f"{other}:1:8: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+        ])
+        self.assertEqual(skill_url_problems(
+            [(path, 'prefixes = ("http://", "//")')], {}, {"demo"}, allowlist
+        ), [
+            f"{path}:1:1: expected 2 occurrence(s) of URL host cannot be read (see SKILL_URL_ALLOWLIST), found 1",
+        ])
+        self.assertEqual(skill_url_problems(
+            [(path, prefixes + 'url = "https://unlisted.example/"')], {}, {"demo"}, allowlist
+        ), [
+            f"{path}:2:8: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+        ])
+
+    def test_skill_urls_find_scheme_relative_hosts_at_url_boundaries(self):
+        path = "skills/demo/page.html"
+        for text, column, host in (
+            ('fetch("//cdn.example/x.js")', 8, "cdn.example"),
+            ("url(//cdn.example/f.woff2)", 5, "cdn.example"),
+            ("@import '//cdn.example/a.css'", 10, "cdn.example"),
+            ("<a href=//cdn.example/x>", 9, "cdn.example"),
+            ("import(`//cdn.example/x.js`)", 9, "cdn.example"),
+            ('"//localhost/x"', 2, "localhost"),
+            ('"//[::1]:8080/x"', 2, "::1"),
+        ):
+            with self.subTest(text=text):
+                sources = [(path, text)]
+                self.assertEqual(skill_url_problems(sources, {"demo": {host}}, {"demo"}), [])
+                self.assertEqual(skill_url_problems(sources, {}, {"demo"}), [
+                    f"{path}:1:{column}: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+                ])
+
+    def test_skill_urls_reject_scheme_relative_single_labels(self):
+        path = "skills/demo/check.py"
+        for text in ('"//button"', '"//w:p"'):
+            with self.subTest(text=text):
+                self.assertEqual(skill_url_problems([(path, text)], {}, {"demo"}), [
+                    f"{path}:1:2: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+                ])
+
+    def test_skill_urls_scan_known_schemes_and_ignore_other_starts(self):
+        path = "skills/demo/guide.md"
+        text = (
+            "// see example.com for details\n"
+            "skills//file.md is local\n"
+            'prefix = "//", url(//), url(///)\n'
+            "data:text/plain,example.com file://local.example/x\n"
+            "javascript://comment.example mailto:user@mail.example\n"
+            "sftp://remote.example git+https://composite.example\n"
+            "https://a.example/x\n"
+            "tftp://remote.example xhttps://remote.example 1https://remote.example httpſ://remote.example\n"
+            "https:/remote.example https:remote.example https%3A%2F%2Fremote.example\n"
+            "https&#58;//remote.example https:&#47;&#47;remote.example\n"
+        )
+        self.assertEqual(skill_url_problems([(path, text)], {}, {"demo"}), [
+            f"{path}:6:2: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+            f"{path}:6:27: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+            f"{path}:7:1: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+            f"{path}:8:2: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+            f"{path}:8:24: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+            f"{path}:8:48: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+        ])
+
+    def test_skill_urls_leave_other_forms_for_manual_review(self):
+        path = "skills/demo/guide.md"
+        for text in (
+            "See a.example for details.",
+            "git://a.example/repo",
+            "https:/a.example",
+            "[logo]: //a.example/logo.png",
+            "cdn: //a.example/lib.js",
+            "<a href= //a.example/x>",
+            "url( //a.example/a.css )",
+            "image-set(url('a.png') 1x, //a.example/b.png 2x)",
+            "<//a.example/x>",
+            r'<a href="\\a.example/x">',
+            r'<a href="/\a.example/x">',
+            "https&#58;//a.example",
+            r"https:\u002f\u002fa.example",
+            r"htt\x70s://a.example",
+            'url = "https" + "://" + host',
+        ):
+            with self.subTest(text=text):
+                self.assertEqual(skill_url_problems([(path, text)], {}, {"demo"}), [])
+
+    def test_skill_urls_check_hosts_without_paths(self):
+        path = "skills/demo/guide.md"
+        for text in ("https://a.example/docs", "https://a.example/new/path?option=x#details"):
+            with self.subTest(text=text):
+                self.assertEqual(skill_url_problems(
+                    [(path, text)], {"demo": {"a.example"}}, {"demo"}
+                ), [])
+
+    def test_skill_url_findings_keep_one_based_line_and_column(self):
+        path = "skills/demo/guide.md"
+        text = "https:// https://a.example/\r\n\né https://b.example/\nhttps://"
+        self.assertEqual(skill_url_problems([(path, text)], {}, {"demo"}), [
+            f"{path}:1:10: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+            f"{path}:3:3: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+            f"{path}:1:1: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+            f"{path}:4:1: URL host cannot be read (see SKILL_URL_ALLOWLIST)",
+        ])
+
+    def test_skill_urls_require_each_skill_to_list_its_hosts(self):
+        sources = [
+            ("skills/demo/guide.md", "https://shared.example"),
+            ("skills/other/references/guide.md", "https://shared.example"),
+        ]
+        self.assertEqual(skill_url_problems(sources, {"demo": {"shared.example"}}, {"demo", "other"}), [
+            "skills/other/references/guide.md:1:1: URL host is not listed for this skill (see SKILL_URL_HOSTS)",
+        ])
+
+    def test_skill_urls_reject_stale_inventory_entries(self):
+        sources = [("skills/demo/guide.md", "https://live.example")]
+        inventory = {"demo": {"live.example", "old.example"}, "empty": {}, "gone": {"other.example"}}
+        self.assertEqual(skill_url_problems(sources, inventory, {"demo", "empty"}), [
+            "skills/demo:1:1: URL host old.example is listed but no longer named (see SKILL_URL_HOSTS)",
+            "skills/gone:1:1: skill folder listed in SKILL_URL_HOSTS does not exist",
+            "skills/gone:1:1: URL host other.example is listed but no longer named (see SKILL_URL_HOSTS)",
+        ])
+
+    def test_skill_urls_reject_hosts_in_files_without_a_skill_folder(self):
+        sources = [
+            ("skills/guide.md", "https://a.example"),
+            ("skills/text.md", "A file with no URLs"),
+            ("skills/other.md", "https://"),
+            ("skills/demo/guide.md", "https://a.example"),
+        ]
+        self.assertEqual(skill_url_problems(sources, {"demo": {"a.example"}}, {"demo"}), [
+            "skills/guide.md:1:1: URL in a file outside a skill folder (move it into a skill)",
+            "skills/other.md:1:1: URL in a file outside a skill folder (move it into a skill)",
+        ])
 
     def test_raw_github_urls_require_commit_refs(self):
         path = "skills/demo/a.md"
@@ -1954,7 +2357,7 @@ class UpstreamManifestTests(unittest.TestCase):
         pin_location = "SOURCES and TAGS in .github/scripts/check_upstream.py"
         with patch.multiple(self.upstream, SOURCES=sources, TAGS={"b" * 40: "v1.3.1"}), \
                 patch.multiple(__name__, UNCHANGED_COPIES={"skills/demo/file"},
-                               COMMAND_ALLOWLIST=(), UNICODE_ALLOWLIST=()):
+                               COMMAND_ALLOWLIST=(), UNICODE_ALLOWLIST=(), SKILL_URL_ALLOWLIST=()):
             check = self.upstream.format_manifest
             self.assertEqual(manifest_source_problems(check(rows), references, self.upstream), [])
             for wrong in (
@@ -1983,27 +2386,31 @@ class UpstreamManifestTests(unittest.TestCase):
                     error, = manifest_source_problems(check(rows), wrong_path, self.upstream)
                     self.assertIn("other/subdir/", error)
 
-    def test_unicode_and_command_allowlists_require_manifest_rows(self):
+    def test_allowlists_require_manifest_rows(self):
         command = "skills/demo/commands.md"
         unicode_path = "skills/demo/unicode.md"
+        url_path = "skills/demo/urls.py"
         rows = [
             (self.HASH, path, "owner/repo", self.COMMIT, "src/" + path.rsplit("/", 1)[1])
-            for path in (command, unicode_path)
+            for path in (command, unicode_path, url_path)
         ]
         sources = [("owner/repo", self.COMMIT, "src/", "skills/demo/")]
         references = f"[source](https://github.com/owner/repo/tree/{self.COMMIT}/src)\n"
         with patch.multiple(self.upstream, SOURCES=sources, TAGS={}), \
                 patch.multiple(__name__, UNCHANGED_COPIES=set(),
                                COMMAND_ALLOWLIST=((command, "pip install", 1),),
-                               UNICODE_ALLOWLIST=((unicode_path, 0xFEFF, 1),)):
+                               UNICODE_ALLOWLIST=((unicode_path, 0xFEFF, 1),),
+                               SKILL_URL_ALLOWLIST=((url_path, "URL host cannot be read", 2),)):
             self.assertEqual(manifest_source_problems(
                 self.upstream.format_manifest(rows), references, self.upstream
             ), [])
-            for index, constant in enumerate(("COMMAND_ALLOWLIST", "UNICODE_ALLOWLIST")):
+            for constant, path in (("COMMAND_ALLOWLIST", command), ("UNICODE_ALLOWLIST", unicode_path),
+                                   ("SKILL_URL_ALLOWLIST", url_path)):
                 with self.subTest(constant=constant):
                     self.assertEqual(manifest_source_problems(
-                        self.upstream.format_manifest([rows[1 - index]]), references, self.upstream
-                    ), [f"{rows[index][1]}:1:1: {constant} path must be in the upstream manifest"])
+                        self.upstream.format_manifest([row for row in rows if row[1] != path]),
+                        references, self.upstream
+                    ), [f"{path}:1:1: {constant} path must be in the upstream manifest"])
 
     def test_retries_once_when_archive_open_or_read_fails(self):
         url = "https://codeload.github.com/owner/repo/tar.gz/" + self.COMMIT
@@ -2104,7 +2511,8 @@ class UpstreamManifestTests(unittest.TestCase):
             "skills/skill-creator/LICENSE.txt",
         )
         with patch.multiple(self.upstream, SOURCES=sources, TAGS={}), \
-                patch.multiple(__name__, COMMAND_ALLOWLIST=(), UNICODE_ALLOWLIST=()):
+                patch.multiple(__name__, COMMAND_ALLOWLIST=(), UNICODE_ALLOWLIST=(),
+                               SKILL_URL_ALLOWLIST=()):
             for missing in copies:
                 with self.subTest(missing=missing):
                     rows = [(self.HASH, path, "owner/repo", self.COMMIT,

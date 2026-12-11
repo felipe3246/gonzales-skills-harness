@@ -1,7 +1,7 @@
 # Skills
 
 This page explains how skills start in each client, where clients find them,
-and what each skill needs.
+what each skill needs, and what each skill runs, fetches, sends and writes.
 
 Activation of `reflect` by name was Observed with a mock API in Claude Code and Codex. Skills are Installed in Kiro and Antigravity (installer tests), with session checks Pending. [Verification status](verification.md#skills-and-guidelines)
 
@@ -50,11 +50,249 @@ skills. Its effect on standalone skills is Pending.
 | [codebase-design](../skills/codebase-design/SKILL.md) | `DESIGN-IT-TWICE.md` needs at least three parallel subagents |
 | [research](../skills/research/SKILL.md) | Uses a research subagent and access to primary sources |
 | [diagram-design](../skills/diagram-design/SKILL.md) | Bundled checks use Python. PNG export uses Playwright and Chromium |
-| [drawio](../skills/drawio/SKILL.md) | Produces native `.drawio` files. PNG/SVG/PDF export and Mermaid conversion need the draw.io Desktop CLI. The bundled validator needs Python 3 and can use `xmllint` |
+| [drawio](../skills/drawio/SKILL.md) | Produces native `.drawio` files. PNG/SVG/PDF export, Mermaid conversion and ELK layout need the draw.io Desktop CLI. The browser link needs Node.js. The bundled validator needs Python 3 and can use `xmllint`. [URL output](../skills/drawio/references/general-diagrams.md#url-output) |
 | [skill-creator](../skills/skill-creator/SKILL.md) | Parallel evals need subagents. Packaging needs Python with PyYAML and the `present_files` tool. Description optimization requires `claude -p` |
 | [frontend-design](../skills/frontend-design/SKILL.md) | Design guidance included in basic setup |
 | [verification-planning](../skills/verification-planning/SKILL.md) | Uses `ub-mode` for implementation and delegates research when evidence is missing |
 | [ub-mode](../skills/ub-mode/SKILL.md) | Uses project checks or the [optional quality-gate programs](plugins.md#suggested-not-installed) |
+
+## What each skill runs, fetches, sends and writes
+
+This table comes from reading the bundled files. It describes what they ask
+the agent or you to do and what their scripts and pages do when run. The
+model can act beyond these instructions. Your client's permission settings,
+and its sandbox where it has one, apply to those actions.
+
+The Agent Skills specification says clients load every skill's name and
+description when a session starts. They load the `SKILL.md` body when the
+skill starts and its other files when the agent reads them.
+[Progressive disclosure](https://agentskills.io/specification#progressive-disclosure)
+
+Your client sends the loaded text to its model provider with the conversation.
+The Sends column covers other transfers. Runs also lists the skills and
+subagents a skill starts in your client. None means the files specify no action
+for that column.
+
+| Skill | Runs | Fetches | Sends | Writes |
+|---|---|---|---|---|
+| [grill-me](../skills/grill-me/SKILL.md) | Calls `grilling`. That skill may dispatch a subagent to look up a fact. [Entry point](../skills/grill-me/SKILL.md) · [Interview](../skills/grilling/SKILL.md) | None | None | None |
+| [grill-with-docs](../skills/grill-with-docs/SKILL.md) | Calls `grilling` and `domain-modeling`. That interview may dispatch a subagent to look up a fact. [Entry point](../skills/grill-with-docs/SKILL.md) · [Interview](../skills/grilling/SKILL.md) | None | None | Creates or updates the project's `GLOSSARY.md`, or a context's, as terms are settled. Later sessions read its terms. Offers decision records for real trade-offs that are hard to reverse and surprising without context. They go in `docs/adr/` or a context's `docs/adr/`. [Domain modeling](../skills/domain-modeling/SKILL.md) · [Decision record format](../skills/domain-modeling/ADR-FORMAT.md) |
+| [grilling](../skills/grilling/SKILL.md) | Dispatches a subagent when an interview question needs a fact from the environment. [Interview](../skills/grilling/SKILL.md) | None | None | None |
+| [domain-modeling](../skills/domain-modeling/SKILL.md) | None | None | None | Creates or updates the project's `GLOSSARY.md`, or a context's, as terms are settled. Later sessions read its terms. Offers decision records for real trade-offs that are hard to reverse and surprising without context. They go in `docs/adr/` or a context's `docs/adr/`. [Domain modeling](../skills/domain-modeling/SKILL.md) · [Decision record format](../skills/domain-modeling/ADR-FORMAT.md) |
+| [handoff](../skills/handoff/SKILL.md) | None | None | None | Saves a conversation summary in the operating system's temporary directory for a later agent to read. The skill tells the agent to redact sensitive information such as API keys, passwords and personal data. [Handoff](../skills/handoff/SKILL.md) |
+| [teach](../skills/teach/SKILL.md) | Opens the generated HTML lesson with a command if possible. Interactive lessons can run quizzes or tasks in the browser. [Lessons](../skills/teach/SKILL.md#lessons) · [Interactive practice](../skills/teach/SKILL.md#skills) | Looks up sources for the learning topic, mainly while `RESOURCES.md` is sparse. Prefers primary sources and experts. Looks up communities for questions that need real-world practice. Stops proposing them if the user opts out. Lessons link to sources the user can open. [Source focus](../skills/teach/SKILL.md#philosophy) · [Knowledge](../skills/teach/SKILL.md#knowledge) · [Communities](../skills/teach/SKILL.md#acquiring-wisdom) · [Resources format](../skills/teach/RESOURCES-FORMAT.md) | Web searches can send terms from the learning topic and mission to the search service used. [Source selection](../skills/teach/SKILL.md#philosophy) · [Search for gaps](../skills/teach/RESOURCES-FORMAT.md#rules) · [Mission format](../skills/teach/MISSION-FORMAT.md) | Saves `MISSION.md`, `RESOURCES.md`, `NOTES.md`, learning records, HTML lessons and references, and reusable `assets/` in the working directory. Keeps a `GLOSSARY.md` for learned terms. Mission changes need confirmation. Later sessions read these files. [Workspace](../skills/teach/SKILL.md#teaching-workspace) · [Mission](../skills/teach/SKILL.md#the-mission) · [Glossary](../skills/teach/GLOSSARY-FORMAT.md) |
+| [reflect](../skills/reflect/SKILL.md) | Runs the project's own checks after approved edits. [Review and approval](../skills/reflect/SKILL.md#5-propose-then-wait) | Consults external documentation when a proposal depends on a third-party behavior or uncertain client support. [Gather evidence](../skills/reflect/SKILL.md#1-gather-evidence) · [Choose the form](../skills/reflect/SKILL.md#3-choose-the-form-seven-choices-plus-no-change) | None | Proposes project or profile changes to `AGENTS.md` or `CLAUDE.md`, file-scoped guidance, skills, subagents, hooks, permissions or output styles. Applies approved changes. The client loads them in later sessions. Approved hooks run commands on matching events. [Forms](../skills/reflect/SKILL.md#3-choose-the-form-seven-choices-plus-no-change) · [Approval](../skills/reflect/SKILL.md#5-propose-then-wait) |
+| [codebase-design](../skills/codebase-design/SKILL.md) | Starts at least three subagents when the user wants alternative interfaces. Their briefs include project paths, coupling details, and glossary terms. [Design It Twice](../skills/codebase-design/DESIGN-IT-TWICE.md) | None | None | In a module deepening, changes project code by merging modules or adding ports and adapters, for example. Deletes the old modules' unit tests once tests at the new interface exist. [Dependency categories](../skills/codebase-design/DEEPENING.md#dependency-categories) · [Testing strategy](../skills/codebase-design/DEEPENING.md#testing-strategy-replace-dont-layer) |
+| [research](../skills/research/SKILL.md) | Briefs the collection's `researcher` or a fallback background agent with the question, scope, and starting sources. [Research workflow](../skills/research/SKILL.md) · [Researcher](../agents/researcher.md) | Looks up primary sources such as official docs, source code, specs, or first-party APIs. The topic determines the hosts. [Research workflow](../skills/research/SKILL.md) · [Researcher](../agents/researcher.md) | Web searches can send terms from the research question to the search service used. [Research workflow](../skills/research/SKILL.md) · [Researcher](../agents/researcher.md) | Saves one cited Markdown report where the project keeps research notes. If there is no convention, the agent picks a path in the project and says where. The fallback agent saves it when used. [Research workflow](../skills/research/SKILL.md) |
+| [diagram-design](../skills/diagram-design/SKILL.md) | Runs Python import and validation scripts. Uses a browser for motion checks, brand font checks, Cyrillic label widths, site onboarding or requested PNG export. [Workflow](../skills/diagram-design/SKILL.md) · [Details](#diagram-design-details) | Pages and SVGs can load Google Fonts. Site onboarding opens selected web pages. The PNG setup commands download Playwright and Chromium if the user runs them. [Template](../skills/diagram-design/assets/template.html) · [Onboarding](../skills/diagram-design/references/onboarding.md) · [Export](../skills/diagram-design/references/export.md) | Google Fonts stylesheet requests name font families and weights, which can come from the user's brand. Font downloads can reveal which scripts the labels use, such as Cyrillic. For Korean and Traditional Chinese they can also reveal which character groups the labels use. [Font selection](../skills/diagram-design/references/onboarding.md#exact-font-gate-for-brand-matched-output) · [Template](../skills/diagram-design/assets/template.html) · [Korean labels](../skills/diagram-design/references/style-guide.md#korean-labels) · [Chinese labels](../skills/diagram-design/references/style-guide.md#traditional-chinese-labels) · [Cyrillic labels](../skills/diagram-design/references/style-guide.md#cyrillic-labels) | Writes diagrams and exports. Can rewrite its skill folder's style guide, in your profile for a setup install. Later runs in any project using that copy read it when there is no valid marker. Keeps home-folder style profiles and an optional project marker for later runs. [Output](../skills/diagram-design/SKILL.md#12-output) · [Style profiles](../skills/diagram-design/references/profiles.md) · [Working copy](../skills/diagram-design/references/profiles.md#paths-and-terms) · [Details](#diagram-design-details) |
+| [drawio](../skills/drawio/SKILL.md) | Runs the local validator, draw.io Desktop for conversion, layout or export, and Node for a requested browser link. Opens the result. [Workflow](../skills/drawio/SKILL.md) · [URL output](../skills/drawio/references/general-diagrams.md#url-output) · [Details](#drawio-details) | Can consult a Mermaid reference at `raw.githubusercontent.com`. Opening a requested browser link loads the editor at `app.diagrams.net`. [Mermaid and URL output](../skills/drawio/references/general-diagrams.md) | The link carries the entire diagram in its `#create` fragment, which stays in the browser on the initial page request. The request sends editor options in its query string. The skill prints the link so the user can share it. [URL builder](../skills/drawio/references/general-diagrams.md#url-output) | Writes the `.drawio`, requested exports and any Mermaid intermediate in the working directory. Writes validator logs and the Windows/WSL `.url` shortcut in the temporary folder. The shortcut keeps the whole link after opening. [Workflow](../skills/drawio/SKILL.md) · [Validator](../skills/drawio/scripts/validate-drawio.sh) · [URL output](../skills/drawio/references/general-diagrams.md#url-output) |
+| [skill-creator](../skills/skill-creator/SKILL.md) | Runs evaluations, grading, and Python helpers. The review server opens a browser and can terminate other processes using its port. Optional optimization runs `claude -p`. [Evaluation workflow](../skills/skill-creator/references/evaluation-workflow.md) · [Review server](../skills/skill-creator/eval-viewer/generate_review.py) · [Details](#skill-creator-details) | Review pages and reports load fonts through `fonts.googleapis.com` and `fonts.gstatic.com`. The output viewer loads SheetJS from `cdn.sheetjs.com`. The agent can use MCP tools to look up docs and similar skills. [Viewer](../skills/skill-creator/eval-viewer/viewer.html) · [Query review](../skills/skill-creator/assets/eval_review.html) · [Optimization report](../skills/skill-creator/scripts/generate_report.py) · [Research](../skills/skill-creator/SKILL.md#interview-and-research) | Separate `claude -p` calls send test queries and skill descriptions to Claude Code's model provider, whichever client you use. Description rewrites send the full `SKILL.md`, failures and prior attempts. [Trigger evaluation](../skills/skill-creator/scripts/run_eval.py) · [Rewrite prompt](../skills/skill-creator/scripts/improve_description.py) · [Details](#skill-creator-details) | Writes skill files, eval workspaces, HTML reports, downloads and a `.skill` archive. Optimization writes command files that Claude Code can load. With a profile copy they usually go in `~/.claude/commands/`. From the clone, they go in the clone's `.claude/commands/`. [Writing and packaging](../skills/skill-creator/SKILL.md) · [Trigger evaluation](../skills/skill-creator/scripts/run_eval.py) · [Details](#skill-creator-details) |
+| [frontend-design](../skills/frontend-design/SKILL.md) | Takes screenshots for design review when the environment supports it. [Review](../skills/frontend-design/SKILL.md#restraint-and-self-critique) | None | None | Writes UI code for the requested design. Can capture screenshots. If there is a place for notes, records what it tried for later passes to read. The skill names no location for the notes. [Build and review](../skills/frontend-design/SKILL.md) · [Notes](../skills/frontend-design/SKILL.md#restraint-and-self-critique) |
+| [verification-planning](../skills/verification-planning/SKILL.md) | Uses project checks, delegates research if the path to evidence is unclear, and hands the checks to a `verifier` when available. Implementation follows `ub-mode`. [Verification workflow](../skills/verification-planning/SKILL.md) | Delegated research can consult official or project-specific sources. [Research step](../skills/verification-planning/SKILL.md#4-research-when-the-path-is-unknown) · [Research workflow](../skills/research/SKILL.md) | Web searches in delegated research can send terms from the research question to the search service used. [Research step](../skills/verification-planning/SKILL.md#4-research-when-the-path-is-unknown) · [Research workflow](../skills/research/SKILL.md) · [Researcher](../agents/researcher.md) | Can add support for checks before implementation. Removes temporary support after use. Asks before adding dependencies, lasting diagnostics or structural changes solely for evidence. Delegated `research` can save a report in the project. [Check support](../skills/verification-planning/SKILL.md#5-make-the-path-runnable) · [Setup](../skills/verification-planning/SKILL.md#3-create-a-verification-affordance-when-needed) · [Research workflow](../skills/research/SKILL.md) |
+| [ub-mode](../skills/ub-mode/SKILL.md) | Runs project tests and checks. Uses `crapper`, `dryer`, `mutator` or `jscpd` when available. May invoke related skills. Uses Git to commit when the user or project workflow asks, and to push when the user asks. [Coding workflow](../skills/ub-mode/SKILL.md) · [Quality gates](../skills/ub-mode/references/quality-gates.md) · [Commit and push](../skills/ub-mode/SKILL.md#commit-and-push) | When verification is unclear, `verification-planning` can delegate research. Delegated research can consult official or project-specific sources. [Related skills](../skills/ub-mode/SKILL.md#how-this-fits-other-skills) · [Research step](../skills/verification-planning/SKILL.md#4-research-when-the-path-is-unknown) | Pushes to the configured Git remote when the user asks. The default branch needs an explicit request. Web searches in delegated research can send terms from the research question to the search service used. [Commit and push](../skills/ub-mode/SKILL.md#commit-and-push) · [Related skills](../skills/ub-mode/SKILL.md#how-this-fits-other-skills) · [Research workflow](../skills/research/SKILL.md) · [Researcher](../agents/researcher.md) | Edits project code and tests. Creates or updates the project's `GLOSSARY.md`, or a context's, as terms are settled. Later sessions read its terms. Cleans up scratch. Commits locally when the user or the project workflow asks. Delegated `research` can save a report in the project. [Coding workflow](../skills/ub-mode/SKILL.md) · [Domain modeling](../skills/domain-modeling/SKILL.md) · [Research workflow](../skills/research/SKILL.md) |
+
+### Diagram design details
+
+- Before delivery, runs `python3 scripts/self_check.py`. On import, runs
+  `drawio_extract.py`, `mermaid_extract.py` or `excalidraw_extract.py` with
+  Python. Each prints a digest or writes it to a supplied `--out` path.
+  [Checklist](../skills/diagram-design/references/pre-output-checklist.md) ·
+  [Draw.io extractor](../skills/diagram-design/scripts/drawio_extract.py) ·
+  [Mermaid extractor](../skills/diagram-design/scripts/mermaid_extract.py) ·
+  [Excalidraw extractor](../skills/diagram-design/scripts/excalidraw_extract.py)
+- Writes the diagram as an HTML file. The files name no folder for it.
+  Multiple imported pages or large diagrams can produce several HTML files.
+  A requested PNG, SVG or block registry JSON goes next to the source or
+  to a supplied path. PNG export writes a temporary Python helper and runs
+  it with Playwright and Chromium. SVG export uses local text processing.
+  On macOS and Linux, the PNG dependency check shown creates or empties a
+  file named `NUL` in the current directory each time it runs.
+  On request, diagnostics check Python, Playwright and Chromium. If PNG
+  dependencies are missing, the user gets `pip install playwright` and
+  `playwright install chromium` instructions.
+  Those tools choose the download hosts and write to the Python environment
+  and browser cache.
+  [Output](../skills/diagram-design/references/output-spec.md) ·
+  [Multiple pages](../skills/diagram-design/references/import-drawio.md#multi-page-files) ·
+  [Multiple blocks](../skills/diagram-design/references/import-mermaid.md#multi-block-files) ·
+  [Image exports](../skills/diagram-design/references/export.md) ·
+  [Detection](../skills/diagram-design/references/export.md#detection) ·
+  [Registry](../skills/diagram-design/references/export-registry.md) ·
+  [Diagnostics](../skills/diagram-design/references/doctor.md)
+- A browser opening the HTML or gallery requests the stylesheet from
+  `fonts.googleapis.com` and can load the font files that stylesheet lists.
+  The SVG export adds a stylesheet import. The gallery opens local examples
+  in an iframe. Its icon page links to Tabler Icons and Simple Icons credits.
+  Motion-enabled diagrams can run inline playback code. The motion checklist
+  calls for browser verification. The pre-output checklist asks to confirm
+  brand fonts with `getComputedStyle` for each brand-matched diagram. The
+  style guide asks to measure Cyrillic sans names in the browser.
+  [Template](../skills/diagram-design/assets/template.html) ·
+  [SVG export](../skills/diagram-design/references/export.md#svg-export-procedure) ·
+  [Gallery](../skills/diagram-design/assets/index.html) ·
+  [Icon credits](../skills/diagram-design/assets/icons.html) ·
+  [Motion](../skills/diagram-design/references/animation.md) ·
+  [Checklist](../skills/diagram-design/references/pre-output-checklist.md) ·
+  [Cyrillic labels](../skills/diagram-design/references/style-guide.md#cyrillic-labels)
+- URL onboarding uses `agent-browser` or a plain fetch for the supplied site
+  and related pages. The browser can request the site's resources. The example
+  command saves `out.html` and `out.png` in the current directory. The page
+  and screenshot stay there. Onboarding previews the style-guide changes for
+  approval and asks the user to open the gallery afterwards.
+  [Onboarding](../skills/diagram-design/references/onboarding.md) ·
+  [Fetch step](../skills/diagram-design/references/onboarding.md#step-1--fetch-the-page) ·
+  [Onboarding approval](../skills/diagram-design/references/onboarding.md#step-4--preview-the-diff) ·
+  [PNG export](../skills/diagram-design/references/export.md#png-export-procedure)
+- Before onboarding overwrites a pristine guide, it saves a copy as
+  `default.md` in `~/.diagram-design/profiles/` if one is missing. The
+  first `save`, `load`, `switch` or `reset` and a project marker naming
+  `default` can also create it. The snapshot uses Bash `mkdir` for the
+  directory and has no separate approval step. `save` creates named style
+  profiles there and `update` refreshes them. Overwriting a saved style
+  profile with `save` and deleting one require confirmation.
+  [Default snapshot](../skills/diagram-design/references/profiles.md#built-in-default) ·
+  [Onboarding apply](../skills/diagram-design/references/onboarding.md#step-5--apply) ·
+  [Style profile procedures](../skills/diagram-design/references/profiles.md#verb-procedures)
+- Onboarding writes `references/style-guide.md` inside the skill folder
+  after approval. Without a controlling marker, `load`, `switch` and
+  `reset` also replace the guide. `save` adds a header when it saves the
+  markerless working copy. `update` refreshes that header when it names
+  the updated style profile. The working copy is in your profile for a
+  setup install or in `skills/diagram-design/` when run from the clone.
+  Later runs in any project using that copy read it without a valid marker
+  and skip the first-diagram style question once the guide is customized.
+  Each generation checks the optional `.diagram-design` marker and reads
+  the full style profile it resolves to. Writing or replacing the marker
+  requires explicit consent.
+  [Working copy](../skills/diagram-design/references/profiles.md#paths-and-terms) ·
+  [Style profile procedures](../skills/diagram-design/references/profiles.md#verb-procedures) ·
+  [Install paths](../README.md#what-a-run-changes-in-your-profile) ·
+  [Project links](#where-clients-look-for-skills) ·
+  [Approval and marker consent](../skills/diagram-design/references/onboarding.md#the-flow-all-methods) ·
+  [Resolution](../skills/diagram-design/references/profiles.md#2-resolve-without-a-valid-marker) ·
+  [Project marker](../skills/diagram-design/references/profiles.md#1-inspect-the-project-marker)
+
+### Draw.io details
+
+- The validator runs Bash, Python 3, `grep` and `xmllint` if installed. It uses
+  `sed` to format error output. It creates a private directory with `mktemp`
+  under `$TMPDIR` or `/tmp` for validator logs and removes it with `rm` on
+  exit. The shape lists and XML schema come from the bundle.
+  [Validator](../skills/drawio/scripts/validate-drawio.sh)
+- For Mermaid conversion, writes a `.mmd`, runs the Desktop CLI and removes
+  the intermediate. The CLI can also update a non-AWS diagram's layout in
+  place. Requested PNG, SVG and PDF exports embed the diagram XML and
+  accompany the local `.drawio` source. The skill opens the result with
+  `open`, `xdg-open` or Windows `start`, using `cmd.exe` and `wslpath` in WSL.
+  For a URL result, Node compresses the XML into the link. The Windows/WSL
+  flow saves the full link in a `.url` shortcut in the temporary folder to
+  open it. That file stays after opening.
+  [Workflow and open commands](../skills/drawio/SKILL.md) ·
+  [Mermaid and layout](../skills/drawio/references/general-diagrams.md) ·
+  [URL output](../skills/drawio/references/general-diagrams.md#url-output)
+
+### Skill creator details
+
+- For each case, it starts two subagents with the test prompt and input
+  paths. The with-skill task follows the skill under test. An old-version
+  baseline follows its snapshot. Those skills can run programs, use the
+  network and write files during evaluation.
+  It can write and run checks for assertions. It runs `aggregate_benchmark.py` and
+  starts `generate_review.py` in the background with `nohup`. The workflow
+  tells the agent to stop the server when review ends. Graders can check
+  claims against outside sources. Searches for research or grading can carry
+  terms from the task or its outputs. Blind comparison and analysis use
+  subagents when requested and write JSON results.
+  [Evaluation workflow](../skills/skill-creator/references/evaluation-workflow.md) ·
+  [Research](../skills/skill-creator/SKILL.md#interview-and-research) ·
+  [Grader](../skills/skill-creator/agents/grader.md) ·
+  [Blind comparison](../skills/skill-creator/agents/comparator.md) ·
+  [Analysis](../skills/skill-creator/agents/analyzer.md)
+- The output viewer serves prompts, outputs, grades, prior feedback and
+  benchmarks on `127.0.0.1` and opens `localhost` in the browser. Before
+  binding, it sends `SIGTERM` to every process `lsof` lists for port 3117
+  or the port given with `--port`. The port match alone selects the processes.
+  This includes programs connected to that port, such as a browser.
+  The browser posts feedback while the user types and on submission. The
+  server saves `feedback.json` in the iteration folder it serves.
+  The server can outlive the review if the stop command loses the process ID.
+  While it runs, any local program can read outputs and replace
+  `feedback.json`, which the agent reads as your review.
+  The server accepts feedback without checking which page sent the request.
+  A page open in your browser may also be able to replace that file.
+  In the static-file flow the viewer writes HTML at the supplied path, and
+  submitting feedback downloads `feedback.json`. Users can also download
+  embedded outputs. The browser runs SheetJS 0.20.3 only if the file
+  matches the pinned integrity hash. That script reads workbook outputs
+  in the page holding the evaluation data.
+  [Review server](../skills/skill-creator/eval-viewer/generate_review.py) ·
+  [Viewer](../skills/skill-creator/eval-viewer/viewer.html) ·
+  [Feedback and shutdown](../skills/skill-creator/references/evaluation-workflow.md#step-5-read-the-feedback)
+- Optional description optimization lets the user review queries in an HTML
+  page in the temporary folder, opened with `open`, and download `eval_set.json`
+  to the browser's download folder. `run_loop.py` uses `run_eval.py`,
+  `improve_description.py` and `generate_report.py`. Its `claude -p`
+  subprocesses use Claude Code's local authentication. With 20 queries and
+  the defaults, each iteration starts 60 sessions, 10 at a time, for up to
+  five iterations. The loop can make up to eight more calls for rewrites
+  and length retries. The scripts pass no tool or permission flags, so the
+  calls use the local Claude Code settings. Each session can also send what
+  Claude Code loads in its starting folder, such as instruction files.
+  Trigger tests start in the folder that holds `.claude/`. They stop once
+  they can classify the first tool call and have a 30-second timeout.
+  Each rewrite call has a 300-second timeout.
+  [Description workflow](../skills/skill-creator/references/description-optimization.md) ·
+  [Trigger evaluation](../skills/skill-creator/scripts/run_eval.py) ·
+  [Rewrite calls](../skills/skill-creator/scripts/improve_description.py) ·
+  [Optimization loop](../skills/skill-creator/scripts/run_loop.py)
+- Trigger tests pass each query and make a candidate skill name and
+  description available in a `.claude/commands/` file. The workflow asks
+  for realistic queries with details such as file paths, the user's job or
+  situation, column names and values, company names and URLs. Rewrite calls
+  pass the full instructions, descriptions, scores, failing queries and prior
+  training results. A length retry also sends the proposed rewrite.
+  [Query examples](../skills/skill-creator/references/description-optimization.md#step-1-generate-trigger-eval-queries) ·
+  [Trigger evaluation](../skills/skill-creator/scripts/run_eval.py) ·
+  [Rewrite calls](../skills/skill-creator/scripts/improve_description.py)
+- Creates or copies a skill for editing and writes its `SKILL.md` and
+  supporting files. Saves test cases under `evals/` and snapshots, outputs,
+  timing, grading and benchmark files in a sibling `<skill-name>-workspace/`.
+  [Skill files](../skills/skill-creator/SKILL.md) ·
+  [Evaluation files](../skills/skill-creator/references/evaluation-workflow.md)
+- The workflow starts optimization from the skill-creator folder. It looks
+  there and then walks up to the first folder with `.claude/`. If a profile
+  copy finds `~/.claude/` first, the files go in your profile's
+  `~/.claude/commands/`, where Claude Code loads them. Run from the clone,
+  the search stops at its tracked `.claude/`. The files go in the clone's
+  `.claude/commands/`, where Claude Code can load them in sessions opened
+  in the clone. If a profile copy finds no `.claude/`, it creates
+  `.claude/commands/` in that skill folder in your profile.
+  The default loop writes up to ten files at a time without asking. It
+  removes each file when its query ends. If a worker is killed before
+  cleanup, its file can stay where later Claude Code sessions can load it.
+  The `commands/` folder it creates stays.
+  [Working directory](../skills/skill-creator/references/description-optimization.md#step-3-run-the-optimization-loop) ·
+  [Project links](#where-clients-look-for-skills) ·
+  [Command files and cleanup](../skills/skill-creator/scripts/run_eval.py) ·
+  [Optimization loop](../skills/skill-creator/scripts/run_loop.py)
+- By default, optimization writes and opens a live HTML report in the OS
+  temporary directory. The report keeps the queries and evaluated
+  descriptions. Both the report and the query review page stay after the
+  run. Optimization can also write JSON results, HTML reports and rewrite
+  transcripts to a supplied results directory. The agent applies the selected
+  description to `SKILL.md`.
+  [Reports](../skills/skill-creator/scripts/run_loop.py) ·
+  [Transcripts](../skills/skill-creator/scripts/improve_description.py) ·
+  [Applying the description](../skills/skill-creator/references/description-optimization.md#step-4-apply-the-result) ·
+  [Query review](../skills/skill-creator/references/description-optimization.md#step-2-review-with-user)
+- When `present_files` is available, packaging uses `package_skill.py`
+  and `quick_validate.py` and presents the archive to the user. The archive
+  goes in the skill-creator folder or in a supplied output directory.
+  For a setup install, that skill folder is in your profile. The Python
+  helpers can also write bytecode to `scripts/__pycache__/` there.
+  [Packaging workflow](../skills/skill-creator/SKILL.md#package-and-present-only-if-present_files-tool-is-available) ·
+  [Packager](../skills/skill-creator/scripts/package_skill.py) ·
+  [Optimization loop](../skills/skill-creator/scripts/run_loop.py)
 
 ## The grill skills
 
