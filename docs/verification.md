@@ -501,6 +501,10 @@ temporary directories.
   guidelines block, four subagents byte-identical to the committed project
   projections, and the profile hooks. The hook scripts match `hooks/`. A
   second run leaves every file's content, mode and `mtime` unchanged.
+  `tests/test_setup.py` checks one marker pair in each client's guidelines
+  file, the full text of a fixture without a final newline in all four
+  destinations, and the full current `guidelines/AGENTS.md` in the Codex
+  block. The current source includes the `TEAMS.md` instruction.
 - `--dry-run` changes nothing in the profile, writes no `__pycache__` in the
   checkout and calls no vendor CLI, even with `--with-plugins`. It reports
   the same per-file decisions and refusals as a real run.
@@ -558,6 +562,24 @@ what the support matrix above tracks.
 The `python3` and Perl helpers were tested on macOS. The util-linux `flock`
 call (`flock -n -E 75 9`) was tested only with a stand-in,
 because macOS does not ship it.
+
+At `35082b5`, `./setup.sh --all --no-plugins` ran in an empty test profile
+with `env -i`, `HOME` set to the physical profile path, `PATH` set and
+stdin from `/dev/null`. It exited 0, printed `+ guidelines: instalado`
+for each client and left `.t3` absent. All four files contained the full
+`guidelines/AGENTS.md` text, including the `TEAMS.md` instruction.
+
+| Client | Guidelines file relative to the profile |
+|---|---|
+| Claude Code | `.claude/rules/project-guidelines.md` |
+| Codex | `.codex/AGENTS.md` |
+| Kiro | `.kiro/steering/project-guidelines.md` |
+| Antigravity | `.gemini/AGENTS.md` |
+
+After creating `.t3/userdata/settings.json` and `.t3/userdata/sentinel.txt`,
+the same command exited 0 and printed
+`= guidelines (já instalado, sem mudanças)` for each client. Both files
+stayed byte-identical, and the `.t3` directory listing was unchanged.
 
 ### Project instructions and rules
 
