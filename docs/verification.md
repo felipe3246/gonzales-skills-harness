@@ -43,14 +43,6 @@ Each cell separates three claims: the client **finds** the file
 Kiro and Antigravity sessions are reserved for manual checks by the repository
 owner.
 
-**Guideline for project team charters.** Installed. In a temporary profile,
-`./setup.sh --all --no-plugins` placed the conditional `TEAMS.md` reference
-in all four clients' guidelines. The run created no `.t3` directory. A rerun
-with an existing `.t3/userdata/settings.json` preserved the directory contents.
-Pending in each client: request a delegation without naming the file and
-check that the lead agent reads the project charter and passes the acceptance
-criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
-
 See the references page for [license terms that still need confirmation](references.md#terms-still-unconfirmed).
 
 ### Claude Code
@@ -70,6 +62,9 @@ See the references page for [license terms that still need confirmation](referen
   model follows the guidelines, the `reflect` body started by name, the unattended
   appendix and the installed `researcher` prompt.
   [Profile acceptance](#skills-and-guidelines)
+- **Guidelines.** Pending. Request a delegation without naming `TEAMS.md` and
+  check that the lead agent reads the project charter and passes the acceptance
+  criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 - **Skills.** Pending. Check the reflection and approval workflow of `reflect`
   with a real model.
 - **Skills.** Pending. Observe a skill starting by request when the model selects
@@ -114,6 +109,9 @@ See the references page for [license terms that still need confirmation](referen
   model follows the guidelines, the `reflect` body started by name, the unattended
   appendix and the installed `researcher` prompt.
   [Profile acceptance](#skills-and-guidelines)
+- **Guidelines.** Pending. Request a delegation without naming `TEAMS.md` and
+  check that the lead agent reads the project charter and passes the acceptance
+  criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 - **Skills.** Pending. Check the reflection and approval workflow of `reflect`
   with a real model.
 - **Skills.** Pending. Observe a skill starting by request when the model selects
@@ -157,6 +155,9 @@ See the references page for [license terms that still need confirmation](referen
   always-included steering, so opening the project may also load
   `guidelines/AGENTS.md` alongside the profile copy. Pending. Check this in a
   session.
+- **Guidelines.** Pending. Request a delegation without naming `TEAMS.md` and
+  check that the lead agent reads the project charter and passes the acceptance
+  criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 - **Skills.** Pending. In signed-in V3 chat, check discovery, activation and
   whether `reflect` starts only by name. [Skill checks](#skills-and-guidelines)
 - **Skills and rules.** Pending. In signed-in V3 chat, confirm the project and
@@ -210,6 +211,9 @@ See the references page for [license terms that still need confirmation](referen
   Interactive checks on matching and non-matching files are Pending.
 - **Guidelines.** Installed by the automated tests. Discovery, activation and
   effect in a session are Pending.
+- **Guidelines.** Pending. Request a delegation without naming `TEAMS.md` and
+  check that the lead agent reads the project charter and passes the acceptance
+  criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 - **Skills.** Pending. Check chat activation and whether `reflect` starts only by
   name for both standalone and plugin skills.
   [Skill checks](#skills-and-guidelines)

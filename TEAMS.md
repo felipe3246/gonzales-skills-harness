@@ -17,8 +17,8 @@ client's native subagents or with T3 Code.
 | `verifier` | Check the behavior of a specific revision or diff. Preserve the files under review. | Commands and results. For failures, include steps to reproduce and the expected and actual behavior. |
 
 Name the role and the files it may edit in the brief, even if the user
-has already selected a model. Use the permissions available in the
-session. [Subagent definitions and permissions](docs/subagents.md)
+has already selected a model. Stay within the session's permissions.
+[Subagent definitions and permissions](docs/subagents.md)
 
 ## Delegation brief
 
@@ -35,9 +35,9 @@ DO NOT      Specify write limits and actions outside the task.
 RETURN      Describe the deliverable, evidence and open questions to report.
 ```
 
-For implementation or code verification, include the `ub-mode` contract
-when the child receives only the brief. The native `coding-worker` and
-`verifier` already carry it in their prompts. Ask each child to remove the
+For implementation or code verification, put the `ub-mode` contract in
+the brief unless the child is the native `coding-worker` or `verifier`,
+which carry it in their prompts. Ask each child to remove the
 temporary files it creates and confirm cleanup when it returns.
 [Coding guidelines](guidelines/AGENTS.md)
 
@@ -52,4 +52,4 @@ temporary files it creates and confirm cleanup when it returns.
   combined change. If progress depends on a decision, give the user the
   failing check or the requirement that needs clarification.
 - Return the combined diff, verification results and outstanding questions.
-  Commit and push when the user asks. [Project instructions](AGENTS.md)
+  Commit and push only when the user asks. [Project instructions](AGENTS.md#commits-and-pull-requests)

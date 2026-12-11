@@ -265,7 +265,7 @@ For a first setup, start with [Install](#install).
 | See how skills start, what they need and what they run, fetch, send and write | [Skills](docs/skills.md) |
 | Read the coding principles and see how setup installs them | [Guidelines](docs/guidelines.md) |
 | Choose a subagent and see how each client loads it | [Subagents](docs/subagents.md) |
-| Use T3 Code (optional) to share MCP servers across harnesses and delegate work | [Using T3 Code](docs/t3-code.md) · [Team charter](TEAMS.md) |
+| Use T3 Code (optional) to share MCP servers across clients and delegate work | [Using T3 Code](docs/t3-code.md) · [Team charter](TEAMS.md) |
 | See what each hook does and how to turn it off | [Hooks](docs/hooks.md) |
 | Look up hook settings, decision formats and exit codes | [Hooks reference](hooks/README.md) |
 | Install catalog plugins or find optional checks and manual installs | [Plugins](docs/plugins.md) · [Suggested, not installed](docs/plugins.md#suggested-not-installed) |
@@ -291,9 +291,7 @@ of this collection. Third-party materials retain their original terms,
 including content used in adaptations. Recommended plugins and MCP servers
 are subject to their providers’ licenses and applicable terms of use,
 including when this harness helps install or configure them. See
-[References and credits](docs/references.md) for sources and notices.
-
-[Skill sources and licenses](docs/references.md#bundled-materials)
+[References and credits](docs/references.md) for sources and notices. [Skill sources and licenses](docs/references.md#bundled-materials)
 
 Felipe Gonzales originally imported material from Fabio Akita's `my-skills`
 for personal use. Permission to redistribute Akita's material in
