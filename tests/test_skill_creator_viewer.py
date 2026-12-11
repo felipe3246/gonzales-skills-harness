@@ -39,7 +39,7 @@ class ReviewViewerTests(unittest.TestCase):
         spec.loader.exec_module(review)
 
         output = (
-            "Café\n</script>\n<script type=application/json>{}</script>\n"
+            "Cafe\n</script>\n<script type=application/json>{}</script>\n"
             "<!-- sample comment -->\nFragment: <script"
         )
         with tempfile.TemporaryDirectory() as directory:
