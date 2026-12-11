@@ -1,7 +1,8 @@
 # Contributing
 
 This guide explains how to report a problem, send a pull request, add a
-skill, review an upstream update, use the project vocabulary and run the checks.
+skill, review an upstream update, use the project vocabulary, run the checks
+and publish a release.
 
 ## Issues and pull requests
 
@@ -283,6 +284,40 @@ check, including a dry run, create a test profile with `mktemp -d`. Run
 From the clone root, run the check with only that `HOME` and your `PATH` in
 the environment (`env -i`) and with input from `/dev/null`. Remove the test
 profile afterward.
+
+## Publish a release
+
+Enable immutable releases in the repository settings before publishing
+`v1.0.0`, the first release. Start from a commit on `main` whose required
+checks passed.
+[Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases) ·
+[Required checks](#run-the-checks)
+
+Use `vMAJOR.MINOR.PATCH` tags for final releases only.
+
+- **MAJOR.** People who installed must act after a change such as a skill removal or rename or a new install layout.
+- **MINOR.** Additions.
+- **PATCH.** Fixes and documentation.
+
+From the clone, set `tag` to the new tag, `commit` to the full SHA of the
+checked commit and `notes` to the path to the release notes.
+
+```sh
+gh release create "$tag" --target "$commit" --title "$tag" --notes-file "$notes"
+gh release verify "$tag"
+```
+
+The first command tags that commit and publishes the release. GitHub
+labels the latest release by semantic version when the choice is automatic.
+[Create a release](https://cli.github.com/manual/gh_release_create) ·
+[Verify a release](https://cli.github.com/manual/gh_release_verify)
+
+GitHub locks the tag to its commit and keeps the tag and attached files
+from being deleted while the release exists. The attached files cannot be
+changed. You can still edit the title and notes. Deleting the release lets
+you delete the tag. A published tag name can never be reused. Fix a mistake
+with a new PATCH release.
+[Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
 
 ## License contributions
 

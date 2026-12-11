@@ -90,6 +90,7 @@ PROTECTED = {
     "CONTRIBUTING.md": (
         "## Review an upstream update",
         "## Run the checks",
+        "## Publish a release",
     ),
 }
 

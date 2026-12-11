@@ -2,11 +2,20 @@
 
 This is a personal project.
 
-## Supported branch
+## Supported release
 
-The supported branch is `main`. The project has no tagged releases.
-Install and update from a clone of `main`.
+The latest release is supported. `main` holds work for the next release.
 [Install](README.md#install) · [Update](README.md#update)
+
+An immutable release has an attestation recording its tag, commit SHA and
+release assets. Replace `TAG` with the release tag to check the attestation.
+
+```sh
+gh release verify TAG -R felipe3246/gonzales-skills-harness
+```
+
+[Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases) ·
+[Verify a release](https://cli.github.com/manual/gh_release_verify)
 
 ## Report privately
 
@@ -29,18 +38,18 @@ channel. Keep the details of the problem for that channel.
 
 When a report about a bundled skill is confirmed, the fix is a pull request
 that removes the skill from `skills/` or returns it to its last reviewed
-version. The pull request says why.
+version. The pull request says why. The fix ships in a new release.
 
-When the fix removes a skill, run `git pull` in your clone. Until you do,
-`./setup.sh` can reinstall the skill. A client opening that clone as a
-project can still load the skill. A skill removed from `skills/` stays in
-your profile when you run setup again. Delete that skill's `<name>/` folder
-from each client's skills folder where you installed it, such as
+When the fix removes a skill, update your clone to the new release. Until
+you do, `./setup.sh` can reinstall the skill. A client opening that clone
+as a project can still load the skill. A skill removed from `skills/` stays
+in your profile when you run setup again. Delete that skill's `<name>/`
+folder from each client's skills folder where you installed it, such as
 `~/.claude/skills/<name>/`.
 [Skills folders](README.md#what-a-run-changes-in-your-profile) · [Update](README.md#update)
 
-When the fix restores the last reviewed version, run `git pull` in your
-clone and run `./setup.sh` again with the same options to replace the
+When the fix restores the last reviewed version, update your clone to the
+new release and run `./setup.sh` again with the same options to replace the
 changed managed copy. [Update](README.md#update)
 
 ## Client and upstream issues

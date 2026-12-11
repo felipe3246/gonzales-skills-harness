@@ -253,6 +253,10 @@ See the references page for [license terms that still need confirmation](referen
 
 - **GitHub Actions.** Pending. Confirm a scheduled run and a manual run of
   the upstream workflow. [Hosted workflow runs](#hosted-workflow-runs)
+- **Releases.** Pending. After `v1.0.0` is published with immutable releases
+  enabled, confirm that `gh release verify v1.0.0` accepts it and the tag
+  resolves to the released commit.
+  [Release procedure](../CONTRIBUTING.md#publish-a-release)
 - **Hooks.** Pending. Run the last-client uninstall once in a disposable
   account and confirm the cleanup line and the removed folder. The tests
   replace the account-home lookup, so the cleanup has not run against a
