@@ -38,7 +38,10 @@ class ReviewViewerTests(unittest.TestCase):
         review = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(review)
 
-        output = "Café\n</script>\n<!-- sample comment -->\nFragment: <script"
+        output = (
+            "Café\n</script>\n<script type=application/json>{}</script>\n"
+            "<!-- sample comment -->\nFragment: <script"
+        )
         with tempfile.TemporaryDirectory() as directory:
             workspace = Path(directory)
             outputs = workspace / "run" / "outputs"
