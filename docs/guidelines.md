@@ -18,7 +18,7 @@ skills cannot override the guidelines. They instruct agents to clean up
 temporary work before reporting completion and to pass that instruction to any
 subagents they spawn. Before delegating, they tell agents to read a root
 `TEAMS.md` when the project has one and to put its path and the relevant
-decisions in each brief. [Team charter](t3-code.md#write-a-project-team-charter)
+decisions in each brief. [Team charter](t3-code.md#write-a-project-team-charter) ·
 [Guidelines sources](references.md#multicas-karpathy-inspired-guidelines) ·
 [`ub-mode` source](references.md#robert-c-martins-ub-mode)
 
