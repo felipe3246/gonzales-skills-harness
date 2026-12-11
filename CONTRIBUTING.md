@@ -210,6 +210,14 @@ The workflows run these checks on every pull request and on pushes to
   after 60 days without repository activity. To re-enable this one, select
   it on the **Actions** tab and click **Enable workflow**. [GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows#enabling-a-workflow)
 
+The `require-ci` ruleset requires the six GitHub Actions CI checks by name
+on `main`. Update the ruleset in the repository settings when you rename a
+job or a matrix leg or change the matrix. A missing required check blocks
+merges. Code scanning runs from the repository settings through CodeQL
+default setup without a workflow file. Push protection rejects a push
+containing a detected secret, including one in a test fixture.
+[Repository settings](docs/verification.md#repository-settings)
+
 The offline workflow policy checks action pins, triggers, permissions,
 inherited secrets and checkout credentials, and zizmor checks for injection
 in `run:` steps in the lint job.

@@ -251,8 +251,7 @@ See the references page for [license terms that still need confirmation](referen
 
 ### No specific client
 
-- **GitHub Actions.** Pending. After the workflows reach the default branch,
-  confirm a run on a push to `main`, and a scheduled and a manual run of
+- **GitHub Actions.** Pending. Confirm a scheduled run and a manual run of
   the upstream workflow. [Hosted workflow runs](#hosted-workflow-runs)
 - **Hooks.** Pending. Run the last-client uninstall once in a disposable
   account and confirm the cleanup line and the removed folder. The tests
@@ -603,6 +602,27 @@ The logs of the earlier runs, at `0bac05f` and at `d7f8233` (run
 48287350993), show `/bin/bash` 3.2.57 on both macOS runners, no skipped
 test in the `macos-latest` leg and three skipped tests in the
 `macos-15-intel` leg.
+
+The GitHub API check on December 11, 2026 showed two CI runs started by
+pushes of merge commits to `main`. Both passed `tests (macos-latest, 3.x)`,
+`tests (macos-15-intel, 3.9)`, `tests (ubuntu-24.04, 3.x)`,
+`tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`.
+[Run 48319392514 at `b9d82a2`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48319392514) ·
+[Run 48787382836 at `525fe38`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48787382836)
+
+### Repository settings
+
+The GitHub API reported these settings on December 11, 2026.
+
+- Private vulnerability reporting is enabled.
+- Secret scanning and push protection are enabled.
+- Code scanning uses CodeQL default setup for `actions` and `python` with
+  the default query suite and a weekly schedule. The first analysis passed
+  for both languages.
+  [Run 48787502383 at `525fe38`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48787502383)
+- The `require-ci` ruleset is active on the default branch and has no
+  bypass actor. It requires the six CI checks by name from GitHub Actions.
+  [Hosted workflow runs](#hosted-workflow-runs)
 
 ## Earlier runs
 
