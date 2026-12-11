@@ -212,12 +212,19 @@ edits are.
 - If your edits are checked out, run `git checkout -b my-skill-edits`.
 - If you already ran the README's checkout and left commits on `main`,
   run `git checkout -b my-skill-edits main`.
-- If you left a detached commit, set `commit` to the SHA Git printed when
-  you left it and run `git checkout -b my-skill-edits "$commit"`.
+- If you left a detached commit, set `commit` to the SHA in Git's
+  `git branch <new-branch-name> <SHA>` hint and run
+  `git checkout -b my-skill-edits "$commit"`. `git reflog` shows the SHA
+  again.
+
+If `my-skill-edits` already exists and you are not on it, run
+`git checkout my-skill-edits`. If Git refuses because of uncommitted edits,
+run `git stash`, repeat the checkout, then run `git stash pop`.
 
 With your branch checked out, stage and commit any uncommitted edits. For
 an edit to `diagram-design`, use these commands. Staging the folder includes
-files you added. Replace `diagram-design` with the skill you edited.
+files you added. Replace `skills/diagram-design` with every folder you
+changed, separated by spaces. `git status` lists them.
 
 ```bash
 git add skills/diagram-design &&
@@ -238,4 +245,9 @@ with `git add`, then run `git rebase --continue`. Run `git rebase --abort`
 to return to the branch as it was before the rebase. `git rebase --skip`
 drops your conflicting commit.
 
-After the rebase succeeds, run `./setup.sh` again with the same options.
+After the rebase succeeds, open a file you edited and confirm that your
+change is there. If it is not, the branch started from the wrong place.
+Run `git checkout -B my-skill-edits <start>` with the right start from the
+list above, then repeat the rebase.
+
+Then run `./setup.sh` again with the same options.

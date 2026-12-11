@@ -288,11 +288,11 @@ profile afterward.
 ## Publish a release
 
 This repository has immutable releases enabled. Before publishing, run
-this command and check that it reports `"enabled":true`.
+this command and check that it prints `true`.
 [Repository settings](docs/verification.md#repository-settings)
 
 ```sh
-gh api repos/felipe3246/gonzales-skills-harness/immutable-releases
+gh api repos/felipe3246/gonzales-skills-harness/immutable-releases --jq .enabled
 ```
 
 Use `vMAJOR.MINOR.PATCH` tags for final releases only.
@@ -324,18 +324,21 @@ the release exists and its name can never be reused.
 
    ```sh
    test "${tag:?set tag first}" = "$(printf '%s\n' "$tag" |
-     grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$')" &&
+     grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')" &&
    git ls-remote --exit-code --tags origin "refs/tags/$tag"
+   echo "exit $?"
    ```
 
-   The format check must exit 0. `git ls-remote` must print nothing and
-   exit 2.
+   The block must print only `exit 2`. `exit 1` means that `tag` is not a
+   release tag such as `v1.2.3`. A printed ref and `exit 0` mean that the
+   tag already exists on `origin`.
 3. Set `commit` to the full SHA of the commit to release. Confirm that it
    is on `main` and that its required checks passed.
 
    ```sh
    git fetch origin refs/heads/main &&
-   git merge-base --is-ancestor "${commit:?set commit first}" FETCH_HEAD &&
+   test "${commit:?set commit first}" = "$(git rev-parse --verify --quiet "${commit}^{commit}")" &&
+   git merge-base --is-ancestor "$commit" FETCH_HEAD &&
    if [ -n "${latest?run step 1 first}" ]; then
      git merge-base --is-ancestor "refs/tags/$latest" "$commit" &&
      ! git merge-base --is-ancestor "$commit" "refs/tags/$latest"
@@ -343,8 +346,9 @@ the release exists and its name can never be reused.
    gh run list --commit "$commit" --workflow ci.yml -R felipe3246/gonzales-skills-harness
    ```
 
-   The block must exit 0. For a later release, the commit must descend
-   from the latest release commit and differ from it. The first release
+   The block must exit 0. It fails when `commit` is not a full SHA. For a
+   later release, the commit must descend from the latest release commit
+   and differ from it. The first release
    skips that check.
    The run list must show a completed push run on `main` with a `success`
    conclusion.
@@ -355,7 +359,7 @@ the release exists and its name can never be reused.
 
    ```sh
    gh release create "${tag:?set tag first}" --target "${commit:?set commit first}" \
-     --title "$tag" --notes-file "$notes" -R felipe3246/gonzales-skills-harness
+     --title "$tag" --notes-file "${notes:?set notes first}" -R felipe3246/gonzales-skills-harness
    ```
 
    The command must exit 0.
