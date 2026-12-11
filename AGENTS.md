@@ -89,6 +89,9 @@ observed and what is Pending: [docs/verification.md](docs/verification.md).
   messages or PR descriptions in this repository. Human co-authors are fine.
 - Commit and push only when asked. Never push to the default branch (`main`)
   unless the user explicitly asks for it (same rule as `skills/ub-mode`).
+- Create a tag or publish a release only when the user asks. A published
+  tag name can never be reused.
+  [Release procedure](CONTRIBUTING.md#publish-a-release)
 - Each commit says why, what changed and how it was proven.
 
 ## `CLAUDE.md` coexistence

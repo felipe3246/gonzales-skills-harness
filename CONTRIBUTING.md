@@ -1,7 +1,8 @@
 # Contributing
 
 This guide explains how to report a problem, send a pull request, add a
-skill, review an upstream update, use the project vocabulary and run the checks.
+skill, review an upstream update, use the project vocabulary, run the checks
+and publish a release.
 
 ## Issues and pull requests
 
@@ -210,6 +211,14 @@ The workflows run these checks on every pull request and on pushes to
   after 60 days without repository activity. To re-enable this one, select
   it on the **Actions** tab and click **Enable workflow**. [GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows#enabling-a-workflow)
 
+The `require-ci` ruleset requires the six GitHub Actions CI checks by name
+on `main`. Update the ruleset in the repository settings when you rename a
+job or a matrix leg or change the matrix. A missing required check blocks
+merges. Code scanning runs from the repository settings through CodeQL
+default setup without a workflow file. Push protection rejects a push
+containing a detected secret, including one in a test fixture.
+[Repository settings](docs/verification.md#repository-settings)
+
 The offline workflow policy checks action pins, triggers, permissions,
 inherited secrets and checkout credentials, and zizmor checks for injection
 in `run:` steps in the lint job.
@@ -275,6 +284,103 @@ check, including a dry run, create a test profile with `mktemp -d`. Run
 From the clone root, run the check with only that `HOME` and your `PATH` in
 the environment (`env -i`) and with input from `/dev/null`. Remove the test
 profile afterward.
+
+## Publish a release
+
+This repository has immutable releases enabled. Before publishing, run
+this command and check that it prints `true`.
+[Repository settings](docs/verification.md#repository-settings)
+
+```sh
+gh api repos/felipe3246/gonzales-skills-harness/immutable-releases --jq .enabled
+```
+
+Use `vMAJOR.MINOR.PATCH` tags for final releases only.
+
+- **MAJOR.** People who installed must act after a change such as a skill removal or rename or a new install layout.
+- **MINOR.** Additions.
+- **PATCH.** Fixes and documentation.
+
+Publishing is irreversible because the tag stays locked to its commit while
+the release exists and its name can never be reused.
+
+1. In a clone with this repository as `origin`, fetch tags and print the
+   latest release tag on `origin`. Keep `latest` in the same shell for
+   the remaining steps.
+
+   ```sh
+   git fetch --tags origin &&
+   remote_tags=$(git ls-remote --tags --refs --sort=-version:refname origin) &&
+   latest=$(printf '%s\n' "$remote_tags" | cut -f 2 | cut -d / -f 3- |
+     grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$') &&
+   printf '%s\n' "$latest"
+   ```
+
+   Both Git commands must succeed. If `origin` has no release tag, the block
+   prints nothing and exits 1. Set `tag` to `v1.0.0` for the first release.
+   For later releases, set `tag` to the new tag and confirm it is one MAJOR,
+   MINOR or PATCH step after the printed tag.
+2. Confirm that `tag` matches the release format and is available on `origin`.
+
+   ```sh
+   test "${tag:?set tag first}" = "$(printf '%s\n' "$tag" |
+     grep -E '^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$')" &&
+   git ls-remote --exit-code --tags origin "refs/tags/$tag"
+   echo "exit $?"
+   ```
+
+   The block must print only `exit 2`. `exit 1` means that `tag` is not a
+   release tag such as `v1.2.3`. A printed ref and `exit 0` mean that the
+   tag already exists on `origin`.
+3. Set `commit` to the full SHA of the commit to release. Confirm that it
+   is on `main` and that its required checks passed.
+
+   ```sh
+   git fetch origin refs/heads/main &&
+   test "${commit:?set commit first}" = "$(git rev-parse --verify --quiet "${commit}^{commit}")" &&
+   git merge-base --is-ancestor "$commit" FETCH_HEAD &&
+   if [ -n "${latest?run step 1 first}" ]; then
+     git merge-base --is-ancestor "refs/tags/$latest" "$commit" &&
+     ! git merge-base --is-ancestor "$commit" "refs/tags/$latest"
+   fi &&
+   gh run list --commit "$commit" --workflow ci.yml -R felipe3246/gonzales-skills-harness
+   ```
+
+   The block must exit 0. It fails when `commit` is not a full SHA. For a
+   later release, the commit must descend from the latest release commit
+   and differ from it. The first release
+   skips that check.
+   The run list must show a completed push run on `main` with a `success`
+   conclusion.
+   [Required checks](#run-the-checks) · [List workflow runs](https://cli.github.com/manual/gh_run_list)
+4. Write release notes that say what changed and, for a MAJOR release,
+   what people who installed must do. Set `notes` to the path to that file
+   and publish.
+
+   ```sh
+   gh release create "${tag:?set tag first}" --target "${commit:?set commit first}" \
+     --title "$tag" --notes-file "${notes:?set notes first}" -R felipe3246/gonzales-skills-harness
+   ```
+
+   The command must exit 0.
+   [Create a release](https://cli.github.com/manual/gh_release_create)
+5. Confirm that the first command prints `$commit` for the tag and that
+   the second succeeds.
+
+   ```sh
+   git ls-remote origin "refs/tags/${tag:?set tag first}" &&
+   gh release verify "$tag" -R felipe3246/gonzales-skills-harness
+   ```
+
+   [Verify a release](https://cli.github.com/manual/gh_release_verify)
+
+GitHub prevents deletion of the tag and attached files while the release
+exists. The attached files cannot be changed. You can still edit the title
+and notes. Deleting the release lets you delete the tag. Fix mistakes in the
+released files with a new PATCH release. A tag published with an incorrect
+higher version can only be superseded by a higher version because clones
+that already fetched it keep choosing it.
+[Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
 
 ## License contributions
 

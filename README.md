@@ -142,9 +142,19 @@ Codex (Git guard).
 
 [All requirements](docs/installer.md)
 
+Install from the latest release.
+[Release notes](https://github.com/felipe3246/gonzales-skills-harness/releases)
+
 ```bash
-git clone https://github.com/felipe3246/gonzales-skills-harness.git
-cd gonzales-skills-harness
+git clone https://github.com/felipe3246/gonzales-skills-harness.git &&
+cd gonzales-skills-harness &&
+git checkout --detach "refs/tags/$(git tag --list 'v*' --sort=-version:refname |
+  grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')"
+```
+
+Git leaves the clone in detached HEAD state at the release commit.
+
+```bash
 ./setup.sh --claude --dry-run
 ./setup.sh --claude
 ```
@@ -188,11 +198,23 @@ skills, guidelines and subagents are removed by hand. [Uninstall](#uninstall)
 
 ## Update
 
-Run `git pull` in the clone, then run `./setup.sh` again with the same
-options to apply changes from `skills/`, `guidelines/`, `agents/` and `hooks/`.
+If you changed files in the clone, follow
+[Keep edits across releases](docs/installer.md#keep-edits-across-releases).
+For a clone with no edits, fetch tags and check out the latest release.
+
+```bash
+git fetch --tags origin &&
+git checkout --detach "refs/tags/$(git tag --list 'v*' --sort=-version:refname |
+  grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')"
+```
+
+A clone made before the first release follows `main` and moves to the
+latest release with these same commands. Then run `./setup.sh` again with
+the same options to apply changes from `skills/`, `guidelines/`, `agents/`
+and `hooks/`.
 
 - Setup replaces changed managed skill copies in full, including files you
-  added inside them. Make your edits in the clone's `skills/<name>/`.
+  added inside them. Keep edits to `skills/<name>/` on your own branch.
 - Everything outside the guidelines markers stays, along with `.bak-*` folders.
 - A skill removed or renamed in `skills/` stays in your profile until you
   delete its folder. For selected clients, setup removes managed subagent
@@ -251,7 +273,7 @@ For a first setup, start with [Install](#install).
 | Check the evidence and see what still needs a run | [Verification](docs/verification.md) |
 | Use Claude Code output styles, append `guidelines/unattended-append.md` for one run, or set model and effort per client | [Steering modes](docs/steering-modes.md) |
 | Find upstream sources, licenses and notices | [References and credits](docs/references.md) |
-| Report a problem, send a pull request, add a skill, review an upstream update, look up the vocabulary or run the checks | [Contributing guide](CONTRIBUTING.md) · [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) |
+| Report a problem, send a pull request, add a skill, review an upstream update, look up the vocabulary, run the checks or publish a release | [Contributing guide](CONTRIBUTING.md) · [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) · [Publish a release](CONTRIBUTING.md#publish-a-release) |
 
 ## Contributing
 

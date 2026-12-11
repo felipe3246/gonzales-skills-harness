@@ -12,6 +12,9 @@ Usage:
 No dependencies beyond the Python stdlib are required.
 """
 
+# Modified from Anthropic's Skill Creator for Gonzales Skills and Harness.
+# Escape embedded JSON so evaluation output stays inside the script element.
+
 import argparse
 import base64
 import json
@@ -276,7 +279,7 @@ def generate_html(
     if benchmark:
         embedded["benchmark"] = benchmark
 
-    data_json = json.dumps(embedded)
+    data_json = json.dumps(embedded).replace("<", "\\u003c")
 
     return template.replace("/*__EMBEDDED_DATA__*/", f"const EMBEDDED_DATA = {data_json};")
 

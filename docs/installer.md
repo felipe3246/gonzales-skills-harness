@@ -193,3 +193,61 @@ Use `--with-plugins` in a dry run to see the plugin commands without signing in.
 
 Follow the steps in the README:
 [Update](../README.md#update) · [Uninstall](../README.md#uninstall)
+
+For a clone whose `origin` is a fork, use
+`git fetch --tags https://github.com/felipe3246/gonzales-skills-harness.git`
+because fetching the fork's tags can leave the update on an older release
+even when the command exits 0.
+
+### Keep edits across releases
+
+Use the rebase below for this update and every later update. The README's
+checkout leaves your branch, so running `./setup.sh` after that checkout
+installs the release without your committed edits.
+[Update](../README.md#update)
+
+If you need to create `my-skill-edits`, choose one command for where your
+edits are.
+
+- If your edits are checked out, run `git checkout -b my-skill-edits`.
+- If you already ran the README's checkout and left commits on `main`,
+  run `git checkout -b my-skill-edits main`.
+- If you left a detached commit, set `commit` to the SHA in Git's
+  `git branch <new-branch-name> <SHA>` hint and run
+  `git checkout -b my-skill-edits "$commit"`. `git reflog` shows the SHA
+  again.
+
+If `my-skill-edits` already exists and you are not on it, run
+`git checkout my-skill-edits`. If Git refuses because of uncommitted edits,
+run `git stash`, repeat the checkout, then run `git stash pop`.
+
+With your branch checked out, stage and commit any uncommitted edits. For
+an edit to `diagram-design`, use these commands. Staging the folder includes
+files you added. Replace `skills/diagram-design` with every folder you
+changed, separated by spaces. `git status` lists them.
+
+```bash
+git add skills/diagram-design &&
+git commit -m "Keep my skill edits"
+```
+
+Fetch tags and rebase your branch onto the latest release. If `origin` is
+a fork, use this repository's URL in place of `origin` in the fetch command.
+
+```bash
+git fetch --tags origin &&
+git rebase "refs/tags/$(git tag --list 'v*' --sort=-version:refname |
+  grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')" my-skill-edits
+```
+
+If the rebase stops on a conflict, edit and stage each conflicted file
+with `git add`, then run `git rebase --continue`. Run `git rebase --abort`
+to return to the branch as it was before the rebase. `git rebase --skip`
+drops your conflicting commit.
+
+After the rebase succeeds, open a file you edited and confirm that your
+change is there. If it is not, the branch started from the wrong place.
+Run `git checkout -B my-skill-edits <start>` with the right start from the
+list above, then repeat the rebase.
+
+Then run `./setup.sh` again with the same options.
