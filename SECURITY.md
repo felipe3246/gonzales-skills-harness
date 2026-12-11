@@ -7,13 +7,20 @@ This is a personal project.
 The latest release is supported. `main` holds work for the next release.
 [Install](README.md#install) · [Update](README.md#update)
 
+This project's releases are immutable.
+[Repository settings](docs/verification.md#repository-settings)
+
 An immutable release has an attestation recording its tag, commit SHA and
-release assets. Replace `TAG` with the release tag to check the attestation.
+release assets. Sign in to the GitHub CLI with `gh auth login`. Replace
+`TAG` with the release tag to check the attestation.
+[GitHub CLI sign-in](https://cli.github.com/manual/gh_auth_login)
 
 ```sh
 gh release verify TAG -R felipe3246/gonzales-skills-harness
 ```
 
+The output shows the commit the tag resolves to. Compare it with the output
+of `git rev-parse HEAD` in your clone.
 [Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases) ·
 [Verify a release](https://cli.github.com/manual/gh_release_verify)
 
@@ -37,8 +44,9 @@ channel. Keep the details of the problem for that channel.
 ## Confirmed reports about bundled skills
 
 When a report about a bundled skill is confirmed, the fix is a pull request
-that removes the skill from `skills/` or returns it to its last reviewed
-version. The pull request says why. The fix ships in a new release.
+that removes the skill from `skills/`, returns it to its last reviewed
+version, or patches the affected file and adds a change notice. The pull
+request says why. The fix ships in a new release.
 
 When the fix removes a skill, update your clone to the new release. Until
 you do, `./setup.sh` can reinstall the skill. A client opening that clone
@@ -48,9 +56,10 @@ folder from each client's skills folder where you installed it, such as
 `~/.claude/skills/<name>/`.
 [Skills folders](README.md#what-a-run-changes-in-your-profile) · [Update](README.md#update)
 
-When the fix restores the last reviewed version, update your clone to the
-new release and run `./setup.sh` again with the same options to replace the
-changed managed copy. [Update](README.md#update)
+When the fix restores the last reviewed version or patches a file, update
+your clone to the new release and run `./setup.sh` again with the same
+options to replace the changed managed copy.
+[Update](README.md#update)
 
 ## Client and upstream issues
 

@@ -620,9 +620,14 @@ The GitHub API reported these settings on December 11, 2026.
 
 - Private vulnerability reporting is enabled.
 - Secret scanning and push protection are enabled.
+- Immutable releases are enabled (`enabled: true`).
 - Code scanning uses CodeQL default setup for `actions` and `python` with
-  the default query suite and a weekly schedule. The first analysis passed
-  for both languages.
+  the default query suite and a weekly schedule. The first analysis completed
+  for both languages and raised three `py/bad-tag-filter` alerts. Two flagged
+  expressions that match Mermaid arrow syntax in
+  `skills/diagram-design/scripts/mermaid_extract.py`. One flagged an
+  expression that runs on one table cell in `tests/test_docs.py`. The owner
+  dismissed all three as false positives that day. No alert remained open.
   [Run 48787502383 at `525fe38`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48787502383)
 - The `require-ci` ruleset is active on the default branch and has no
   bypass actor. It requires the six CI checks by name from GitHub Actions.

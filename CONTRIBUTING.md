@@ -287,11 +287,9 @@ profile afterward.
 
 ## Publish a release
 
-Enable immutable releases in the repository settings before publishing
-`v1.0.0`, the first release. Start from a commit on `main` whose required
-checks passed.
-[Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases) ·
-[Required checks](#run-the-checks)
+This repository has immutable releases enabled. Confirm the setting before
+publishing.
+[Repository settings](docs/verification.md#repository-settings)
 
 Use `vMAJOR.MINOR.PATCH` tags for final releases only.
 
@@ -299,24 +297,66 @@ Use `vMAJOR.MINOR.PATCH` tags for final releases only.
 - **MINOR.** Additions.
 - **PATCH.** Fixes and documentation.
 
-From the clone, set `tag` to the new tag, `commit` to the full SHA of the
-checked commit and `notes` to the path to the release notes.
+Publishing is irreversible because the tag stays locked to its commit while
+the release exists and its name can never be reused.
 
-```sh
-gh release create "$tag" --target "$commit" --title "$tag" --notes-file "$notes"
-gh release verify "$tag"
-```
+1. In a clone with this repository as `origin`, fetch tags and print the
+   latest release tag.
 
-The first command tags that commit and publishes the release. GitHub
-labels the latest release by semantic version when the choice is automatic.
-[Create a release](https://cli.github.com/manual/gh_release_create) ·
-[Verify a release](https://cli.github.com/manual/gh_release_verify)
+   ```sh
+   git fetch --tags origin &&
+   git tag --list 'v*' --sort=-version:refname |
+     grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$'
+   ```
 
-GitHub locks the tag to its commit and keeps the tag and attached files
-from being deleted while the release exists. The attached files cannot be
-changed. You can still edit the title and notes. Deleting the release lets
-you delete the tag. A published tag name can never be reused. Fix a mistake
-with a new PATCH release.
+   The pipeline prints nothing and exits 1 when there are no release tags.
+   Set `tag` to `v1.0.0` for the first release. For later releases, set `tag`
+   to the new tag and confirm it is one MAJOR, MINOR or PATCH step after the
+   printed tag.
+2. Confirm that the tag does not exist on GitHub. The command must exit with
+   status 2.
+
+   ```sh
+   git ls-remote --exit-code --tags origin "refs/tags/$tag"
+   ```
+
+3. Set `commit` to the full SHA of the commit to release. Confirm that it
+   is on `main` and that its required checks passed.
+
+   ```sh
+   git fetch origin refs/heads/main &&
+   git merge-base --is-ancestor "$commit" FETCH_HEAD &&
+   gh run list --commit "$commit" --workflow ci.yml
+   ```
+
+   The run list must show a completed push run on `main` with a `success`
+   conclusion.
+   [Required checks](#run-the-checks) · [List workflow runs](https://cli.github.com/manual/gh_run_list)
+4. Write release notes that say what changed and, for a MAJOR release,
+   what people who installed must do. Set `notes` to the path to that file
+   and publish.
+
+   ```sh
+   gh release create "$tag" --target "${commit:?set commit first}" --title "$tag" --notes-file "$notes"
+   ```
+
+   [Create a release](https://cli.github.com/manual/gh_release_create)
+5. Confirm that the first command prints `$commit` for the tag and that
+   the second succeeds.
+
+   ```sh
+   git ls-remote origin "refs/tags/$tag"
+   gh release verify "$tag"
+   ```
+
+   [Verify a release](https://cli.github.com/manual/gh_release_verify)
+
+GitHub prevents deletion of the tag and attached files while the release
+exists. The attached files cannot be changed. You can still edit the title
+and notes. Deleting the release lets you delete the tag. Fix mistakes in the
+released files with a new PATCH release. A tag published with an incorrect
+higher version can only be superseded by a higher version because clones
+that already fetched it keep choosing it.
 [Immutable releases](https://docs.github.com/en/code-security/supply-chain-security/understanding-your-software-supply-chain/immutable-releases)
 
 ## License contributions

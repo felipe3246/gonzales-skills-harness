@@ -142,8 +142,8 @@ Codex (Git guard).
 
 [All requirements](docs/installer.md)
 
-Install from the latest release once one is available.
-[Releases](https://github.com/felipe3246/gonzales-skills-harness/releases)
+Install from the latest release.
+[Release notes](https://github.com/felipe3246/gonzales-skills-harness/releases)
 
 ```bash
 git clone https://github.com/felipe3246/gonzales-skills-harness.git &&
@@ -212,7 +212,8 @@ the same options to apply changes from `skills/`, `guidelines/`, `agents/`
 and `hooks/`.
 
 - Setup replaces changed managed skill copies in full, including files you
-  added inside them. Make your edits in the clone's `skills/<name>/`.
+  added inside them. Keep edits to `skills/<name>/` on your own branch.
+  [Keep edits across releases](docs/installer.md#keep-edits-across-releases)
 - Everything outside the guidelines markers stays, along with `.bak-*` folders.
 - A skill removed or renamed in `skills/` stays in your profile until you
   delete its folder. For selected clients, setup removes managed subagent

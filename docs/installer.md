@@ -193,3 +193,39 @@ Use `--with-plugins` in a dry run to see the plugin commands without signing in.
 
 Follow the steps in the README:
 [Update](../README.md#update) · [Uninstall](../README.md#uninstall)
+
+For a clone whose `origin` is a fork, use
+`git fetch --tags https://github.com/felipe3246/gonzales-skills-harness.git`
+because fetching the fork's tags can leave the update on an older release
+even when the command exits 0.
+
+### Keep edits across releases
+
+The README's checkout carries over uncommitted edits when it can keep them
+and stops if they would be overwritten. It checks out the release commit,
+so local commits on `main` or made after an earlier release are left out
+of the working tree when you run `./setup.sh`.
+
+Before updating, create a branch with your edits checked out.
+
+```bash
+git checkout -b my-skill-edits
+```
+
+If your edits are uncommitted, stage and commit them. For an edit to
+`diagram-design`, use these commands.
+
+```bash
+git add skills/diagram-design/SKILL.md &&
+git commit -m "Keep my skill edits"
+```
+
+For later updates, fetch tags and rebase your branch onto the latest release.
+
+```bash
+git fetch --tags origin &&
+git rebase "refs/tags/$(git tag --list 'v*' --sort=-version:refname |
+  grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')" my-skill-edits
+```
+
+After the rebase succeeds, run `./setup.sh` again with the same options.

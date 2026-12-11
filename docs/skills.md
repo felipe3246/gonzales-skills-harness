@@ -51,7 +51,7 @@ skills. Its effect on standalone skills is Pending.
 | [research](../skills/research/SKILL.md) | Uses a research subagent and access to primary sources |
 | [diagram-design](../skills/diagram-design/SKILL.md) | Bundled checks use Python. PNG export uses Playwright and Chromium |
 | [drawio](../skills/drawio/SKILL.md) | Produces native `.drawio` files. PNG/SVG/PDF export, Mermaid conversion and ELK layout need the draw.io Desktop CLI. The browser link needs Node.js. The bundled validator needs Python 3 and can use `xmllint`. [URL output](../skills/drawio/references/general-diagrams.md#url-output) |
-| [skill-creator](../skills/skill-creator/SKILL.md) | Parallel evals need subagents. Packaging needs Python with PyYAML and the `present_files` tool. Description optimization requires `claude -p` |
+| [skill-creator](../skills/skill-creator/SKILL.md) | Parallel evals need subagents. Packaging needs Python with PyYAML and the `present_files` tool. Description optimization requires `claude -p`. The review viewer and description optimization require Python 3.10 or newer. |
 | [frontend-design](../skills/frontend-design/SKILL.md) | Design guidance included in basic setup |
 | [verification-planning](../skills/verification-planning/SKILL.md) | Uses `ub-mode` for implementation and delegates research when evidence is missing |
 | [ub-mode](../skills/ub-mode/SKILL.md) | Uses project checks or the [optional quality-gate programs](plugins.md#suggested-not-installed) |
@@ -211,7 +211,10 @@ for that column.
   claims against outside sources. Searches for research or grading can carry
   terms from the task or its outputs. Blind comparison and analysis use
   subagents when requested and write JSON results.
+  The viewer's background command sends its output to `/dev/null`, so
+  an older Python version makes it exit without showing the error.
   [Evaluation workflow](../skills/skill-creator/references/evaluation-workflow.md) ·
+  [Viewer launch](../skills/skill-creator/references/evaluation-workflow.md#step-4-grade-aggregate-and-launch-the-viewer) ·
   [Research](../skills/skill-creator/SKILL.md#interview-and-research) ·
   [Grader](../skills/skill-creator/agents/grader.md) ·
   [Blind comparison](../skills/skill-creator/agents/comparator.md) ·
