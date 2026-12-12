@@ -94,7 +94,9 @@ matches the upstream file and retains `Copyright 2026 Anthropic, PBC.`
 
 The modified `eval-viewer/generate_review.py` carries a change notice and
 escapes less-than signs in embedded JSON to keep evaluation output inside
-the script element. [Review generator](../skills/skill-creator/eval-viewer/generate_review.py)
+the script element. It also requires a loopback `Host` and accepts JSON
+feedback only with a matching `Origin` or no `Origin` header.
+[Review generator](../skills/skill-creator/eval-viewer/generate_review.py)
 
 `SKILL.md` identifies its local modifications. Section 4(b) of Apache 2.0
 calls for notices in modified files. Seven files lack individual change
