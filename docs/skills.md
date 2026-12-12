@@ -232,7 +232,13 @@ for that column.
   The server answers only requests addressed to `localhost`, `127.0.0.1`
   or `[::1]`. It saves JSON feedback only from the page it served or from
   requests without an `Origin` header. The tests send HTTP requests directly.
-  A browser check is Pending.
+  When a proxy serves the page under a public name or over HTTPS and
+  forwards requests as `http://localhost`, the page still shows "Saved"
+  and the completion message for feedback the server refuses to write to
+  `feedback.json`.
+  The server sends no header to prevent embedding, so a click in a review
+  page embedded by another page may submit a review.
+  A browser check is [Pending](verification.md#no-specific-client).
   In the static-file flow the viewer writes HTML at the supplied path, and
   submitting feedback downloads `feedback.json`. Users can also download
   embedded outputs. The browser runs SheetJS 0.20.3 only if the file
@@ -251,16 +257,19 @@ for that column.
     [Upstream issue #1394](https://github.com/anthropics/skills/issues/1394) ·
     [Upstream issue #1793](https://github.com/anthropics/skills/issues/1793)
   - A symbolic link in the workspace can put a file from outside it in the
-    review page if the viewer can read the target.
+    review page if the viewer can read the target. If `feedback.json` is a
+    symbolic link to a file, `GET /api/feedback` returns the target's
+    contents and saving a review overwrites the target.
     [Upstream pull request #1904](https://github.com/anthropics/skills/pull/1904)
   - During description optimization, `scripts/run_eval.py` can write a
     command file outside `.claude/commands/` when the evaluated `SKILL.md`
     has a `name` containing path separators.
     [Upstream issue #1631](https://github.com/anthropics/skills/issues/1631)
-  - Opening the query review page or the optimization report can run script
-    if the page inserts untrusted values without escaping.
+  - The description optimization workflow fills the query review template
+    with the skill name, description and query JSON without escaping them.
+    Opening that page can run script if those values are untrusted.
     [Upstream pull request #2035](https://github.com/anthropics/skills/pull/2035) ·
-    [Optimization report](../skills/skill-creator/scripts/generate_report.py)
+    [Query review template](../skills/skill-creator/assets/eval_review.html)
 
   Evaluate only skills and inputs you trust, and stop the review server when
   the review ends.

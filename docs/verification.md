@@ -271,6 +271,12 @@ See the references page for [license terms that still need confirmation](referen
   real account home. [Hook checks](#hooks)
 - **Installer.** Pending. Run setup with the real util-linux `flock` program.
   [Lock helper checks](#installer)
+- **Skills.** Pending. Open the `skill-creator` review page in a browser,
+  directly and through a forwarded local port. Save feedback while typing
+  and on submission, and confirm that `feedback.json` contains it. Confirm
+  that a page at another origin cannot replace the file with a direct request.
+  Check whether a click in an embedded review page submits a review.
+  [Skill creator details](skills.md#skill-creator-details)
 
 ## Evidence
 
