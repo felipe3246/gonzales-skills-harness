@@ -229,8 +229,16 @@ for that column.
   The server can outlive the review if the stop command loses the process ID.
   While it runs, any local program can read outputs and replace
   `feedback.json`, which the agent reads as your review.
-  The server accepts feedback without checking which page sent the request.
-  A page open in your browser may also be able to replace that file.
+  The server answers only requests addressed to `localhost`, `127.0.0.1`
+  or `[::1]`. It saves JSON feedback only from the page it served or from
+  requests without an `Origin` header. The tests send HTTP requests directly.
+  When a proxy serves the page at an address that differs from the `Host`
+  it sends to the server (another name or port, or HTTPS), the page still
+  shows "Saved" and the completion message for feedback the server refuses
+  to write to `feedback.json`.
+  The server sends no header to prevent embedding, so a click in a review
+  page embedded by another page may submit a review.
+  A browser check is [Pending](verification.md#no-specific-client).
   In the static-file flow the viewer writes HTML at the supplied path, and
   submitting feedback downloads `feedback.json`. Users can also download
   embedded outputs. The browser runs SheetJS 0.20.3 only if the file
@@ -238,7 +246,33 @@ for that column.
   in the page holding the evaluation data.
   [Review server](../skills/skill-creator/eval-viewer/generate_review.py) ·
   [Viewer](../skills/skill-creator/eval-viewer/viewer.html) ·
+  [Viewer tests](../tests/test_skill_creator_viewer.py) ·
   [Feedback and shutdown](../skills/skill-creator/references/evaluation-workflow.md#step-5-read-the-feedback)
+- **Known defects in the bundled copy**
+  - When an evaluated skill or the input it processed is untrusted, grader
+    evidence in tooltips, values from `grading.json` and `benchmark.json`,
+    and formatted spreadsheet output can run script in the review page that
+    reads evaluation data, sends it elsewhere and saves feedback as the
+    reviewer using the page's own origin.
+    [Upstream issue #1394](https://github.com/anthropics/skills/issues/1394) ·
+    [Upstream issue #1793](https://github.com/anthropics/skills/issues/1793)
+  - A symbolic link in the workspace can put a file from outside it in the
+    review page if the viewer can read the target. If `feedback.json` is a
+    symbolic link to a file, `GET /api/feedback` returns the target's
+    contents and saving a review overwrites the target.
+    [Upstream pull request #1904](https://github.com/anthropics/skills/pull/1904)
+  - During description optimization, `scripts/run_eval.py` can write a
+    command file outside `.claude/commands/` when the evaluated `SKILL.md`
+    has a `name` containing path separators.
+    [Upstream issue #1631](https://github.com/anthropics/skills/issues/1631)
+  - The description optimization workflow fills the query review template
+    with the skill name, description and query JSON without escaping them.
+    Opening that page can run script if those values are untrusted.
+    [Upstream pull request #2035](https://github.com/anthropics/skills/pull/2035) ·
+    [Query review template](../skills/skill-creator/assets/eval_review.html)
+
+  Evaluate only skills and inputs you trust, and stop the review server when
+  the review ends.
 - Optional description optimization lets the user review queries in an HTML
   page in the temporary folder, opened with `open`, and download `eval_set.json`
   to the browser's download folder. `run_loop.py` uses `run_eval.py`,
