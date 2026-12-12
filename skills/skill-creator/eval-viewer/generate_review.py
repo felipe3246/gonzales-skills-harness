@@ -14,6 +14,8 @@ No dependencies beyond the Python stdlib are required.
 
 # Modified from Anthropic's Skill Creator for Gonzales Skills and Harness.
 # Escape embedded JSON so evaluation output stays inside the script element.
+# Limit requests to loopback hosts and require JSON feedback with a matching
+# Origin when the request supplies one.
 
 import argparse
 import base64
@@ -332,6 +334,25 @@ class ReviewHandler(BaseHTTPRequestHandler):
         self.benchmark_path = benchmark_path
         super().__init__(*args, **kwargs)
 
+    def parse_request(self) -> bool:
+        if not super().parse_request():
+            return False
+
+        hosts = self.headers.get_all("Host", [])
+        if len(hosts) == 1 and re.fullmatch(
+            r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?", hosts[0], re.IGNORECASE | re.ASCII,
+        ):
+            return True
+
+        content = b"The review server only answers requests addressed to localhost, 127.0.0.1 or [::1].\n"
+        self.send_response(403)
+        self.send_header("Content-Type", "text/plain; charset=utf-8")
+        self.send_header("Content-Length", str(len(content)))
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(content)
+        return False
+
     def do_GET(self) -> None:
         if self.path == "/" or self.path == "/index.html":
             # Regenerate HTML on each request (re-scans workspace for new outputs)
@@ -363,18 +384,31 @@ class ReviewHandler(BaseHTTPRequestHandler):
 
     def do_POST(self) -> None:
         if self.path == "/api/feedback":
-            length = int(self.headers.get("Content-Length", 0))
-            body = self.rfile.read(length)
-            try:
-                data = json.loads(body)
-                if not isinstance(data, dict) or "reviews" not in data:
-                    raise ValueError("Expected JSON object with 'reviews' key")
-                self.feedback_path.write_text(json.dumps(data, indent=2) + "\n")
-                resp = b'{"ok":true}'
-                self.send_response(200)
-            except (json.JSONDecodeError, OSError, ValueError) as e:
-                resp = json.dumps({"error": str(e)}).encode()
-                self.send_response(500)
+            expected_origin = ("http", "://", self.headers.get("Host", "").lower())
+            origins = [
+                value.lower().partition("://")
+                for value in self.headers.get_all("Origin", [])
+            ]
+            content_types = [
+                value.partition(";")[0].strip().lower()
+                for value in self.headers.get_all("Content-Type", [])
+            ]
+            if origins not in ([], [expected_origin]) or content_types != ["application/json"]:
+                resp = b'{"error":"Feedback requires application/json and a matching Origin if present"}'
+                self.send_response(403)
+            else:
+                length = int(self.headers.get("Content-Length", 0))
+                body = self.rfile.read(length)
+                try:
+                    data = json.loads(body)
+                    if not isinstance(data, dict) or "reviews" not in data:
+                        raise ValueError("Expected JSON object with 'reviews' key")
+                    self.feedback_path.write_text(json.dumps(data, indent=2) + "\n")
+                    resp = b'{"ok":true}'
+                    self.send_response(200)
+                except (json.JSONDecodeError, OSError, ValueError) as e:
+                    resp = json.dumps({"error": str(e)}).encode()
+                    self.send_response(500)
             self.send_header("Content-Type", "application/json")
             self.send_header("Content-Length", str(len(resp)))
             self.end_headers()
