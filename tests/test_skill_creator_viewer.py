@@ -8,6 +8,7 @@ import importlib.util
 import json
 from pathlib import Path
 import re
+import socket
 import sys
 import tempfile
 from threading import Thread
@@ -83,7 +84,8 @@ class ReviewViewerTests(unittest.TestCase):
         posts = [call for call in calls if re.search(r'\bmethod:\s*"POST"', call)]
         self.assertEqual(len(posts), 2)
         for post in posts:
-            self.assertRegex(post, r'headers:\s*\{[^}]*"Content-Type":\s*"application/json"')
+            self.assertRegex(
+                post, r'(?m)^\s*headers:\s*\{[^}]*"Content-Type":\s*"application/json"')
 
 
 @unittest.skipIf(sys.version_info < (3, 10),
@@ -176,6 +178,7 @@ class ReviewServerTests(unittest.TestCase):
         for content_types in (
             ("text/plain",),
             ("application/x-www-form-urlencoded",),
+            ("application/jsonp",),
             (),
             ("application/json", "text/plain"),
         ):
@@ -187,6 +190,7 @@ class ReviewServerTests(unittest.TestCase):
     def test_refuses_feedback_with_invalid_host(self):
         for hosts in (
             (f"attacker.example:{self.port}",),
+            (f"evil.localhost:{self.port}",),
             (),
             ("",),
             ("localhost:",),
@@ -219,6 +223,18 @@ class ReviewServerTests(unittest.TestCase):
             ):
                 with self.subTest(method=method, path=path, host=host):
                     self.assertEqual(self.request(method, path, [("Host", host)]), expected)
+
+    def test_refuses_http_0_9(self):
+        refusal = (
+            b"The review server only answers requests addressed to localhost, 127.0.0.1 or [::1].\n"
+        )
+        for path in ("/", "/api/feedback"):
+            with self.subTest(path=path):
+                with socket.create_connection(("127.0.0.1", self.port), timeout=5) as connection:
+                    connection.sendall(f"GET {path}\r\n".encode("ascii"))
+                    connection.shutdown(socket.SHUT_WR)
+                    with connection.makefile("rb") as response:
+                        self.assertEqual(response.read(), refusal)
 
     def test_local_invalid_feedback_still_returns_500(self):
         headers = [

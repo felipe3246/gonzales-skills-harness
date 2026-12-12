@@ -338,7 +338,7 @@ class ReviewHandler(BaseHTTPRequestHandler):
         if not super().parse_request():
             return False
 
-        hosts = self.headers.get_all("Host", [])
+        hosts = [] if self.request_version == "HTTP/0.9" else self.headers.get_all("Host", [])
         if len(hosts) == 1 and re.fullmatch(
             r"(?:localhost|127\.0\.0\.1|\[::1\])(?::[0-9]+)?", hosts[0], re.IGNORECASE | re.ASCII,
         ):
