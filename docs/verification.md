@@ -637,14 +637,16 @@ The logs of the earlier runs, at `0bac05f` and at `d7f8233` (run
 test in the `macos-latest` leg and three skipped tests in the
 `macos-15-intel` leg.
 
-The GitHub API check on December 11, 2026 showed three CI runs started by
-pushes of merge commits to `main`. The push of the merge commit of pull
-request #13 started run 48862545098. All three passed
+The GitHub API checks on December 11 and 12, 2026, showed four CI runs
+started by pushes of merge commits to `main`. The push of the merge commit
+of pull request #13 started run 48862545098. The push of the merge commit
+of pull request #12 started run 48902879169 on December 12 in UTC. All four passed
 `tests (macos-latest, 3.x)`, `tests (macos-15-intel, 3.9)`,
 `tests (ubuntu-24.04, 3.x)`, `tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`.
 [Run 48319392514 at `b9d82a2`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48319392514) ·
 [Run 48787382836 at `525fe38`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48787382836) ·
-[Run 48862545098 at `a12d573`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48862545098)
+[Run 48862545098 at `a12d573`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48862545098) ·
+[Run 48902879169 at `99a00f5`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48902879169)
 
 ### Repository settings
 
@@ -685,7 +687,7 @@ and printed three lines.
 ```text
 Resolved tag v1.0.0 to sha1:a12d57314e7478307fb32841d746a93d2a203f41
 Loaded attestation from GitHub API
-Release v1.0.0 verified!
+✓ Release v1.0.0 verified!
 ```
 
 After publishing, the GitHub API reported `v1.0.0` as immutable
@@ -702,6 +704,58 @@ printed `v1.0.0`. In a clone on `main`, the Update commands in Bash
 verify` in the check described by the security policy. From that checkout,
 `./setup.sh --claude --dry-run` in an empty test profile exited 0 and left
 the profile empty. [Supported release](../SECURITY.md#supported-release)
+
+On December 12, 2026 (UTC), `v1.1.0` was published at 00:14:43 with
+GitHub CLI 2.106.0 using the release procedure. The released commit was
+`99a00f5`, the merge commit of pull request #12 on `main`. The release had
+no attached files.
+[Publish a release](../CONTRIBUTING.md#publish-a-release)
+
+Before publishing, the settings command printed `true`. Step 1 printed
+`v1.0.0`, and `v1.1.0` is one MINOR step after it. Step 2 printed only
+`exit 2`. Step 3 exited 0 after checking that `99a00f5` descends from and
+differs from the `v1.0.0` commit. It listed CI run 48902879169, a
+completed push run on `main` with a `success` conclusion.
+
+The `gh release create` command exited 0. In step 5, `git ls-remote origin
+refs/tags/v1.1.0` printed the full SHA of `99a00f5` for the tag.
+`gh release verify v1.1.0 -R felipe3246/gonzales-skills-harness` exited 0
+and printed three lines.
+
+```text
+Resolved tag v1.1.0 to sha1:99a00f5c0cba890a62584f6e375c1f74677998a2
+Loaded attestation from GitHub API
+✓ Release v1.1.0 verified!
+```
+
+After publishing, the GitHub API reported `v1.1.0` as immutable
+(`immutable: true`) and as the latest release, and showed the tag ref
+pointing directly at `99a00f5`. Publishing started no workflow run.
+
+In fresh clones made after publishing, the README's Install commands
+checked out `99a00f5` in zsh 5.9. `git describe --tags --exact-match`
+printed `v1.1.0`. In a clone at `v1.0.0` (`a12d573`), the Update commands
+in Bash 3.2.57 checked out `99a00f5`.
+[Install](../README.md#install) · [Update](../README.md#update)
+
+`git rev-parse 'v1.1.0^{commit}'` printed the same commit as `gh release
+verify` in the check described by the security policy.
+[Supported release](../SECURITY.md#supported-release)
+
+From the clone at `v1.0.0`, `./setup.sh --all --no-plugins` ran in an
+empty test profile with `env -i`, `HOME` set to the physical profile path,
+`PATH` set and stdin from `/dev/null`. It exited 0. After the Update
+commands moved the clone to `v1.1.0`, `./setup.sh --all --no-plugins
+--dry-run` exited 0. The SHA-256 of each file in the profile matched before
+and after the dry run.
+
+The same command without `--dry-run` then exited 0 and printed
+`+ guidelines: atualizado` for each of the four clients. Comparing the
+SHA-256 of every file in the profile before and after that run showed that
+exactly four files differed. They were the guidelines files
+`.claude/rules/project-guidelines.md`, `.codex/AGENTS.md`,
+`.kiro/steering/project-guidelines.md` and `.gemini/AGENTS.md`. Each then
+contained the `TEAMS.md` instruction. The profile had no `.t3` folder.
 
 ## Earlier runs
 
