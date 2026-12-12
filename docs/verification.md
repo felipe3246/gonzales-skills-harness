@@ -637,7 +637,7 @@ The logs of the earlier runs, at `0bac05f` and at `d7f8233` (run
 test in the `macos-latest` leg and three skipped tests in the
 `macos-15-intel` leg.
 
-The GitHub API checks on December 11 and 12, 2026, showed four CI runs
+The GitHub API checks on December 11 and 12, 2026 (UTC), showed four CI runs
 started by pushes of merge commits to `main`. The push of the merge commit
 of pull request #13 started run 48862545098. The push of the merge commit
 of pull request #12 started run 48902879169 on December 12 in UTC. All four passed
