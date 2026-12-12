@@ -232,10 +232,10 @@ for that column.
   The server answers only requests addressed to `localhost`, `127.0.0.1`
   or `[::1]`. It saves JSON feedback only from the page it served or from
   requests without an `Origin` header. The tests send HTTP requests directly.
-  When a proxy serves the page under a public name or over HTTPS and
-  forwards requests as `http://localhost`, the page still shows "Saved"
-  and the completion message for feedback the server refuses to write to
-  `feedback.json`.
+  When a proxy serves the page at an address that differs from the `Host`
+  it sends to the server (another name or port, or HTTPS), the page still
+  shows "Saved" and the completion message for feedback the server refuses
+  to write to `feedback.json`.
   The server sends no header to prevent embedding, so a click in a review
   page embedded by another page may submit a review.
   A browser check is [Pending](verification.md#no-specific-client).
