@@ -25,6 +25,8 @@ that covers the coding loop works inside ub-mode's matching phase: TDD in
 fix, refactor or verify code carry this contract and principle 5. A
 project's `coding-worker` or `verifier` prompt already carries both: give it
 the task and check cleanup. Non-coding agents get principle 5 only.
+When the project has a root `TEAMS.md`, read it before delegating. Include its
+path and the relevant decisions in each brief.
 
 ## 1. Think Before Coding
 

@@ -8,6 +8,9 @@ standards live in `rules/`.
 
 People contributing to this repository: read [CONTRIBUTING.md](CONTRIBUTING.md).
 
+Before delegating, read [TEAMS.md](TEAMS.md) for roles, briefs and acceptance
+checks. Include its path and the relevant decisions in the child's brief.
+
 ## Edit only the canonical sources
 
 | Source | What it is |

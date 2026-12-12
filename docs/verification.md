@@ -62,6 +62,9 @@ See the references page for [license terms that still need confirmation](referen
   model follows the guidelines, the `reflect` body started by name, the unattended
   appendix and the installed `researcher` prompt.
   [Profile acceptance](#skills-and-guidelines)
+- **Guidelines.** Pending. Request a delegation without naming `TEAMS.md` and
+  check that the lead agent reads the project charter and passes the acceptance
+  criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 - **Skills.** Pending. Check the reflection and approval workflow of `reflect`
   with a real model.
 - **Skills.** Pending. Observe a skill starting by request when the model selects
@@ -106,6 +109,9 @@ See the references page for [license terms that still need confirmation](referen
   model follows the guidelines, the `reflect` body started by name, the unattended
   appendix and the installed `researcher` prompt.
   [Profile acceptance](#skills-and-guidelines)
+- **Guidelines.** Pending. Request a delegation without naming `TEAMS.md` and
+  check that the lead agent reads the project charter and passes the acceptance
+  criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 - **Skills.** Pending. Check the reflection and approval workflow of `reflect`
   with a real model.
 - **Skills.** Pending. Observe a skill starting by request when the model selects
@@ -149,6 +155,9 @@ See the references page for [license terms that still need confirmation](referen
   always-included steering, so opening the project may also load
   `guidelines/AGENTS.md` alongside the profile copy. Pending. Check this in a
   session.
+- **Guidelines.** Pending. Request a delegation without naming `TEAMS.md` and
+  check that the lead agent reads the project charter and passes the acceptance
+  criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 - **Skills.** Pending. In signed-in V3 chat, check discovery, activation and
   whether `reflect` starts only by name. [Skill checks](#skills-and-guidelines)
 - **Skills and rules.** Pending. In signed-in V3 chat, confirm the project and
@@ -202,6 +211,9 @@ See the references page for [license terms that still need confirmation](referen
   Interactive checks on matching and non-matching files are Pending.
 - **Guidelines.** Installed by the automated tests. Discovery, activation and
   effect in a session are Pending.
+- **Guidelines.** Pending. Request a delegation without naming `TEAMS.md` and
+  check that the lead agent reads the project charter and passes the acceptance
+  criterion to the child. [Team charter](../TEAMS.md) · [Using T3 Code](t3-code.md)
 - **Skills.** Pending. Check chat activation and whether `reflect` starts only by
   name for both standalone and plugin skills.
   [Skill checks](#skills-and-guidelines)
@@ -489,6 +501,10 @@ temporary directories.
   guidelines block, four subagents byte-identical to the committed project
   projections, and the profile hooks. The hook scripts match `hooks/`. A
   second run leaves every file's content, mode and `mtime` unchanged.
+  `tests/test_setup.py` checks one marker pair in each client's guidelines
+  file, the full text of a fixture without a final newline in all four
+  destinations, and the full current `guidelines/AGENTS.md` in the Codex
+  block. The current source includes the `TEAMS.md` instruction.
 - `--dry-run` changes nothing in the profile, writes no `__pycache__` in the
   checkout and calls no vendor CLI, even with `--with-plugins`. It reports
   the same per-file decisions and refusals as a real run.
@@ -546,6 +562,24 @@ what the support matrix above tracks.
 The `python3` and Perl helpers were tested on macOS. The util-linux `flock`
 call (`flock -n -E 75 9`) was tested only with a stand-in,
 because macOS does not ship it.
+
+At `35082b5`, `./setup.sh --all --no-plugins` ran in an empty test profile
+with `env -i`, `HOME` set to the physical profile path, `PATH` set and
+stdin from `/dev/null`. It exited 0, printed `+ guidelines: instalado`
+for each client and left `.t3` absent. All four files contained the full
+`guidelines/AGENTS.md` text, including the `TEAMS.md` instruction.
+
+| Client | Guidelines file relative to the profile |
+|---|---|
+| Claude Code | `.claude/rules/project-guidelines.md` |
+| Codex | `.codex/AGENTS.md` |
+| Kiro | `.kiro/steering/project-guidelines.md` |
+| Antigravity | `.gemini/AGENTS.md` |
+
+After creating `.t3/userdata/settings.json` and `.t3/userdata/sentinel.txt`,
+the same command exited 0 and printed
+`= guidelines (já instalado, sem mudanças)` for each client. Both files
+stayed byte-identical, and the `.t3` directory listing was unchanged.
 
 ### Project instructions and rules
 

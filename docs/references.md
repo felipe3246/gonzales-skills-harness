@@ -56,8 +56,9 @@ notice, reproduced below.
 Multica's `CLAUDE.md` and `EXAMPLES.md` turned Andrej Karpathy's observations
 into four principles and examples. Felipe Gonzales condensed those examples
 and added project precedence, how skills fit under the guidelines, guidance
-for unattended runs, the fifth principle on cleanup, and the `ub-mode`
-contract and its use in delegated coding. The import-era README declares MIT.
+for unattended runs, the fifth principle on cleanup, the `ub-mode`
+contract and its use in delegated coding, and a lookup of a project's root
+`TEAMS.md` before delegating. The import-era README declares MIT.
 That tree supplies no separate license file or copyright notice for the text.
 [Local guidelines](../guidelines/AGENTS.md) ·
 [Upstream guidelines](https://github.com/multica-ai/andrej-karpathy-skills/blob/2c606141936f1eeef17fa3043a72095b4765b9c2/CLAUDE.md) ·
