@@ -14,12 +14,11 @@ once per repository, and `--dry-run` shows what would change first. With
 more than one client, the same source produces the right files for each.
 
 Claude Code and Codex were observed loading the installed guidelines and one
-skill, listing the four subagents and starting one of them, and running a
-hook, in non-interactive sessions where a scripted mock API answered in
-place of a real model. So nothing here measures whether a model follows the
-instructions. For Kiro and Antigravity the tests check the installed files
-only; no signed-in session has been run yet.
-[Verification](docs/verification.md)
+skill, listing the original four roles and starting `researcher`, and running
+a hook, in non-interactive mock-API sessions (no real model adherence tested;
+native session checks for the revised worker and two review roles are Pending). For
+Kiro and Antigravity the tests check installed files only; no signed-in
+session has run yet. [Verification](docs/verification.md)
 
 [Install](#install) · [What you get](#what-you-get) · [Skills](#skills) ·
 [Subagents](#subagents) · [Hooks](#hooks) · [Update](#update) ·
@@ -32,7 +31,7 @@ only; no signed-in session has been run yet.
 |---|---|---|
 | Skills | 15 sets of instructions, each for one kind of task. A client loads a skill when you call it by name, or when the model decides your request matches its description | [Skills](docs/skills.md) |
 | Guidelines | One short file of five coding principles (think before coding, simplicity first, surgical changes, goal-driven execution, clean up temporary work), installed where each client reads its always-on instructions | [Guidelines](docs/guidelines.md) |
-| Subagents | Four helper agents. The main agent hands one task to a subagent, which works in its own context and returns only its report | [Subagents](docs/subagents.md) |
+| Subagents | Six helper agents (research, coding, task and adversarial review, verification, interface design). Each works in its own context and returns its report | [Subagents](docs/subagents.md) |
 | Hooks | Scripts a client runs by itself at fixed events, so they do not depend on the model remembering an instruction. Three are installed for every client and a fourth for Claude Code only | [Hooks](docs/hooks.md) |
 | Plugins | Third-party packages, not part of this repository. Not installed unless you ask: pass `--with-plugins`, or answer `y` when setup asks in a terminal. Setup then has each client's own CLI install them (8 each for Claude Code and Codex, 2 each for Kiro and Antigravity) | [Plugins](docs/plugins.md) |
 
@@ -95,16 +94,17 @@ write files. [What each skill runs, fetches, sends and writes](docs/skills.md#wh
 | Subagent | What it does | Can | Used by |
 |---|---|---|---|
 | `researcher` | Investigates one question against primary sources and returns one cited report | Read, web | The `research` skill |
-| `coding-worker` | Implements, fixes or refactors one scoped change, tests first, and reports the diff and the evidence | Read, write, shell | Any delegated coding task |
-| `verifier` | Runs the planned checks in a clean context and reports what it found. Its instructions forbid editing the code under test | Read, shell | The `verification-planning` skill |
+| `coding-worker` | Implements, fixes or refactors one bounded task, tests first, and reports readiness, diff and evidence | Read, write, shell | Any delegated coding task (`TEAMS.md`) |
+| `change-reviewer` | Reviews one task or an integrated branch against acceptance criteria, project rules and test evidence | Read | Delegated task and branch review (`TEAMS.md`) |
+| `adversarial-reviewer` | Reviews a complete PR or worktree at integrated stage or plan completion for reachable cross-task failures | Read | Integrated stage or plan review (`TEAMS.md`) |
+| `verifier` | Runs planned checks or settles runtime claims in a clean context without editing the code under test | Read, shell | `verification-planning` and review triage (`TEAMS.md`) |
 | `interface-designer` | Proposes one alternative interface for a module, without writing code | Read | The `codebase-design` skill |
 
-In Claude Code, `researcher` and `verifier` were observed receiving only the
-tools in the Can column, and a write by `verifier` outside it was refused;
-shell access can still write files. Kiro and Antigravity document the column,
-and no session has confirmed it yet. Codex does not enforce it: there a
-subagent has every tool of the session that called it.
-[Subagents](docs/subagents.md) · [Verification](docs/verification.md)
+In Claude Code, `researcher` and `verifier` (original four roles) were observed
+with only the Can-column tools, and a `Write` call by `verifier` failed; shell
+access can still write. Native session checks for the revised worker and review roles
+are Pending. Kiro and Antigravity document the column; Codex inherits parent
+tools (use a read-only parent sandbox to limit writes). [Subagents](docs/subagents.md) · [Verification](docs/verification.md#subagents)
 
 ## Hooks
 
@@ -179,8 +179,8 @@ again whenever its definition changes.
 - **Skills.** Setup replaces a changed managed copy in full and moves another
   folder with the same name to a `.bak-<timestamp>` path.
 - **Guidelines.** Setup writes one marked block and preserves the rest of the file.
-- **Subagents.** Setup generates four files per client. A file of yours at a
-  generated path or declaring one of the four names makes setup refuse to
+- **Subagents.** Setup generates six files per client. A file of yours at a
+  generated path or declaring one of the six names makes setup refuse to
   write any subagents for that client until you move the file.
 - **Hooks.** Setup copies the scripts to `~/.local/share/gonzales-harness/hooks/`,
   then merges the entries into the client's hook configuration, keeping
@@ -264,7 +264,7 @@ For a first setup, start with [Install](#install).
 |---|---|
 | See how skills start, what they need and what they run, fetch, send and write | [Skills](docs/skills.md) |
 | Read the coding principles and see how setup installs them | [Guidelines](docs/guidelines.md) |
-| Choose a subagent and see how each client loads it | [Subagents](docs/subagents.md) |
+| Choose a subagent, run reviews and see how each client loads it | [Subagents](docs/subagents.md) |
 | Use T3 Code (optional) to share MCP servers across clients and delegate work | [Using T3 Code](docs/t3-code.md) · [Team charter](TEAMS.md) |
 | See what each hook does and how to turn it off | [Hooks](docs/hooks.md) |
 | Look up hook settings, decision formats and exit codes | [Hooks reference](hooks/README.md) |

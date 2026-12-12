@@ -15,7 +15,8 @@ import unittest
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "install_agents.py"
-AGENT_NAMES = ("coding-worker", "interface-designer", "researcher", "verifier")
+AGENT_NAMES = ("adversarial-reviewer", "change-reviewer", "coding-worker",
+               "interface-designer", "researcher", "verifier")
 # client -> (committed project projection pattern, profile pattern)
 LAYOUT = {
     "claude": (".claude/agents/{}.md", ".claude/agents/{}.md"),
@@ -65,11 +66,11 @@ class InstallAgentsTests(unittest.TestCase):
                     path = self.profile(client, name)
                     self.assertEqual(path.read_bytes(), (ROOT / project.format(name)).read_bytes())
                     self.assertEqual(path.stat().st_mode & 0o777, 0o644)
-        self.assertEqual(result.stdout.count(": create (subagent)"), 16)
+        self.assertEqual(result.stdout.count(": create (subagent)"), len(LAYOUT) * len(AGENT_NAMES))
         before = self.snapshot()
         again = self.run_cli("--client", "all")
         self.assertEqual(again.returncode, 0, again.stderr)
-        self.assertEqual(again.stdout.count(": unchanged (subagent)"), 16)
+        self.assertEqual(again.stdout.count(": unchanged (subagent)"), len(LAYOUT) * len(AGENT_NAMES))
         self.assertEqual(self.snapshot(), before)
 
     def test_dry_run_reports_decisions_and_writes_nothing(self):
@@ -145,6 +146,42 @@ class InstallAgentsTests(unittest.TestCase):
                 self.assertEqual(result.returncode, 2, result.stdout)
                 self.assertIn("declares agent 'verifier'", result.stderr)
                 self.assertFalse(self.profile(client, "researcher").exists())
+
+    def test_reviewer_collision_preserves_all_profiles_and_allows_retry(self):
+        original_home = self.home
+        try:
+            for name in ("change-reviewer", "adversarial-reviewer"):
+                with self.subTest(agent=name), tempfile.TemporaryDirectory() as work:
+                    self.home = Path(work).resolve() / "home"
+                    self.home.mkdir()
+                    foreign = self.home / ".kiro/agents/team.json"
+                    foreign.parent.mkdir(parents=True)
+                    contents = f'{{"name":"{name}","prompt":"local"}}\n'
+                    foreign.write_text(contents, encoding="utf-8")
+                    before = self.snapshot()
+
+                    refused = self.run_cli("--client", "all")
+                    self.assertEqual(refused.returncode, 2, refused.stderr)
+                    self.assertIn(f"declares agent '{name}'", refused.stderr)
+                    self.assertEqual(self.snapshot(), before)
+
+                    saved = self.home / "team.json"
+                    foreign.rename(saved)
+                    installed = self.run_cli("--client", "all")
+                    self.assertEqual(installed.returncode, 0, installed.stderr)
+                    self.assertEqual(saved.read_text(encoding="utf-8"), contents)
+                    self.assertEqual(installed.stdout.count(": create (subagent)"),
+                                     len(LAYOUT) * len(AGENT_NAMES))
+                    for client, (project, _) in LAYOUT.items():
+                        with self.subTest(client=client):
+                            expected = (ROOT / project.format(name)).read_bytes()
+                            self.assertEqual(self.profile(client, name).read_bytes(), expected)
+                    complete = self.snapshot()
+                    again = self.run_cli("--client", "all")
+                    self.assertEqual(again.returncode, 0, again.stderr)
+                    self.assertEqual(self.snapshot(), complete)
+        finally:
+            self.home = original_home
 
     def test_unsafe_destinations_are_refused(self):
         self.run_cli("--client", "claude")

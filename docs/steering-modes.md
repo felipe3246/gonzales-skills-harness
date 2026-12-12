@@ -138,7 +138,7 @@ Pending: a signed-in session. [Verification status](verification.md)
 
 ## Model and effort
 
-Model and reasoning effort are independent. The four agent sources leave
+Model and reasoning effort are independent. The six agent sources leave
 both choices to the client. Claude Code inherits the session settings.
 Codex resolves its spawn and agent defaults before falling back to the
 parent. Kiro uses its default model. Antigravity documents model inheritance.
@@ -150,7 +150,7 @@ parent. Kiro uses its default model. Antigravity documents model inheritance.
 | Kiro | `--model <id>`, `--effort <level>` (`--model` wins over the agent's model) | `kiro-model` → `model` (omitted = Kiro's default model; no documented inherit value); no effort field |
 | Antigravity | `--model <slug>` (see `agy models`), `--effort <level>` | `antigravity-model` → `model` (`flash` or `pro`; omitted = documented default `inherit`); no effort field |
 
-None of the four agent sources sets an override. To change one, edit the
+None of the six agent sources sets an override. To change one, edit the
 source in `agents/`, run `python3 scripts/sync_project_configs.py` for the
 project copies, and re-run `./setup.sh` for the profile copies.
 Sources: [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·

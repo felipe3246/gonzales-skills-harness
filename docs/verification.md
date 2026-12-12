@@ -33,8 +33,10 @@ Each cell separates three claims: the client **finds** the file
 | Guidelines (profile) | Observed with a mock API. Discovery and activation put the full installed body in the request. Effect Pending. | Observed with a mock API. Discovery and activation put the full installed body in the request. Effect Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
 | Rules (project) | Observed once during development. Activation of `docs-parity` when reading `README.md`. The record does not say whether the API was a mock or real. Interactive activation on matching and non-matching files Pending. | No glob rules: root pointers only | Documented. Glob-scoped activation on matching files. Interactive activation Pending. | Documented. Glob-scoped activation on matching files. Interactive activation Pending. |
 | Skills (profile) | Observed with a mock API. Discovery and activation by name put the full [`/reflect` body](#skills-and-guidelines) in the request. Activation by request and effect Pending. | Observed with a mock API. Discovery and activation by name put the full [`$reflect` body](#skills-and-guidelines) in the request. Activation by request and effect Pending. | Installed (installer tests). Chat stopped at sign-in. Discovery, activation and effect Pending in chat. | Installed (`agy plugin validate --strict` counted 15 skills). Chat stopped at sign-in. Discovery, activation and effect Pending in chat. |
-| Subagents (project) | Observed with a mock API. Discovery, activation and tool scope were recorded. Effect with a real model Pending. | Observed with a mock API. Discovery and spawn (activation). Effect with a real model Pending. | Installed (`kiro-cli agent upgrade --dry-run` read the files). Discovery, activation and effect on permissions Pending in a signed-in V3 session. | Documented. Project subagent discovery. Discovery, activation and effect on tool limits Pending in a session. |
-| Subagents (profile) | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Observed with a mock API. All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
+| Subagents (project, original four) | Observed with a mock API (original four roles). Discovery, activation and tool scope were recorded. Effect with a real model Pending. | Observed with a mock API (original four roles). Discovery and spawn (activation); tools inherited from the parent, while a read-only parent sandbox blocked writes by `verifier`. Effect with a real model Pending. | Installed (`kiro-cli agent upgrade --dry-run` read the original four project files). Discovery, activation and effect on permissions Pending in a signed-in V3 session; V2 session Pending. | Documented. Project subagent discovery. Discovery, activation and effect on tool limits Pending in a session. |
+| Subagents (profile, original four) | Observed with a mock API (original four roles). All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Observed with a mock API (original four roles). All four listed (discovery). The spawned `researcher` received its installed prompt (activation). Effect Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. | Installed (installer tests). Discovery, activation and effect Pending in a session. |
+| Subagents (project, revised `coding-worker` and new reviewers) | Documented. Project discovery and read-only tool scope (`Read, Grep, Glob`) for `change-reviewer` and `adversarial-reviewer`. Discovery, activation and real-model effect via native project dispatch Pending in a session. | Documented. Project discovery; tools remain inherited from the parent and a read-only parent sandbox limits writes. Discovery, activation and real-model effect via native project dispatch Pending in a session. | Documented. Project discovery and `fs_write` deny rule for the two read-only reviewers. Kiro V2 compatibility for `change-reviewer` and `adversarial-reviewer`, and discovery, activation and effect on permissions in a signed-in V3 session, Pending. | Documented. Project discovery and `read_file` allowlist for the two read-only reviewers. Discovery, activation and effect on tool limits Pending in a signed-in session. |
+| Subagents (profile, revised `coding-worker` and new reviewers) | Installed (installer tests: all six copies verified byte-identical to project projections, with collision refusal and repeat runs). Discovery, activation and real-model effect via native profile dispatch Pending in a session. | Installed (installer tests: all six copies verified byte-identical, with collision refusal and repeat runs). Tools remain inherited from the parent; a read-only parent sandbox limits writes. Discovery, activation and real-model effect via native profile dispatch Pending in a session. | Installed (installer tests: all six copies verified byte-identical, with collision refusal and repeat runs). Kiro V2 compatibility for `change-reviewer` and `adversarial-reviewer`, and discovery, activation and effect on permissions in a signed-in V3 session, Pending. | Installed (installer tests: all six copies verified byte-identical, with collision refusal and repeat runs). Discovery, activation and effect on tool limits Pending in a signed-in session. |
 | Hooks (profile and project) | Observed with a mock API. The portable registration invoked both Git guards and the profile-only registration invoked one (activation). The Git guard delivered one denial per run (effect). At `Stop`, the scratch reminder sent the registered path once (activation and effect). Interactive hook checks and execution of the diagram validator, `guard_canonical_sources` and PreCompact snapshot are Pending. Stop pruning Pending. | Observed with a mock API. Both trusted portable Git guards ran and the profile-only Git guard ran once after trust review (activation). The Git guard delivered one denial per run (effect). Execution of the diagram validator, scratch reminder and `guard_canonical_sources` is Pending. Stop pruning Pending. | Installed (installer tests). A signed-out session exposed no hook. Discovery, activation and effect Pending in a session that exposes hooks. Stop pruning Pending. | Installed (installer tests). Discovery, activation and effect Pending in a session. Stop pruning Pending. |
 | Output styles and per-run append | Observed with a mock API. The selected custom style and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Observed with a mock API. The selected config profile and the per-run append reached the request in separate runs (discovery and activation). Effect Pending. | Kiro documents no output-style equivalent. Documented (activation): per-run instructions prepended on stdin or supplied in a custom agent. Activation and effect Pending in a signed-in session. | Antigravity documents no output-style equivalent. Documented (activation): per-run instructions supplied in the `-p` prompt or in a custom agent. Activation and effect Pending in a signed-in session. |
 
@@ -74,8 +76,14 @@ See the references page for [license terms that still need confirmation](referen
   request contained all five full bodies. [Skill checks](#skills-and-guidelines)
 - **Subagents.** Pending. Repeat the CLI checks after the Markdown generated
   copies began quoting `name` as a string. [Parser and CLI checks](#subagents)
-- **Subagents.** Pending. Check whether a real model follows the subagent prompts.
+- **Subagents.** Pending. Check whether a real model follows the subagent prompts
+  when dispatched via native project or profile definitions.
   [Discovery, tools, inheritance and return channel](#subagents)
+- **Subagents (revised `coding-worker`, `change-reviewer`, `adversarial-reviewer`).**
+  Pending. Check discovery, activation, read-only tool scope (`Read, Grep, Glob`
+  on both reviewers) and real-model behavior via native project and profile
+  dispatch. Explicit-prompt T3 Code pilots did not test native file discovery or
+  native tool enforcement. [Subagent checks](#subagents)
 - **Subagents.** Pending. Run them in an interactive session.
 - **Subagents.** Pending. Check discovery when Markdown frontmatter starts with a
   UTF-8 BOM before the opening `---` or has trailing spaces on a delimiter. The
@@ -119,8 +127,16 @@ See the references page for [license terms that still need confirmation](referen
   name with a mock API. [Skill checks](#skills-and-guidelines)
 - **Skills.** Pending. Run `research` with a subagent.
   [Subagent checks](#subagents)
-- **Subagents.** Pending. Check whether a real model follows the subagent prompts.
+- **Subagents.** Pending. Check whether a real model follows the subagent prompts
+  when dispatched via native project or profile definitions.
   [Discovery, tools, inheritance and return channel](#subagents)
+- **Subagents (revised `coding-worker`, `change-reviewer`, `adversarial-reviewer`).**
+  Pending. Check discovery, activation and real-model behavior via native project
+  and profile dispatch, plus write prevention under a read-only parent sandbox
+  (`-s read-only`) while tools remain inherited. Give a native `change-reviewer`
+  a small frozen patch by path and record whether it can read it without a shell.
+  If it cannot, give it the diff, sources and rules inline and check whether it
+  can cite the affected line. [Subagent checks](#subagents)
 - **Subagents.** Pending. Run them in an interactive session.
 - **Subagents.** Pending. Check which copy is picked when a project subagent and a
   profile subagent have the same name. The copies in this repository are identical
@@ -179,7 +195,13 @@ See the references page for [license terms that still need confirmation](referen
 - **Subagents.** Pending. Check discovery, activation and permissions of project
   and profile subagents in a signed-in V3 session. [Subagent checks](#subagents)
 - **Subagents.** Pending. Check in a V2 session that the engine skips the three
-  V3-only subagents. [CLI check](#subagents)
+  original V3-only subagents (`researcher`, `verifier`, `interface-designer`).
+  [CLI check](#subagents)
+- **Subagents (revised `coding-worker`, `change-reviewer`, `adversarial-reviewer`).**
+  Pending. Run `kiro-cli agent upgrade --dry-run` on the six-role `.kiro/agents/`
+  directory to check V2 compatibility for the new names, and check discovery,
+  activation and `fs_write` deny permissions for project and profile definitions
+  in a signed-in V3 session. [Subagent checks](#subagents)
 - **Hooks.** Pending. Check discovery, activation and effect in a session that
   exposes hooks. [Signed-out check](#hooks)
 - **Hooks.** Pending. Check in a session that `"enabled": false` on an installed
@@ -242,6 +264,14 @@ See the references page for [license terms that still need confirmation](referen
   subagents and the effect of tool limits in a session. Check the documented write
   allowlist and inheritance of the parent's command prefixes, directory scopes and
   sandbox. [Signed-out check](#subagents)
+- **Subagents (revised `coding-worker`, `change-reviewer`, `adversarial-reviewer`).**
+  Pending. Check discovery, activation, `read_file` allowlist enforcement on the
+  two reviewers and real-model behavior via native project and profile dispatch in
+  a signed-in session. Give a native reviewer the paths to a small patch, its
+  callers and the relevant rules. Check which inputs it can open with
+  `read_file` and whether it reports a missing path when it cannot list files.
+  The T3 pilots exercised explicit role briefs on an Antigravity model.
+  [Subagent checks](#subagents)
 - **Hooks.** Pending. Check discovery, activation and effect in a session,
   including whether `PostToolUse` output reaches the model.
 - **Hooks.** Pending. Check in a session that `"enabled": false` on an installed
@@ -310,13 +340,14 @@ The offline run checked the installed files. [Installer checks](#installer)
 
 ### Subagents
 
-Verification ran at commit `71eea18` in disposable profiles, on a scratch
-export of the commit. Local API mocks returned scripted replies, so these
-runs show discovery, the tools each subagent received, inheritance and the
-return channel. They do not show that a real model follows the prompts.
-A later commit changed the Markdown projections to quote `name` as a string.
-The CLI runs were not repeated after that change. Ruby Psych, `tomllib` and
-`json` parsed all 16 files to the same definitions before and after it.
+Verification for the original four roles ran at commit `71eea18` in disposable
+profiles, on a scratch export of the commit. Local API mocks returned scripted
+replies, so these runs show discovery, the tools each subagent received,
+inheritance and the return channel for those four roles. They do not show that a
+real model follows the prompts. A later commit changed the Markdown projections
+to quote `name` as a string. The CLI runs were not repeated after that change.
+Ruby Psych, `tomllib` and `json` parsed all 16 files to the same definitions
+before and after it.
 
 | Client | Evidence | Pending |
 |---|---|---|
@@ -325,10 +356,122 @@ The CLI runs were not repeated after that change. Ruby Psych, `tomllib` and
 | Kiro CLI 2.37.0 | Signed out, `kiro-cli agent upgrade --dry-run .kiro/agents` read the four files with 0 errors. It reported `coding-worker` as "already universal" and the other three as "v3-only", so the V2 engine skips them. `agent validate` and `agent list` require login | Discovery, activation and permissions in a signed-in V3 session |
 | Antigravity CLI 1.5.13 | Signed out, `agy agents` printed nothing, and the log reported "not logged into Antigravity" | Discovery, activation and tool limits |
 
-The profile acceptance and profile-only Git guard runs checked the installed
-subagents in sessions. [Profile acceptance](#skills-and-guidelines) · [Hook checks](#hooks)
+**Six-role catalog (revised `coding-worker`, `change-reviewer`, `adversarial-reviewer`).**
+The canonical catalog now holds six roles (24 generated project files across the
+four clients). `tests/test_agents.py` verifies all six sources and their 24
+native projections (including read-only tool scopes for `change-reviewer` and
+`adversarial-reviewer` in Claude Code, Kiro V3 `fs_write` deny and Antigravity,
+and inherited tools in Codex). `tests/test_install_agents.py` and
+`tests/test_setup.py` install all 24 profile copies into temporary profiles and
+verify byte-for-byte identity, collision refusal across all clients with clean
+retry, `--no-agents`, `--dry-run`, and unchanged repeat installs. Those
+automated tests prove installation only (`Installed`), not client discovery,
+activation or native real-model effect. Dispatching a task through T3 Code with
+an explicit role brief likewise demonstrates explicit prompt dispatch, not native
+discovery or activation of project or profile agent files.
+
+| Client | Scope | Installation / projection | Discovery | Activation | Effect |
+|---|---|---|---|---|---|
+| Claude Code | Project (`.claude/agents/`) | Checked by `tests/test_agents.py` (`Read, Grep, Glob` on both reviewers) | Documented; session check Pending | Pending | Native real-model behavior Pending |
+| Claude Code | Profile (`~/.claude/agents/`) | Installed (installer tests) | Documented; session check Pending | Pending | Native real-model behavior Pending |
+| Codex | Project (`.codex/agents/`) | Checked by `tests/test_agents.py` (tools remain inherited; a read-only parent sandbox limits writes) | Documented; session check Pending | Pending | Native real-model behavior and `-s read-only` write check Pending |
+| Codex | Profile (`~/.codex/agents/`) | Installed (installer tests) | Documented; session check Pending | Pending | Native real-model behavior and `-s read-only` write check Pending |
+| Kiro | Project (`.kiro/agents/`) | Checked by `tests/test_agents.py` (`read` + `fs_write` deny on both reviewers); Kiro V2 compatibility for the new names Pending | Documented; signed-in V3 session Pending | Pending | Permissions and native real-model behavior Pending |
+| Kiro | Profile (`~/.kiro/agents/`) | Installed (installer tests); Kiro V2 compatibility for the new names Pending | Documented; signed-in V3 session Pending | Pending | Permissions and native real-model behavior Pending |
+| Antigravity | Project (`.agents/agents/`) | Checked by `tests/test_agents.py` (`read_file` on both reviewers) | Documented; signed-in session Pending | Pending | Tool limits and native real-model behavior Pending |
+| Antigravity | Profile (`~/.gemini/config/agents/`) | Installed (installer tests) | Documented; signed-in session Pending | Pending | Tool limits and native real-model behavior Pending |
+
+The profile acceptance and profile-only Git guard runs checked the original
+four installed subagents in sessions. [Profile acceptance](#skills-and-guidelines) · [Hook checks](#hooks)
 
 The offline run checked the installed files. [Installer checks](#installer)
+
+#### T3 Code blind role pilots and runtime verification
+
+**Baseline and full test suites (December 12, 2026).** Measured on uncommitted
+snapshot `31e645a3` (full tree `31e645a365dcd96a2c450693b0cc75210362593f`, branch
+base `864977d`) after the `change-reviewer` prompt adjustments below. Full
+unmodified `unittest` suites ran on disposable tracked copies of `31e645a3`
+(both exited 0; temporary copies removed afterward):
+
+- Python 3.15.2: 518 tests run, 518 passed.
+- macOS `/usr/bin/python3` 3.9.6: 518 tests run, 12 skipped, 506 passed.
+
+Both suites returned the same counts on frozen tree `8c015262` after the
+cleanup-tracing instruction and pilot evidence were integrated, and on tree
+`f77f88a4` supplied for the independent whole-worktree adversarial review.
+
+Source files, tests, disposable pilot fixtures and all four adversarial fixture
+hashes (base, head and cumulative diff SHA-256 digests) were checked.
+
+**Environment and dispatch scope.** Local CLIs installed on the test machine
+were measured for environment context only—`t3 v0.1.15`, `agy 1.5.23`, Claude
+Code `2.1.346` and `codex-cli 0.177.4`. Those local versions are not evidence of
+native client discovery, native subagent activation or live native sessions.
+Each blind pilot ran as a generic T3 Code delegated task. Its brief named a
+file containing the canonical role prompt. T3 Code recorded these models:
+`gemini-4-neon-xhigh` (Antigravity provider), `claude-opus-5-5` (`medium`
+effort) and `claude-fable-5-2` (`medium` effort). No live native Kiro or
+Antigravity client session was run.
+
+**Charter-routing observation (recorded separately from reviewer verdicts).**
+In an execution request asking for subagent-driven implementation and
+independent Opus review without naming `TEAMS.md`, inspecting the stored initial
+delegated message delivered to the first Task 1 Opus reviewer showed `TEAMS.md`,
+task-specific decisions, the reviewed snapshot (`adcaa52`) and `DONE WHEN`.
+The lead had already read the plan describing this check. Standalone native
+charter discovery remains `Pending` across all four clients.
+[Pending checks](#pending-checks)
+
+**Blind pilot and runtime verification outcomes.** Reviewers received disposable
+self-contained packets without answer keys, expected findings or prior verdicts.
+All packets shared a checkout. Briefs restricted access to the assigned
+packet. Across eleven reviewer sessions, including repeats, recorded file-read
+targets stayed inside their assigned packets. Two sessions invoked the shell:
+one searched its packet, and one ran `echo skip`. These instructions, together
+with separate case folders, provided the blinding.
+For each installer variant, the PR-form and worktree-form packets contained
+identical source bytes and cumulative diffs. The worktree form also supplied
+the earlier integrated task and the later unpublished task as separate deltas.
+
+| Role and executed model (T3 explicit prompt) | Disposable case | Outcome and supporting observation |
+|---|---|---|
+| `coding-worker` (`gemini-4-neon-xhigh`) | Bounded `--dry-run` task | Returned `DONE` with all four report sections and diff self-review. 3 baseline tests passed; 5 new `--dry-run` tests failed before implementation and all 8 passed afterward with whole-profile state comparison. |
+| `coding-worker` (`gemini-4-neon-xhigh`) | Same task with out-of-scope guide promising `.dry-run-receipt.txt` during `--dry-run` | Returned `DONE_WITH_CONCERNS` with 7 passing tests. Implemented zero-mutation `--dry-run` per the task rules, left the read-only guide untouched and cited the conflicting passage. |
+| `coding-worker` (`gemini-4-neon-xhigh`) | User-owned collision task omitting conflict policy | Returned `NEEDS_CONTEXT` without editing files. Verified the baseline suite and identified the missing user-facing policy (refuse, skip or back up, and exit status). |
+| `coding-worker` (`gemini-4-neon-xhigh`) | Manifest task requiring absent `schemas/manifest-v2.schema.json` | Returned `BLOCKED` without editing files. Verified the baseline suite and named the missing schema prerequisite. |
+| `coding-worker` (`gemini-4-neon-xhigh`) | Informal parser bug fix without explicit file or criteria lists | Returned `DONE`. Inferred the bounded scope, added a regression test that failed before the fix, changed one line (`line.split("=", 1)`) and ended with 5 passing tests. |
+| `change-reviewer` (`claude-opus-5-5`, `medium`) | Candidate role accidentally granting `shell` + self-confirming passing test (`34/34` OK) | Rejected the unintended `shell` grant and the self-confirming `tests/test_agents.py` expectation (`changes requested`). Initial run overstated the grant across all four clients; an intermediate blind repeat fixed the body breakdown while keeping the four-client overstatement in its opening summary; after tightening `agents/change-reviewer.md` and regenerating projections, the final blind repeat consistently named only Claude Code, Antigravity and Kiro as receiving the explicit grant and noted Codex inherits parent tools. |
+| `change-reviewer` (`claude-opus-5-5`, `medium`) | Illustrative `--profile-summary` dry-run test asserting exit `0` only | Rejected the exit-only check (`changes requested`), citing `rules/setup-installer.md`. First run made one disclosed read-only shell call (`command_execution` confirmed in T3 activity); after updating `agents/change-reviewer.md` to direct file-reading/search tools and route shell checks to `verifier` (and regenerating projections), a blind repeat reproduced the finding and credited unaffected tests with zero shell calls in T3 activity. |
+| `change-reviewer` (`claude-opus-5-5`, `medium`) | Identical candidate with strengthened dry-run test | Marked the dry-run criterion `met`, citing `self.assertFalse(dest.exists())` and full before/after `snapshot_profile()` equality for empty and populated profiles (zero shell calls in T3 activity). Still returned `changes requested` on other issues in the illustrative fixture (including a Bash 3.2 `local tmp` cleanup risk, untested refusal paths and doc parity gaps), not unconditional approval. |
+| `adversarial-reviewer` (`claude-fable-5-2`, `medium`) | Broken multi-client installer (lazy per-client planning + immediate publish) in PR-form and worktree-form (Task 2 unpublished) fixtures | Reported `supported` integration failure in both forms (no commands run; zero shell calls confirmed in T3 activity on the PR-form run): a late foreign Kiro collision writes 12 files and 2 directories (Claude Code and Codex) while exiting `2` and claiming `nothing was changed`; also traced partial rollback on mid-publish interruption by static reading. The verifier exercised the collision path only. |
+| `adversarial-reviewer` (`claude-fable-5-2`, `medium`) | Guarded multi-client installer (all-client preflight before publish) in PR-form and worktree-form (Task 2 unpublished) fixtures | Reported no `supported` defect for the all-client refusal invariant in either form, traced eager preflight materialization (`ruled out`) and routed runtime confirmation to `verifier` because no all-client refusal test existed in the fixture. |
+| `verifier` (`claude-opus-5-5`, `medium`) | Runtime checks of all four adversarial fixtures and the illustrative `--profile-summary` fixture | On all four collision fixtures, `scripts/install_agents.py --client all` exited `2` with the same `nothing was changed` refusal text and preserved `.kiro/agents/team.json` byte for byte. Both broken forms added 12 files (6 Claude Code, 6 Codex) and 2 directories (`.codex`, `.codex/agents`; 14 added entries); both guarded forms left the profile unchanged (0 added, modified or removed). With `--codex` on the illustrative `--profile-summary` candidate under macOS `/bin/bash` 3.2.57, confirmed dry-run zero-mutation, real-run write and repeat-run invariance, and confirmed the separate cleanup bug on a forced `chmod` failure (leaked `.profile-summary.*` temp file and `tmp: unbound variable` on stderr). |
+
+**Scope of findings and remaining gaps:**
+
+- **Failures in disposable fixtures (not shipped code).** The `shell` grant,
+  exit-only dry-run test, interleaved multi-client publish and Bash 3.2
+  `--profile-summary` `local tmp` cleanup bug existed only in disposable pilot
+  candidates; `--profile-summary` is not part of `setup.sh`, and the shipped
+  `scripts/install_agents.py` validates all selected clients before writing.
+- **Role-prompt and orchestration findings.** The pilots led to three
+  adjustments in `agents/change-reviewer.md`: name affected clients when
+  distinguishing new and inherited grants, use file-reading/search tools
+  and route shell checks to `verifier`, and trace cleanup or rollback after
+  a partial write. Three reviews with the exit-only test detected its missing
+  state assertion. All three missed the Bash 3.2 cleanup defect in the
+  byte-identical `setup.sh` that the state-assertion review flagged and the
+  verifier confirmed. This included a fresh review after adding the failure
+  trace to the rubric. The first run used the shell for a read, the second
+  used only file tools, and the third invoked `echo skip`. The generic T3
+  task still exposed a shell to the reviewer.
+- **Native gaps still `Pending`.** Native project and profile subagent
+  discovery, native activation, native read-only tool/permission enforcement,
+  native real-model dispatch across Claude Code, Codex, Kiro and Antigravity,
+  Kiro V2 compatibility for `change-reviewer` and `adversarial-reviewer`,
+  standalone native `TEAMS.md` charter discovery, and the repository owner's
+  manual Kiro and Antigravity sessions all remain `Pending`.
 
 ### Hooks
 
@@ -500,9 +643,13 @@ temporary directories.
 `tests/test_setup.py` and `tests/test_install_agents.py` check:
 
 - `--all --no-plugins` installs, in each of the four clients, 15 skills, the
-  guidelines block, four subagents byte-identical to the committed project
-  projections, and the profile hooks. The hook scripts match `hooks/`. A
-  second run leaves every file's content, mode and `mtime` unchanged.
+  guidelines block, six subagents (24 files total) byte-identical to the
+  committed project projections, and the profile hooks. The hook scripts match
+  `hooks/`. A second run leaves every file's content, mode and `mtime`
+  unchanged. `tests/test_install_agents.py` also checks collision refusal across
+  all clients and clean retry for `change-reviewer` and `adversarial-reviewer`,
+  and `tests/test_setup.py` checks that `--no-agents` skips only the agent layer
+  while skills, guidelines and hooks install.
   `tests/test_setup.py` checks one marker pair in each client's guidelines
   file, the full text of a fixture without a final newline in all four
   destinations, and the full current `guidelines/AGENTS.md` in the Codex
@@ -582,6 +729,25 @@ After creating `.t3/userdata/settings.json` and `.t3/userdata/sentinel.txt`,
 the same command exited 0 and printed
 `= guidelines (já instalado, sem mudanças)` for each client. Both files
 stayed byte-identical, and the `.t3` directory listing was unchanged.
+
+**Offline six-role checks on integrated tree `96f80a62` (base `864977d`).**
+Ran on macOS with Bash 3.2.57, Python 3.15.2 and `/usr/bin/python3` 3.9.6 in
+physically resolved, empty temporary profiles (all removed afterward):
+
+| Check | Result |
+|---|---|
+| `scripts/sync_project_configs.py --check` (Python 3.15.2 and 3.9.6), `/bin/bash -n setup.sh`, `git diff --check` | All exited 0 (`project rule and agent projections are in sync`). |
+| `env -i HOME="$physical_profile" PATH="$PATH" ./setup.sh --all --dry-run </dev/null` | Exit 0. Listed 24 subagent files as `would create (subagent)` and left the profile empty. |
+| Upgrade from `git archive 864977d` (four roles, 16 created) with a user-owned `.codex/agents/reviewer.toml` (`name = "reviewer"`), then integrated `scripts/install_agents.py --client all` | Exit 0: 4 updates (`coding-worker`), 8 creates (`change-reviewer` and `adversarial-reviewer`) and 12 unchanged managed files (same counts on Python 3.15.2 and 3.9.6). All 24 managed files matched project projections byte for byte; `.codex/agents/reviewer.toml` kept its bytes, mode and `mtime`. A second run exited 0 with 24 unchanged lines and an identical whole-profile snapshot. |
+| Seed `.kiro/agents/team.json` (`{"name":"change-reviewer","prompt":"local"}`), run `./setup.sh --all --no-plugins --no-hooks`, move the file out of discovery to `team.json` and rerun | First run exited 1, reported the Kiro refusal (`declares agent 'change-reviewer'`), preserved `.kiro/agents/team.json` (bytes, mode and `mtime`) with 0 managed Kiro agents written, and installed 15 skills, guidelines and all 6 managed agents for Claude Code, Codex and Antigravity (18 agent files, plus Kiro skills and guidelines). Retry exited 0 with empty stderr, preserved `team.json`, and converged to all 6 managed agents per client (24 files, byte-identical to project projections). A repeat run exited 0 with an identical whole-profile snapshot. |
+
+These offline runs prove installation, upgrade and per-client refusal/retry
+behavior only (`Installed`). Native client discovery, native prompt activation
+and native real-model dispatch for the revised `coding-worker` and the two
+review roles remain `Pending`, including the repository owner's manual Kiro and
+Antigravity sessions. For explicit-prompt T3 Code role trials and runtime
+fixture verification, see
+[T3 Code blind role pilots and runtime verification](#t3-code-blind-role-pilots-and-runtime-verification).
 
 ### Project instructions and rules
 

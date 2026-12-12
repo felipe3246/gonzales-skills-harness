@@ -20,7 +20,8 @@ except ImportError:  # Python < 3.11: TOML syntax is checked where available.
 
 ROOT = Path(__file__).resolve().parents[1]
 SCRIPT = ROOT / "scripts" / "sync_project_configs.py"
-AGENT_NAMES = ("coding-worker", "interface-designer", "researcher", "verifier")
+AGENT_NAMES = ("adversarial-reviewer", "change-reviewer", "coding-worker",
+               "interface-designer", "researcher", "verifier")
 CLIENT_FILES = {
     "claude": ".claude/agents/{}.md",
     "antigravity": ".agents/agents/{}.md",
@@ -44,6 +45,16 @@ EXPECTED_TOOLS = {
         "claude": ["Read", "Grep", "Glob", "Bash"],
         "antigravity": ["read_file", "run_command", "manage_task"],
         "kiro": ["read", "shell"],
+    },
+    "adversarial-reviewer": {
+        "claude": ["Read", "Grep", "Glob"],
+        "antigravity": ["read_file"],
+        "kiro": ["read"],
+    },
+    "change-reviewer": {
+        "claude": ["Read", "Grep", "Glob"],
+        "antigravity": ["read_file"],
+        "kiro": ["read"],
     },
     "interface-designer": {
         "claude": ["Read", "Grep", "Glob"],
@@ -621,7 +632,7 @@ class RepositoryAgentTests(unittest.TestCase):
     def flat(self, rel):
         return " ".join(self.text(rel).split())
 
-    def test_four_canonical_agents_exist(self):
+    def test_canonical_agent_catalog(self):
         self.assertEqual(sorted(p.stem for p in (ROOT / "agents").glob("*.md")),
                          list(AGENT_NAMES))
 
@@ -674,6 +685,9 @@ class RepositoryAgentTests(unittest.TestCase):
                 if name in ("coding-worker", "verifier"):
                     self.assertIn(contract, body)
                     self.assertIn(cleanup, body)
+                elif name == "change-reviewer":
+                    self.assertIn("ub-mode", body)
+                    self.assertNotIn(contract, body)
                 else:
                     self.assertNotIn("ub-mode", body)
 
@@ -694,6 +708,34 @@ class RepositoryAgentTests(unittest.TestCase):
         for term in terms:
             with self.subTest(term=term):
                 self.assertIn(f"**{term}**", glossary)
+        reviewer = self.flat("agents/change-reviewer.md")
+        self.assertIn("Read-only", reviewer)
+        self.assertIn("**Spec verdict**: per acceptance criterion, `met`, `gap` or `unknown`",
+                      reviewer)
+        self.assertIn("**Quality verdict**: `approve`, `changes requested` or `inconclusive`",
+                      reviewer)
+        self.assertIn("`verifier`", reviewer)
+        adversarial = self.flat("agents/adversarial-reviewer.md")
+        self.assertIn("Read-only", adversarial)
+        self.assertIn("`verifier`", adversarial)
+
+    def test_worker_handoff_preserves_report_fields_and_names_readiness(self):
+        worker = self.text("agents/coding-worker.md")
+        for status in ("DONE", "DONE_WITH_CONCERNS", "NEEDS_CONTEXT", "BLOCKED"):
+            with self.subTest(status=status):
+                self.assertIn(f"`{status}`", worker)
+        for field in ("Changed", "Evidence", "Action log", "Limits and leftovers"):
+            with self.subTest(field=field):
+                self.assertIn(f"**{field}**:", worker)
+
+    def test_adversarial_handoff_names_the_snapshot_and_finding_disposition(self):
+        reviewer = self.text("agents/adversarial-reviewer.md")
+        for field in ("Reviewed snapshot", "Findings", "Evidence needed"):
+            with self.subTest(field=field):
+                self.assertIn(f"**{field}**:", reviewer)
+        for outcome in ("supported", "ruled out", "unresolved"):
+            with self.subTest(outcome=outcome):
+                self.assertIn(f"`{outcome}`", reviewer)
 
     def test_skills_route_to_the_agents_with_fallbacks(self):
         research = self.flat("skills/research/SKILL.md")

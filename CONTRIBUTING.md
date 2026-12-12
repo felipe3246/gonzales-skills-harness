@@ -32,7 +32,7 @@ for coding agents in Claude Code, Codex, Kiro and Google Antigravity.
 | `skills/` | One directory per skill, each with a `SKILL.md`. |
 | `rules/` | File-scoped rules for this repository. The sync script writes generated copies to `.claude/rules/`, `.agents/rules/` and `.kiro/steering/`. |
 | `guidelines/AGENTS.md` | The coding guidelines and `ub-mode` contract. Setup installs them in each client's instruction file in your profile. [Guidelines](docs/guidelines.md) |
-| `agents/` | The four subagents (`researcher`, `coding-worker`, `verifier` and `interface-designer`). The sync script writes generated copies to `.claude/agents/`, `.agents/agents/`, `.codex/agents/` and `.kiro/agents/`. Setup installs copies in your profile for each client with `scripts/install_agents.py`. [Subagents](docs/subagents.md) |
+| `agents/` | The six subagents (`researcher`, `coding-worker`, `change-reviewer`, `adversarial-reviewer`, `verifier` and `interface-designer`). The sync script writes generated copies to `.claude/agents/`, `.agents/agents/`, `.codex/agents/` and `.kiro/agents/`. Setup installs copies in your profile for each client with `scripts/install_agents.py`. [Subagents](docs/subagents.md) |
 | `hooks/` | Hook scripts and their installer, `hooks/install_hooks.py`. [Hooks](docs/hooks.md) |
 
 After changing `agents/` or `rules/`, run `python3 scripts/sync_project_configs.py`
