@@ -2,8 +2,6 @@
 
 This page describes the six subagents, how the lead runs reviews with them, the files each client receives, and how name collisions are handled. Delegation rules and the seven-field brief live in the [Team charter](../TEAMS.md).
 
-Discovery of the original four roles and activation of `researcher` and `verifier` were Observed in Claude Code and Codex sessions with a mock API. All six profile subagents are Installed (installer tests) across all four clients. Native session checks for the revised `coding-worker` and the two reviewers are Pending. [Verification status](verification.md#subagents)
-
 ## Agent roles
 
 | Agent | Job | Capabilities | `ub-mode` |
@@ -11,7 +9,7 @@ Discovery of the original four roles and activation of `researcher` and `verifie
 | `researcher` | Primary-source research. Returns one cited Markdown report. The `research` skill saves it; without the agent, the skill keeps its old background-agent flow | `read`, `web` | No |
 | `coding-worker` | One bounded implementation task, with readiness status (`DONE`, `DONE_WITH_CONCERNS`, `NEEDS_CONTEXT`, `BLOCKED`), diff self-review, report and action log | `read`, `write`, `shell` | Contract and cleanup rule copied verbatim from `guidelines/AGENTS.md` |
 | `change-reviewer` | Independent read-only review of one task against its acceptance criteria, applicable project rules and test evidence, or of an integrated branch against the complete plan and deferred findings. Returns separate spec and quality verdicts | `read` | Evaluates `ub-mode` without editing; review rubric embedded in prompt |
-| `adversarial-reviewer` | Independent read-only review of a complete PR or frozen worktree at integrated stage or plan completion. Traces changes across tasks before seeing other verdicts and classifies candidates as `supported`, `ruled out` or `unresolved` | `read` | No |
+| `adversarial-reviewer` | Independent read-only review of a complete PR or frozen worktree at integrated stage or plan completion. Traces changes across tasks before seeing other verdicts and reports the reachable failure, the guard that rules it out or the evidence needed to decide | `read` | No |
 | `verifier` | Closes the `verification-planning` evidence path and settles disputed or unresolved runtime claims without editing the code under test | `read`, `shell` | Same as `coding-worker` |
 | `interface-designer` | One Design It Twice alternative (`codebase-design`) | `read` | No |
 
@@ -20,7 +18,7 @@ Only `coding-worker` declares `write`. `verifier` declares `read` and `shell`
 the parent sandbox). `researcher` declares `read` and `web`. The three
 read-only roles—`change-reviewer`, `adversarial-reviewer` and
 `interface-designer`—declare only `read`, with no write or shell tools where
-the client supports per-agent permissions (Claude Code, Kiro V3 and
+the client supports per-agent permissions (Claude Code, Kiro and
 Antigravity). Codex inherits the parent's tools and sandbox, so run read-only
 reviews under a read-only parent sandbox when enforced write limits are
 required.
@@ -134,9 +132,9 @@ RETURN      Report Reviewed scope, separate Spec verdict (`met`, `gap`, `unknown
   plan completes a meaningful integrated stage delivering a complete behavior
   (including earlier integrated changes so callers across stages are visible).
   Give a fresh `adversarial-reviewer` the complete cumulative change, readable
-  integrated source and tests, intended outcome, supported starting states and
+  integrated source and tests, intended outcome, relevant starting states and
   applicable invariants **before** sharing the author's explanation or other
-  reviewers' verdicts. Route `supported` defects to `coding-worker` and
+  reviewers' verdicts. Route confirmed defects to `coding-worker` and
   `unresolved` runtime claims to `verifier`. After a fix, recheck the affected
   path on the updated integrated snapshot with the original finding and fix
   delta. One adversarial pass covers an identical final-stage and final-plan
@@ -158,21 +156,15 @@ All six sources leave model and effort selection to each client. [Model and effo
 
 | Client | Generated copy | Tools | Write limits |
 |---|---|---|---|
-| Claude Code | `.claude/agents/<name>.md` | `read`→`Read, Grep, Glob`, `web`→`WebFetch, WebSearch`, `write`→`Edit, Write`, `shell`→`Bash`. No `Agent`, so no nesting | The verifier's direct tool limits were Observed with a mock API (original four roles). Both review roles receive only `Read, Grep, Glob` (session checks Pending). `Bash` can still write when the parent allows it. [Verification status](verification.md#subagents) |
-| Codex | `.codex/agents/<name>.toml` | No per-agent tool list. The child keeps the parent's tools. Observed with a mock API (original four roles). [Verification status](verification.md#subagents) | Sandbox, approvals and MCP come from the parent, and an agent file cannot set `sandbox_mode`. With a mock API (original four roles), writes by the verifier were Observed with `workspace-write` and blocked with `read-only`. Run reviews under a read-only parent sandbox to limit writes. [Verification status](verification.md#subagents) |
-| Kiro V3 | `.kiro/agents/<name>.json` | Tags `read`, `web`, `write`, `shell` | Agents without `write` (including both review roles) get a `fs_write` deny rule. Documented: as a subagent, the stricter of its own and the parent's policy applies. The verifier's shell can still write. Permission checks in a session are Pending. [Pending checks](verification.md#pending-checks) |
-| Antigravity | `.agents/agents/<name>.md` | `read`→`read_file`, `web`→`search_web`, `write`→`edit_file, write_file`, `shell`→`run_command, manage_task` (mapping from the guide shipped in `agy` 1.5.13). `subagent: true`, `mainAgent: false` | Documented allowlist. Subagents inherit the parent's command prefixes, directory scopes and sandbox. Pending. [Pending checks](verification.md#pending-checks) |
+| Claude Code | `.claude/agents/<name>.md` | `read` → `Read, Grep, Glob`, `web` → `WebFetch, WebSearch`, `write` → `Edit, Write`, `shell` → `Bash` | Both reviewers declare only read tools. An agent with `Bash` can write when the parent allows it. The definitions omit `Agent`. |
+| Codex | `.codex/agents/<name>.toml` | The child inherits the parent's tools | Sandbox, approvals and MCP come from the parent. Use a read-only parent sandbox to prevent writes. |
+| Kiro | `.kiro/agents/<name>.json` | Tags `read`, `web`, `write`, `shell` | Agents without `write` get an `fs_write` deny rule. The stricter of the child and parent policies applies. A verifier with shell access can still write. |
+| Antigravity | `.agents/agents/<name>.md` | `read` → `read_file`, `web` → `search_web`, `write` → `edit_file, write_file`, `shell` → `run_command, manage_task` | Both reviewers declare only `read_file`. Subagents inherit the parent's command prefixes, directory scopes and sandbox. |
 
 [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
 [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) ·
 [Kiro agent configuration](https://kiro.dev/docs/custom-agents/configuration-reference/) ·
 [Antigravity subagents](https://antigravity.google/docs/subagents)
-
-Installed (CLI check on the original four roles): `kiro-cli agent upgrade --dry-run`
-reported `researcher`, `verifier` and `interface-designer` as V3-only and
-`coding-worker` as universal, so Kiro's V2 engine skips those three. A V2
-session check, and Kiro V2 compatibility for `change-reviewer` and
-`adversarial-reviewer`, are Pending. [Verification status](verification.md#subagents)
 
 **Profile.** `setup.sh` runs `scripts/install_agents.py`, which renders
 the same six files into `~/.claude/agents/`, `~/.codex/agents/`,
@@ -196,13 +188,8 @@ When this repository is open, the project copies and the profile copies share na
   same name.
 - Codex loads roles per config layer: `$CODEX_HOME/agents/` for the user and
   `.codex/agents/` for the project (`codex-rs/agent-roles/src/loader.rs`).
-- Kiro scans `.kiro/agents/` and `~/.kiro/agents/`. A V3 launch on
-  2.37 or later also upgrades V2-format agents in both folders and keeps a
-  `.json.bak`. [Kiro agent upgrade](https://kiro.dev/docs/cli/v3/upgrade-agent/)
+- Kiro scans `.kiro/agents/` and `~/.kiro/agents/`.
 - Antigravity documents both folders.
-
-Which copy Codex, Kiro and Antigravity pick when both exist is Pending.
-[Pending checks](verification.md#pending-checks)
 
 The files are identical, so the choice changes nothing until the two copies
 drift.
@@ -248,5 +235,4 @@ drift.
 - **Not checked.** Roles declared in Codex `config.toml` under `[agents]`,
   agents at user or managed scope, and the `--agents` flag.
   The name check skips Markdown frontmatter with a UTF-8 BOM before the
-  opening `---` or trailing spaces on a delimiter. Claude Code discovery of
-  agents written in those forms is Pending. [Pending checks](verification.md#pending-checks)
+  opening `---` or trailing spaces on a delimiter.

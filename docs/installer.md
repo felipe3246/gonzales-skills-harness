@@ -105,9 +105,7 @@ setup keeps identical copies, replaces changed ones in full
 ([Update](../README.md#update)), and converts links from earlier versions
 that point to this clone. Other destinations move to a unique
 `.bak-<timestamp>` path before the new copy takes their place. The backup
-stays in the same skills folder, next to the new copy. When it is a skill
-folder with the same `name`, which of the two Kiro and Antigravity show is a
-[pending check](verification.md#pending-checks).
+stays in the same skills folder, next to the new copy.
 
 Setup writes to `~/.claude` and `~/.codex`. If `CLAUDE_CONFIG_DIR` or
 `CODEX_HOME` points somewhere else, it prints a warning, because that client
@@ -148,11 +146,10 @@ SIGTERM, the step already running can finish and the lock can remain held
 until its wrapper exits. Send SIGTERM to the setup process group to interrupt
 the Python publisher and trigger rollback. A second real run on the same
 profile exits before writing anything, and so does a run that cannot take the
-lock (no helper, unreadable `HOME`). `--dry-run` takes no lock. A run with the
-real `flock` program is Pending. See [Verification status](verification.md#installer)
-and [Pending checks](verification.md#pending-checks). Vendor CLIs and the
-Python installers start without descriptor 9, so a background process they
-leave behind cannot keep the lock. Network file systems may not honor `flock()`.
+lock (no helper, unreadable `HOME`). `--dry-run` takes no lock. [Installer checks](verification.md#installer)
+
+Vendor CLIs and the Python installers start without descriptor 9, so a
+background process they leave behind cannot keep the lock. Network file systems may not honor `flock()`.
 
 ### Subagent and hook installers
 

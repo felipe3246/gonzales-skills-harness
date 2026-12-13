@@ -2,8 +2,6 @@
 
 This page explains what the guidelines say, where each client reads them, and how setup edits the file.
 
-Discovery and activation of the profile guidelines were Observed with a mock API in Claude Code and Codex. In Kiro and Antigravity, the guidelines are Installed (installer tests), with session checks Pending. [Verification status](verification.md#skills-and-guidelines)
-
 ## What the guidelines say
 
 `guidelines/AGENTS.md` contains coding principles intended for every session. It
@@ -38,9 +36,7 @@ Kiro documents formal precedence between user and project files.
 Claude Code and Codex leave that precedence unspecified.
 
 In this repository, the root `AGENTS.md` is a project map. Kiro may also load
-the nested `guidelines/AGENTS.md` alongside its installed copy. This
-behavior is Documented, with a session check Pending.
-[Pending checks](verification.md#pending-checks)
+the nested `guidelines/AGENTS.md` alongside its installed copy.
 
 ## How setup edits the file
 

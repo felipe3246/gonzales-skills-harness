@@ -14,21 +14,18 @@ globs:
   (`tests/test_docs.py` checks it).
 - Each part (skills, guidelines, subagents, hooks, plugins) has one page in
   `docs/`; `hooks/README.md` is the technical reference for hooks.
-- Commit hashes of a run, tested client versions and run logs go only in
-  `docs/verification.md`. Every other page uses a state word, plus Pending
-  when something is missing, and a link to it.
-- Describe support per client: Claude Code, Codex, Kiro and Google Antigravity.
-- For every row of the matrix in `docs/verification.md` and every client, say
-  which of **discovery** (the client finds the file), **activation** (it
-  loads it when expected) and **effect** (observed behavior change) is
-  Observed, Installed, Documented or Pending. A cell about a feature the
-  client does not have carries a sentence and no state word; a fact read in
-  a client's source code carries the file path and no state word.
-- Never write Observed without a client session that showed it. Anything that
-  needs an authenticated or interactive session stays listed as Pending in
-  `docs/verification.md`.
+- Guides describe how to use each client. Cite vendor documentation for
+  client behavior and link to a recorded check when it helps the reader.
+- In `docs/verification.md`, record checks that ran, the inputs they used
+  and what they measured. An installer test can verify bytes on disk. A
+  client request can show which prompt and tools it received. Identify a
+  mock API when it supplied the reply.
+- Keep verification results in prose or concise command/result lists.
+  Omit support badges, manual-validation queues and per-pilot verdict tables.
+  When a harness behaves unexpectedly, report the command, expected behavior
+  and actual result through the repository's issue tracker.
 - Name documented limitations explicitly (for example, Codex has no glob-scoped
   rules; Antigravity `globs` is one comma-separated string).
 - Keep counts, paths and commands in sync with `setup.sh` and the tests.
-- Use the vocabulary in `CONTRIBUTING.md`.
+- Use the vocabulary in `CONTRIBUTING.md` and each client's default interface.
 - `docs/archive/` is frozen history: do not update it.

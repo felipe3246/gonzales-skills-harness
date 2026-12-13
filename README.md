@@ -13,12 +13,8 @@ go into your profile, not into a project, so you install once instead of
 once per repository, and `--dry-run` shows what would change first. With
 more than one client, the same source produces the right files for each.
 
-Claude Code and Codex were observed loading the installed guidelines and one
-skill, listing the original four roles and starting `researcher`, and running
-a hook, in non-interactive mock-API sessions (no real model adherence tested;
-native session checks for the revised worker and two review roles are Pending). For
-Kiro and Antigravity the tests check installed files only; no signed-in
-session has run yet. [Verification](docs/verification.md)
+The test suite checks installation, upgrades and repeat runs in disposable
+profiles for all four clients. [Run the checks](CONTRIBUTING.md#run-the-checks)
 
 [Install](#install) · [What you get](#what-you-get) · [Skills](#skills) ·
 [Subagents](#subagents) · [Hooks](#hooks) · [Update](#update) ·
@@ -58,7 +54,7 @@ Five skills are set to start by name only: `grill-me`, `grill-with-docs`,
 and it was observed working for `reflect` in both. Kiro documents both
 `/name` and matching by description for skills, so there these five may also
 start by request. Antigravity documents the setting only for skills inside a
-plugin; its effect on these installed skills is pending.
+plugin.
 [How a skill starts in each client](docs/skills.md#how-a-skill-starts) ·
 [Verification](docs/verification.md)
 
@@ -100,11 +96,8 @@ write files. [What each skill runs, fetches, sends and writes](docs/skills.md#wh
 | `verifier` | Runs planned checks or settles runtime claims in a clean context without editing the code under test | Read, shell | `verification-planning` and review triage (`TEAMS.md`) |
 | `interface-designer` | Proposes one alternative interface for a module, without writing code | Read | The `codebase-design` skill |
 
-In Claude Code, `researcher` and `verifier` (original four roles) were observed
-with only the Can-column tools, and a `Write` call by `verifier` failed; shell
-access can still write. Native session checks for the revised worker and review roles
-are Pending. Kiro and Antigravity document the column; Codex inherits parent
-tools (use a read-only parent sandbox to limit writes). [Subagents](docs/subagents.md) · [Verification](docs/verification.md#subagents)
+Codex agents inherit their parent's tools. Use a read-only parent sandbox
+for a review that must prevent writes. [Subagent permissions](docs/subagents.md#what-each-client-receives)
 
 ## Hooks
 
@@ -120,7 +113,7 @@ the hooks' own leftover files: expired registries and snapshot files, and
 warning markers whose registry is gone. It never deletes a registered file.
 Claude Code also prunes after each PreCompact snapshot. The hooks use a
 14-day limit, and the system may clear its temporary folder sooner.
-Pruning is Installed (hook tests), with session checks Pending.
+The hook tests exercise pruning in temporary profiles.
 [Cleanup rules](hooks/README.md#scratch-registry-stop) · [Verification](docs/verification.md#hooks)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
@@ -239,7 +232,7 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    the folder itself when nothing else is in it. In any other case, delete
    that folder by hand.
    [When the cleanup runs and what to delete by hand](hooks/README.md#installer) ·
-   [Installed (hook tests)](docs/verification.md#hooks)
+   [Cleanup tests](docs/verification.md#hooks)
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.
 3. **Guidelines.** Delete from `<!-- project-guidelines:start -->` through
@@ -270,7 +263,7 @@ For a first setup, start with [Install](#install).
 | Look up hook settings, decision formats and exit codes | [Hooks reference](hooks/README.md) |
 | Install catalog plugins or find optional checks and manual installs | [Plugins](docs/plugins.md) · [Suggested, not installed](docs/plugins.md#suggested-not-installed) |
 | Look up installer options and how setup handles existing files | [Installer](docs/installer.md) |
-| Check the evidence and see what still needs a run | [Verification](docs/verification.md) |
+| Reproduce the checks and read the results | [Verification](docs/verification.md) |
 | Use Claude Code output styles, append `guidelines/unattended-append.md` for one run, or set model and effort per client | [Steering modes](docs/steering-modes.md) |
 | Find upstream sources, licenses and notices | [References and credits](docs/references.md) |
 | Report a problem, send a pull request, add a skill, review an upstream update, look up the vocabulary, run the checks or publish a release | [Contributing guide](CONTRIBUTING.md) · [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) · [Publish a release](CONTRIBUTING.md#publish-a-release) |

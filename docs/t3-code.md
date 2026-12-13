@@ -12,13 +12,6 @@ servers in its **Settings → Tools**. You decide which servers to register
 and supply their credentials. `setup.sh` has no T3 Code installation option
 and does not write its settings. [T3 Code tools](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md)
 
-The shared MCP settings and interface described below are Documented by T3 Code.
-Charter use was Observed in one T3 session with a real model. The lead had
-read the plan and included `TEAMS.md` and the task's acceptance criteria in
-the review brief.
-The guidelines are Installed in all four clients. Standalone native charter
-discovery is Pending. [T3 delegation pilots](verification.md#t3-code-blind-role-pilots-and-runtime-verification) · [Pending checks](verification.md#pending-checks)
-
 ## Share an MCP server across clients
 
 If you use Context7 in both Claude Code and Codex through T3 Code, register
@@ -86,7 +79,7 @@ In this repository, `AGENTS.md` already contains that pointer. A personal
 `CLAUDE.md` at the root can import it with `@AGENTS.md`. The installed
 guidelines carry the conditional lookup into the Claude Code rules, the
 Codex and Antigravity profile instructions and the Kiro steering file.
-[Project instructions](../AGENTS.md#claudemd-coexistence) · [Verification status](verification.md#pending-checks)
+[Project instructions](../AGENTS.md#claudemd-coexistence)
 
 ## Delegate and review a change
 

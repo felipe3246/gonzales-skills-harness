@@ -176,8 +176,9 @@ Among these, `SOURCES` lists only the `drawio` schema.
 | mock API | A local substitute for the model API with prepared responses. |
 | test profile | A temporary home directory used as the profile for a test. |
 
-For the meanings of Observed, Installed, Documented and Pending, see
-[State words](docs/verification.md#state-words).
+If a harness behaves unexpectedly, open an issue with the client version,
+command or steps, expected behavior and actual result. Include a minimal
+example when possible. [Report an issue](https://github.com/felipe3246/gonzales-skills-harness/issues)
 
 ## Run the checks
 

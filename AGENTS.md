@@ -65,8 +65,8 @@ session starts in that folder. Before editing these files, read the rule:
   (Bash 3.2.57 + `set -euo pipefail`, atomic writes, `--dry-run` /
   `--no-plugins` semantics, byte-for-byte preservation).
 - `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/**`, `hooks/README.md` →
-  `rules/docs-parity.md` (where each fact lives; per-client discovery /
-  activation / effect; evidence only in `docs/verification.md`).
+  `rules/docs-parity.md` (client-specific usage in the guides and
+  completed checks in `docs/verification.md`).
 - `skills/*/SKILL.md` → `rules/skill-authoring.md` (24,000-byte body cap,
   essentials first, invocation policy in sync with `agents/openai.yaml`,
   docs to update when a skill is added, removed or renamed).
@@ -80,8 +80,8 @@ session starts in that folder. Before editing these files, read the rule:
 
 Claude Code (`.claude/rules`, `paths:`), Antigravity (`.agents/rules`,
 `trigger: glob`) and Kiro (`.kiro/steering`, `inclusion: fileMatch`)
-document loading these rules when a matching file is touched. What was
-observed and what is Pending: [docs/verification.md](docs/verification.md).
+document loading these rules when a matching file is touched.
+[Recorded rule check](docs/verification.md#project-instructions-and-rules)
 
 ## Commits and pull requests
 
@@ -100,8 +100,7 @@ observed and what is Pending: [docs/verification.md](docs/verification.md).
 local instructions). In a clean clone with no `CLAUDE.md`,
 `.claude/CLAUDE.md` or `CLAUDE.local.md` in the working directory or an
 ancestor directory, Claude Code v2.1.277+ documents that it reads this
-`AGENTS.md` directly. Pending in a session:
-[docs/verification.md](docs/verification.md).
+`AGENTS.md` directly.
 If you keep any of those local files, import this map from it (Claude Code
 resolves imports relative to the importing file): `@AGENTS.md` in a root
 `CLAUDE.md` or `CLAUDE.local.md`, and `@../AGENTS.md` in `.claude/CLAUDE.md`.
@@ -115,5 +114,3 @@ resolves imports relative to the importing file): `@AGENTS.md` in a root
 - Claude Code (in a clean clone reading `AGENTS.md`) documents loading nested
   `AGENTS.md` files on demand when reading files under that subdirectory, which
   also applies to `guidelines/AGENTS.md`.
-- Both behaviors are Documented. A session that confirms them is Pending:
-  [docs/verification.md](docs/verification.md).

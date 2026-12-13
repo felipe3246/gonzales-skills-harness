@@ -68,7 +68,7 @@ PROTECTED = {
     "docs/verification.md": (
         "### Hooks",
         "### Subagents",
-        "### No specific client",
+        "## Reproduce the checks",
         "### Local workflow checks",
         "### Hosted workflow runs",
     ),
@@ -754,6 +754,21 @@ class DocsLinkTests(unittest.TestCase):
         self.assertIn(ROOT / "README.md", paths)
         self.assertIn(ROOT / "SECURITY.md", paths)
         self.assertEqual(relative_link_problems(paths, ROOT), [])
+
+
+class UsageGuideTests(unittest.TestCase):
+    def test_verification_omits_manual_checklists_and_pilot_scorecards(self):
+        page = (ROOT / "docs/verification.md").read_text(encoding="utf-8")
+        for old_heading in ("## Pending checks", "## Support matrix"):
+            with self.subTest(heading=old_heading):
+                self.assertNotIn(old_heading, page.splitlines())
+        table_headers = [line.lower() for line in page.splitlines() if line.startswith("|")]
+        self.assertFalse(any("outcome and supporting observation" in row for row in table_headers))
+
+    def test_kiro_chat_examples_use_the_default_engine(self):
+        for path in doc_files():
+            with self.subTest(page=path.relative_to(ROOT)):
+                self.assertNotRegex(path.read_text(encoding="utf-8"), r"\bkiro-cli chat\b[^\n`]*--v3\b")
 
 
 class ReadmeTests(unittest.TestCase):
