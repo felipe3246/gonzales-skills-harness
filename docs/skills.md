@@ -48,7 +48,7 @@ Antigravity documents `disable-model-invocation` for plugin skills.
 | [research](../skills/research/SKILL.md) | Uses a research subagent and access to primary sources |
 | [diagram-design](../skills/diagram-design/SKILL.md) | Bundled checks use Python. PNG export uses Playwright and Chromium |
 | [drawio](../skills/drawio/SKILL.md) | Produces native `.drawio` files. PNG/SVG/PDF export, Mermaid conversion and ELK layout need the draw.io Desktop CLI. The browser link needs Node.js. The bundled validator needs Python 3 and can use `xmllint`. [URL output](../skills/drawio/references/general-diagrams.md#url-output) |
-| [skill-creator](../skills/skill-creator/SKILL.md) | Parallel evals need subagents. Packaging needs Python with PyYAML and the `present_files` tool. Description optimization requires `claude -p`. The review viewer and description optimization require Python 3.10 or newer. |
+| [skill-creator](../skills/skill-creator/SKILL.md) | Parallel evals need subagents. Running the packager module needs Python, PyYAML and a writable destination directory, while the skill's Package and Present step runs only when the `present_files` tool is available. Description optimization requires `claude -p`. The review viewer and description optimization require Python 3.10 or newer. |
 | [frontend-design](../skills/frontend-design/SKILL.md) | Design guidance included in basic setup |
 | [verification-planning](../skills/verification-planning/SKILL.md) | Uses `ub-mode` for implementation and delegates research when evidence is missing |
 | [ub-mode](../skills/ub-mode/SKILL.md) | Uses project checks or the [optional quality-gate programs](plugins.md#suggested-not-installed) |
@@ -235,7 +235,18 @@ for that column.
   to write to `feedback.json`.
   The server sends no header to prevent embedding, so a click in a review
   page embedded by another page may submit a review.
-  In the static-file flow the viewer writes HTML at the supplied path, and
+  The viewer discovers run folders containing `outputs/` across flat, numbered
+  `run-N/` and legacy `runs/eval-*/` layouts. For each run, it searches upward
+  for the nearest `eval_metadata.json` from the run folder through its
+  enclosing configuration folder up to the `eval-*` folder boundary (or the
+  workspace root when no `eval-*` ancestor exists), without reading past that
+  boundary. It loads optional `grading.json` without requiring runs to be
+  graded, orders `with_skill` runs before baseline runs, escapes less-than
+  signs in the embedded JSON so evaluation output stays inside the script
+  element, and loads prior `feedback.json` and outputs from
+  `--previous-workspace` by matching relative run IDs.
+  In the static-file flow (`--static`), the viewer writes standalone HTML at
+  the supplied path without starting a server or opening a browser, and
   submitting feedback downloads `feedback.json`. Users can also download
   embedded outputs. The browser runs SheetJS 0.20.3 only if the file
   matches the pinned integrity hash. That script reads workbook outputs
@@ -298,8 +309,13 @@ for that column.
 - Creates or copies a skill for editing and writes its `SKILL.md` and
   supporting files. Saves test cases under `evals/` and snapshots, outputs,
   timing, grading and benchmark files in a sibling `<skill-name>-workspace/`.
+  The aggregator rejects empty workspaces, mixed layouts, the reserved
+  configuration name `delta`, invalid grading and unreadable or malformed
+  `timing.json` files. Validation errors leave any existing `benchmark.json`
+  and `benchmark.md` intact.
   [Skill files](../skills/skill-creator/SKILL.md) ·
-  [Evaluation files](../skills/skill-creator/references/evaluation-workflow.md)
+  [Evaluation files](../skills/skill-creator/references/evaluation-workflow.md) ·
+  [Aggregator](../skills/skill-creator/scripts/aggregate_benchmark.py)
 - The workflow starts optimization from the skill-creator folder. It looks
   there and then walks up to the first folder with `.claude/`. If a profile
   copy finds `~/.claude/` first, the files go in your profile's
@@ -326,13 +342,27 @@ for that column.
   [Transcripts](../skills/skill-creator/scripts/improve_description.py) ·
   [Applying the description](../skills/skill-creator/references/description-optimization.md#step-4-apply-the-result) ·
   [Query review](../skills/skill-creator/references/description-optimization.md#step-2-review-with-user)
-- When `present_files` is available, packaging uses `package_skill.py`
-  and `quick_validate.py` and presents the archive to the user. The archive
-  goes in the skill-creator folder or in a supplied output directory.
-  For a setup install, that skill folder is in your profile. The Python
-  helpers can also write bytecode to `scripts/__pycache__/` there.
+- Running `python -m scripts.package_skill <skill-directory> [output-directory]`
+  from the installed `skill-creator` directory imports `scripts/quick_validate.py`
+  and requires Python, PyYAML and a writable destination directory.
+  The skill's Package and Present step runs only
+  when the `present_files` tool is available to deliver the archive to the user.
+  After validation passes, the packager creates the supplied output directory
+  if needed and writes `<skill-name>.skill` there, using the skill folder's
+  name. The default is the current directory. Choose a destination outside
+  both the source skill and the installed `skill-creator` folder, which setup
+  can replace. Repackaging overwrites an existing archive of the same name.
+  A write error can leave an incomplete ZIP. The ZIP stores entries under
+  `<skill-name>/`, includes regular files from the skill folder, and excludes
+  `__pycache__` and `node_modules` directories, `*.pyc` and `.DS_Store` files at
+  any depth, and `evals` directly at the skill root (nested `evals` paths deeper
+  in the tree stay included). Failed validation exits without creating an
+  archive. Running the Python helpers without `-B` can also write bytecode to
+  `scripts/__pycache__/` in that skill folder.
   [Packaging workflow](../skills/skill-creator/SKILL.md#package-and-present-only-if-present_files-tool-is-available) ·
+  [Environments](../skills/skill-creator/references/environments.md) ·
   [Packager](../skills/skill-creator/scripts/package_skill.py) ·
+  [Validator](../skills/skill-creator/scripts/quick_validate.py) ·
   [Optimization loop](../skills/skill-creator/scripts/run_loop.py)
 
 ## The grill skills

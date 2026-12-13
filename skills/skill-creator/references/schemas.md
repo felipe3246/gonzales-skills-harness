@@ -1,5 +1,7 @@
 # JSON Schemas
 
+*Modified from Anthropic's Skill Creator (`anthropics/skills`, revision `33375500bcea98d610eb30ce10ac4e59b89c390d`) for Gonzales Skills and Harness. The benchmark section reflects the local `iteration-N/benchmark.json` and `benchmark.md` output, including `eval_name`, configuration ordering, baseline delta direction, derived run counts, observation counts and omitted missing measurements.*
+
 This document defines the JSON schemas used by skill-creator.
 
 ---
@@ -218,91 +220,207 @@ Wall clock timing for a run. Located at `<run-dir>/timing.json`.
 
 ## benchmark.json
 
-Output from Benchmark mode. Located at `benchmarks/<timestamp>/benchmark.json`.
+Output from running `python -m scripts.aggregate_benchmark <iteration> --skill-name <name>` from the installed `skill-creator` directory. Located at `iteration-N/benchmark.json` alongside `iteration-N/benchmark.md` (or at the path passed to `--output` and its sibling `.md` file).
+
+The example below is actual output from a flat single-run fixture (`eval-0-export/`) comparing `with_skill` against `old_skill`.
 
 ```json
 {
   "metadata": {
-    "skill_name": "pdf",
-    "skill_path": "/path/to/pdf",
-    "executor_model": "<model id used for the runs>",
-    "analyzer_model": "most-capable-model",
-    "timestamp": "2026-01-15T10:30:00Z",
-    "evals_run": [1, 2, 3],
-    "runs_per_configuration": 3
+    "skill_name": "sample",
+    "skill_path": "<path/to/skill>",
+    "executor_model": "<model-name>",
+    "analyzer_model": "<model-name>",
+    "timestamp": "2026-12-13T14:58:14Z",
+    "evals_run": [
+      0
+    ],
+    "runs_per_configuration": 1
   },
-
   "runs": [
     {
-      "eval_id": 1,
-      "eval_name": "Ocean",
+      "eval_id": 0,
+      "eval_name": "Export",
       "configuration": "with_skill",
       "run_number": 1,
       "result": {
-        "pass_rate": 0.85,
-        "passed": 6,
+        "pass_rate": 0.75,
+        "passed": 3,
         "failed": 1,
-        "total": 7,
-        "time_seconds": 42.5,
-        "tokens": 3800,
-        "tool_calls": 18,
+        "total": 4,
+        "time_seconds": 4,
+        "tokens": 800,
+        "tool_calls": 0,
         "errors": 0
       },
       "expectations": [
-        {"text": "...", "passed": true, "evidence": "..."}
+        {
+          "text": "field 0",
+          "passed": true,
+          "evidence": "report.txt"
+        },
+        {
+          "text": "field 1",
+          "passed": true,
+          "evidence": "report.txt"
+        },
+        {
+          "text": "field 2",
+          "passed": true,
+          "evidence": "report.txt"
+        },
+        {
+          "text": "field 3",
+          "passed": false,
+          "evidence": "report.txt"
+        }
       ],
-      "notes": [
-        "Used 2023 data, may be stale",
-        "Fell back to text overlay for non-fillable fields"
-      ]
+      "notes": []
+    },
+    {
+      "eval_id": 0,
+      "eval_name": "Export",
+      "configuration": "old_skill",
+      "run_number": 1,
+      "result": {
+        "pass_rate": 0.5,
+        "passed": 2,
+        "failed": 2,
+        "total": 4,
+        "time_seconds": 4,
+        "tokens": 800,
+        "tool_calls": 0,
+        "errors": 0
+      },
+      "expectations": [
+        {
+          "text": "field 0",
+          "passed": true,
+          "evidence": "report.txt"
+        },
+        {
+          "text": "field 1",
+          "passed": true,
+          "evidence": "report.txt"
+        },
+        {
+          "text": "field 2",
+          "passed": false,
+          "evidence": "report.txt"
+        },
+        {
+          "text": "field 3",
+          "passed": false,
+          "evidence": "report.txt"
+        }
+      ],
+      "notes": []
     }
   ],
-
   "run_summary": {
     "with_skill": {
-      "pass_rate": {"mean": 0.85, "stddev": 0.05, "min": 0.80, "max": 0.90},
-      "time_seconds": {"mean": 45.0, "stddev": 12.0, "min": 32.0, "max": 58.0},
-      "tokens": {"mean": 3800, "stddev": 400, "min": 3200, "max": 4100}
+      "pass_rate": {
+        "mean": 0.75,
+        "stddev": 0.0,
+        "min": 0.75,
+        "max": 0.75,
+        "count": 1
+      },
+      "time_seconds": {
+        "mean": 4.0,
+        "stddev": 0.0,
+        "min": 4,
+        "max": 4,
+        "count": 1
+      },
+      "tokens": {
+        "mean": 800.0,
+        "stddev": 0.0,
+        "min": 800,
+        "max": 800,
+        "count": 1
+      }
     },
-    "without_skill": {
-      "pass_rate": {"mean": 0.35, "stddev": 0.08, "min": 0.28, "max": 0.45},
-      "time_seconds": {"mean": 32.0, "stddev": 8.0, "min": 24.0, "max": 42.0},
-      "tokens": {"mean": 2100, "stddev": 300, "min": 1800, "max": 2500}
+    "old_skill": {
+      "pass_rate": {
+        "mean": 0.5,
+        "stddev": 0.0,
+        "min": 0.5,
+        "max": 0.5,
+        "count": 1
+      },
+      "time_seconds": {
+        "mean": 4.0,
+        "stddev": 0.0,
+        "min": 4,
+        "max": 4,
+        "count": 1
+      },
+      "tokens": {
+        "mean": 800.0,
+        "stddev": 0.0,
+        "min": 800,
+        "max": 800,
+        "count": 1
+      }
     },
     "delta": {
-      "pass_rate": "+0.50",
-      "time_seconds": "+13.0",
-      "tokens": "+1700"
+      "pass_rate": "+0.25",
+      "time_seconds": "+0.0",
+      "tokens": "+0"
     }
   },
-
-  "notes": [
-    "Assertion 'Output is a PDF file' passes 100% in both configurations - may not differentiate skill value",
-    "Eval 3 shows high variance (50% ± 40%) - may be flaky or model-dependent",
-    "Without-skill runs consistently fail on table extraction expectations",
-    "Skill adds 13s average execution time but improves pass rate by 50%"
-  ]
+  "notes": []
 }
 ```
 
-**Fields:**
-- `metadata`: Information about the benchmark run
-  - `skill_name`: Name of the skill
-  - `timestamp`: When the benchmark was run
-  - `evals_run`: List of eval names or IDs
-  - `runs_per_configuration`: Number of runs per config (e.g. 3)
-- `runs[]`: Individual run results
-  - `eval_id`: Numeric eval identifier
-  - `eval_name`: Human-readable eval name (used as section header in the viewer)
-  - `configuration`: Must be `"with_skill"` or `"without_skill"` (the viewer uses this exact string for grouping and color coding)
-  - `run_number`: Integer run number (1, 2, 3...)
-  - `result`: Nested object with `pass_rate`, `passed`, `total`, `time_seconds`, `tokens`, `errors`
-- `run_summary`: Statistical aggregates per configuration
-  - `with_skill` / `without_skill`: Each contains `pass_rate`, `time_seconds`, `tokens` objects with `mean` and `stddev` fields
-  - `delta`: Difference strings like `"+0.50"`, `"+13.0"`, `"+1700"`
-- `notes`: Freeform observations from the analyzer
+### Fields
 
-**Important:** The viewer reads these field names exactly. Using `config` instead of `configuration`, or putting `pass_rate` at the top level of a run instead of nested under `result`, will cause the viewer to show empty/zero values. Always reference this schema when generating benchmark.json manually.
+- `metadata` holds run-level benchmark metadata.
+  - `skill_name` is the name of the skill.
+  - `skill_path` is the path to the skill directory.
+  - `timestamp` is the UTC ISO-8601 generation timestamp.
+  - `evals_run` is the sorted list of numeric evaluation IDs found in the workspace.
+  - `runs_per_configuration` is derived from observed runs per evaluation and configuration. When counts are uneven across evaluations or configurations, this field is omitted and actual per-eval counts are appended to `notes` (for example `Eval 0 — with_skill=2, without_skill=1`).
+- `runs[]` holds every individual run in display order.
+  - `eval_id` is the numeric evaluation identifier from `eval_metadata.json`, falling back to the `eval-N` directory number or index.
+  - `eval_name` is the human-readable evaluation name from `eval_metadata.json`, falling back to the evaluation directory name. The viewer uses it as a section header.
+  - `configuration` is the configuration directory name. Standard pairs use `with_skill` with `without_skill` (for a new skill) or `old_skill` (for improving an existing skill). Custom configuration names are preserved in alphabetical order after preferred names (`with_skill`, `without_skill`, `old_skill`). The viewer uses this exact field name for grouping.
+  - The aggregator skips the auxiliary directories `inputs/` and `outputs/`. It rejects a configuration named `delta` because `run_summary` reserves that key for comparisons. Rename the configuration directory and rerun the command.
+  - `run_number` is the integer run number (`1` for a flat single-run configuration directory, or `N` for `run-N/`).
+  - `result` is a nested object with `pass_rate`, `passed`, `failed`, `total`, `tool_calls`, and `errors`, plus `time_seconds` and `tokens` when measured. The per-run fields `tool_calls` and `errors` default to zero when their source fields are missing from `execution_metrics`. Neither has a summary count.
+  - `time_seconds` comes from `grading.json` (`timing.total_duration_seconds`) and falls back to sibling `timing.json`. `tokens` comes independently from `timing.json` (`total_tokens`) and never falls back to `execution_metrics.output_chars`. Both metrics retain measured zeroes and are omitted when unmeasured.
+  - `expectations` is the list of graded assertions from `grading.json`, preserving `text`, `passed`, and `evidence`.
+  - `notes` lists uncertainties, review flags, and workarounds from `grading.json`.
+- `run_summary` holds aggregate statistics per configuration in display order, followed by an optional `delta` entry.
+  - Name the candidate `with_skill` to compare it against a standard baseline. Standard names precede custom names, so a pair named `new_skill` and `old_skill` yields `old_skill` minus `new_skill`.
+  - Each configuration object contains `pass_rate`, and includes `time_seconds` and `tokens` only when at least one run measured that metric. Every metric object reports `mean`, `stddev`, `min`, `max`, and `count`, where `count` is the number of observed runs included in those statistics.
+  - `delta` subtracts the second displayed configuration from the first (`with_skill` minus `without_skill`, `with_skill` minus `old_skill`, or the first two custom configurations in alphabetical order). A higher `with_skill` pass rate such as `0.75` against `0.50` produces `"+0.25"`. `delta` is omitted when only one configuration is present, and an individual metric is omitted from `delta` if either compared configuration has no measurements for it.
+- `notes` holds uneven-count records generated by the aggregator and freeform observations added by the analyzer.
+
+### benchmark.md
+
+The aggregator writes `iteration-N/benchmark.md` from the same benchmark object published to `benchmark.json`. Below is the Markdown report produced from the same flat fixture.
+
+```markdown
+# Skill Benchmark: sample
+
+**Model**: <model-name>
+**Date**: 2026-12-13T14:58:14Z
+**Evals**: 0 (1 run each per configuration)
+
+## Summary
+
+| Metric | With Skill | Old Skill | Delta (With Skill minus Old Skill) |
+| --- | --- | --- | --- |
+| Pass Rate | 75% ± 0% (n=1) | 50% ± 0% (n=1) | +0.25 |
+| Time (s) | 4.0 ± 0.0 (n=1) | 4.0 ± 0.0 (n=1) | +0.0 |
+| Tokens | 800 ± 0 (n=1) | 800 ± 0 (n=1) | +0 |
+```
+
+Each summary cell formats `mean ± stddev (n=<count>)` and uses `—` when a configuration or delta has no measurement. Every configuration appears as its own column in display order. When at least two configurations exist, the final column header names the two compared operands (`Delta (<First> minus <Second>)`), making the comparison pair explicit even when three or more configurations are present. When only one configuration exists, the `Delta` column is omitted. When run counts vary, the `Evals` line points to the `Notes` section where per-eval counts are listed.
+
+**Important.** The viewer reads these exact field names. Using `config` instead of `configuration`, placing `pass_rate` at the top level instead of inside `result`, or omitting `text`, `passed`, and `evidence` in `expectations` causes the viewer to show missing or zero values. Always match this schema when generating `benchmark.json` manually.
 
 ---
 
