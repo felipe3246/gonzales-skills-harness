@@ -114,11 +114,13 @@ The other three adapt passages from the upstream `SKILL.md`.
 
 The initial import matched the `skills/diagram-design/` directory from the
 upstream plugin at 2.6.33, including its templates, references, and skill
-scripts. The local adaptation condenses the instructions and moves the
-diagram type guide and anti-patterns into references. Upstream keeps its
+scripts. The local adaptation condenses `SKILL.md`, moves the diagram type
+guide and anti-patterns into references, and repairs broken heading
+fragments in `SKILL.md` and `references/onboarding.md`. Upstream keeps its
 plugin commands, `scripts/verify-*.py` checks and screenshot tooling
 outside the imported directory. Cathryn Lavery's MIT notice is reproduced
 below. [Local skill](../skills/diagram-design/SKILL.md) ·
+[Local onboarding reference](../skills/diagram-design/references/onboarding.md) ·
 [Upstream source](https://github.com/cathrynlavery/diagram-design/tree/dc1ace47b99a419e42d01a03cb6ace5346efa8ae/skills/diagram-design) ·
 [Upstream license](https://github.com/cathrynlavery/diagram-design/blob/dc1ace47b99a419e42d01a03cb6ace5346efa8ae/LICENSE)
 

@@ -131,7 +131,7 @@ Before delivery, apply the [pre-output checklist](references/pre-output-checklis
 
 ## 10. Templates & Variants
 
-Every diagram ships in three variants (see `assets/`): **minimal light** (default; `assets/template.html`, `example-<type>.html`), **minimal dark** (`assets/template-dark.html`, `example-<type>-dark.html`) and **full editorial** (`assets/template-full.html`, `example-<type>-full.html`, for long-form posts where the diagram is the hero). The quadrant also has a **consultant special** 2×2 (`example-quadrant-consultant.html`, see [type-quadrant.md](references/type-quadrant.md#consultant-special-2x2-scenario-matrix)).
+Every diagram ships in three variants (see `assets/`): **minimal light** (default; `assets/template.html`, `example-<type>.html`), **minimal dark** (`assets/template-dark.html`, `example-<type>-dark.html`) and **full editorial** (`assets/template-full.html`, `example-<type>-full.html`, for long-form posts where the diagram is the hero). The quadrant also has a **consultant special** 2×2 (`example-quadrant-consultant.html`, see [type-quadrant.md](references/type-quadrant.md#consultant-special-22-scenario-matrix)).
 
 Optional layers: **sketchy** ([primitive-sketchy.md](references/primitive-sketchy.md); hand-drawn wobble for essays, not technical docs), **terminal** ([primitive-terminal.md](references/primitive-terminal.md); start from `assets/template-terminal.html`, examples `example-<type>-terminal.html`; not brand-tokenized, so skip it for onboarded output) and **animation** ([animation.md](references/animation.md); modes `none` (default), `reveal`, `step`, `loop`; motion never changes the static meaning or raises the budget).
 
