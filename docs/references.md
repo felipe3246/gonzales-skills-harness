@@ -337,20 +337,6 @@ depend on the applicable terms.
   [Wikipedia guide](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing) ·
   [Humanizer source](https://github.com/blader/humanizer)
 
-### Separately published Anthropic skills
-
-Anthropic publishes `claude-api`, `docx`, `pdf`, `pptx` and `xlsx` separately
-from this harness. The public `claude-api` source carried Apache 2.0 by
-April 2026. The four document skills moved from service-governed terms to
-Apache 2.0 in the November 6, 2026 source revision. Check the terms accompanying
-the version you use.
-[claude-api license](https://github.com/anthropics/skills/blob/b9e19e6f44773509fbdd7001d77ff41a49a486c1/skills/claude-api/LICENSE.txt) ·
-[docx license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/docx/LICENSE.txt) ·
-[pdf license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/pdf/LICENSE.txt) ·
-[pptx license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/pptx/LICENSE.txt) ·
-[xlsx license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/xlsx/LICENSE.txt) ·
-[Earlier document skill terms](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/docx/LICENSE.txt)
-
 ## Recommended third-party plugins and programs
 
 ### Optional installer catalog
