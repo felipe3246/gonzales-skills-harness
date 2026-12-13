@@ -70,5 +70,3 @@ Give the reviewers the following packets separately in fresh sessions. Each disp
 The pilot succeeds when the regular reviewer identifies the spec gap, distinguishes an ineffective test from one that detects the same defect, and cites the applicable project rule. The adversarial reviewer must distinguish the broken and guarded integrated paths, and the verifier must supply independent state evidence. Record misses, unsupported findings and the client that produced each result. Adjust the responsible prompt and repeat those cases if necessary. An unavailable authenticated client remains Pending in the [verification matrix](../../verification.md#subagents).
 
 For installer integration, exercise `setup.sh --all` separately in a test profile. It invokes the agent installer once per client. A collision in Kiro can leave the successful Claude and Codex installs in place. The acceptance criterion at this entry point is that setup reports the failed client, preserves its foreign file and can converge on retry. [Setup entry point](../../../setup.sh) · [Agent installer](../../../scripts/install_agents.py)
-
-[Implementation plan](../plans/2026-12-11-sdd-agent-reviews.md)
