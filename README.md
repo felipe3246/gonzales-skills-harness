@@ -13,13 +13,8 @@ go into your profile, not into a project, so you install once instead of
 once per repository, and `--dry-run` shows what would change first. With
 more than one client, the same source produces the right files for each.
 
-Claude Code and Codex were observed loading the installed guidelines and one
-skill, listing the four subagents and starting one of them, and running a
-hook, in non-interactive sessions where a scripted mock API answered in
-place of a real model. So nothing here measures whether a model follows the
-instructions. For Kiro and Antigravity the tests check the installed files
-only; no signed-in session has been run yet.
-[Verification](docs/verification.md)
+The test suite checks installation, upgrades and repeat runs in disposable
+profiles for all four clients. [Run the checks](CONTRIBUTING.md#run-the-checks)
 
 [Install](#install) · [What you get](#what-you-get) · [Skills](#skills) ·
 [Subagents](#subagents) · [Hooks](#hooks) · [Update](#update) ·
@@ -32,7 +27,7 @@ only; no signed-in session has been run yet.
 |---|---|---|
 | Skills | 15 sets of instructions, each for one kind of task. A client loads a skill when you call it by name, or when the model decides your request matches its description | [Skills](docs/skills.md) |
 | Guidelines | One short file of five coding principles (think before coding, simplicity first, surgical changes, goal-driven execution, clean up temporary work), installed where each client reads its always-on instructions | [Guidelines](docs/guidelines.md) |
-| Subagents | Four helper agents. The main agent hands one task to a subagent, which works in its own context and returns only its report | [Subagents](docs/subagents.md) |
+| Subagents | Six helper agents (research, coding, task and adversarial review, verification, interface design). Each works in its own context and returns its report | [Subagents](docs/subagents.md) |
 | Hooks | Scripts a client runs by itself at fixed events, so they do not depend on the model remembering an instruction. Three are installed for every client and a fourth for Claude Code only | [Hooks](docs/hooks.md) |
 | Plugins | Third-party packages, not part of this repository. Not installed unless you ask: pass `--with-plugins`, or answer `y` when setup asks in a terminal. Setup then has each client's own CLI install them (8 each for Claude Code and Codex, 2 each for Kiro and Antigravity) | [Plugins](docs/plugins.md) |
 
@@ -59,7 +54,7 @@ Five skills are set to start by name only: `grill-me`, `grill-with-docs`,
 and it was observed working for `reflect` in both. Kiro documents both
 `/name` and matching by description for skills, so there these five may also
 start by request. Antigravity documents the setting only for skills inside a
-plugin; its effect on these installed skills is pending.
+plugin.
 [How a skill starts in each client](docs/skills.md#how-a-skill-starts) ·
 [Verification](docs/verification.md)
 
@@ -95,16 +90,14 @@ write files. [What each skill runs, fetches, sends and writes](docs/skills.md#wh
 | Subagent | What it does | Can | Used by |
 |---|---|---|---|
 | `researcher` | Investigates one question against primary sources and returns one cited report | Read, web | The `research` skill |
-| `coding-worker` | Implements, fixes or refactors one scoped change, tests first, and reports the diff and the evidence | Read, write, shell | Any delegated coding task |
-| `verifier` | Runs the planned checks in a clean context and reports what it found. Its instructions forbid editing the code under test | Read, shell | The `verification-planning` skill |
+| `coding-worker` | Implements, fixes or refactors one bounded task, tests first, and reports readiness, diff and evidence | Read, write, shell | Any delegated coding task (`TEAMS.md`) |
+| `change-reviewer` | Reviews one task or an integrated branch against acceptance criteria, project rules and test evidence | Read | Delegated task and branch review (`TEAMS.md`) |
+| `adversarial-reviewer` | Reviews a complete PR or worktree at integrated stage or plan completion for reachable cross-task failures | Read | Integrated stage or plan review (`TEAMS.md`) |
+| `verifier` | Runs planned checks or settles runtime claims in a clean context without editing the code under test | Read, shell | `verification-planning` and review triage (`TEAMS.md`) |
 | `interface-designer` | Proposes one alternative interface for a module, without writing code | Read | The `codebase-design` skill |
 
-In Claude Code, `researcher` and `verifier` were observed receiving only the
-tools in the Can column, and a write by `verifier` outside it was refused;
-shell access can still write files. Kiro and Antigravity document the column,
-and no session has confirmed it yet. Codex does not enforce it: there a
-subagent has every tool of the session that called it.
-[Subagents](docs/subagents.md) · [Verification](docs/verification.md)
+Codex agents inherit their parent's tools. Use a read-only parent sandbox
+for a review that must prevent writes. [Subagent permissions](docs/subagents.md#what-each-client-receives)
 
 ## Hooks
 
@@ -120,7 +113,7 @@ the hooks' own leftover files: expired registries and snapshot files, and
 warning markers whose registry is gone. It never deletes a registered file.
 Claude Code also prunes after each PreCompact snapshot. The hooks use a
 14-day limit, and the system may clear its temporary folder sooner.
-Pruning is Installed (hook tests), with session checks Pending.
+The hook tests exercise pruning in temporary profiles.
 [Cleanup rules](hooks/README.md#scratch-registry-stop) · [Verification](docs/verification.md#hooks)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
@@ -179,8 +172,8 @@ again whenever its definition changes.
 - **Skills.** Setup replaces a changed managed copy in full and moves another
   folder with the same name to a `.bak-<timestamp>` path.
 - **Guidelines.** Setup writes one marked block and preserves the rest of the file.
-- **Subagents.** Setup generates four files per client. A file of yours at a
-  generated path or declaring one of the four names makes setup refuse to
+- **Subagents.** Setup generates six files per client. A file of yours at a
+  generated path or declaring one of the six names makes setup refuse to
   write any subagents for that client until you move the file.
 - **Hooks.** Setup copies the scripts to `~/.local/share/gonzales-harness/hooks/`,
   then merges the entries into the client's hook configuration, keeping
@@ -239,7 +232,7 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    the folder itself when nothing else is in it. In any other case, delete
    that folder by hand.
    [When the cleanup runs and what to delete by hand](hooks/README.md#installer) ·
-   [Installed (hook tests)](docs/verification.md#hooks)
+   [Cleanup tests](docs/verification.md#hooks)
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.
 3. **Guidelines.** Delete from `<!-- project-guidelines:start -->` through
@@ -264,13 +257,13 @@ For a first setup, start with [Install](#install).
 |---|---|
 | See how skills start, what they need and what they run, fetch, send and write | [Skills](docs/skills.md) |
 | Read the coding principles and see how setup installs them | [Guidelines](docs/guidelines.md) |
-| Choose a subagent and see how each client loads it | [Subagents](docs/subagents.md) |
+| Choose a subagent, run reviews and see how each client loads it | [Subagents](docs/subagents.md) |
 | Use T3 Code (optional) to share MCP servers across clients and delegate work | [Using T3 Code](docs/t3-code.md) · [Team charter](TEAMS.md) |
 | See what each hook does and how to turn it off | [Hooks](docs/hooks.md) |
 | Look up hook settings, decision formats and exit codes | [Hooks reference](hooks/README.md) |
 | Install catalog plugins or find optional checks and manual installs | [Plugins](docs/plugins.md) · [Suggested, not installed](docs/plugins.md#suggested-not-installed) |
 | Look up installer options and how setup handles existing files | [Installer](docs/installer.md) |
-| Check the evidence and see what still needs a run | [Verification](docs/verification.md) |
+| Reproduce the checks and read the results | [Verification](docs/verification.md) |
 | Use Claude Code output styles, append `guidelines/unattended-append.md` for one run, or set model and effort per client | [Steering modes](docs/steering-modes.md) |
 | Find upstream sources, licenses and notices | [References and credits](docs/references.md) |
 | Report a problem, send a pull request, add a skill, review an upstream update, look up the vocabulary, run the checks or publish a release | [Contributing guide](CONTRIBUTING.md) · [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update) · [Publish a release](CONTRIBUTING.md#publish-a-release) |

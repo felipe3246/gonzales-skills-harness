@@ -12,11 +12,6 @@ servers in its **Settings → Tools**. You decide which servers to register
 and supply their credentials. `setup.sh` has no T3 Code installation option
 and does not write its settings. [T3 Code tools](https://github.com/pingdotgg/t3code/blob/main/docs/user/tools.md)
 
-The T3 Code behavior on this page is Documented by T3 Code and was not
-tried here. The guidelines with the `TEAMS.md` instruction are Installed
-(installer tests) in all four clients. Whether a lead agent reads the
-charter is Pending. [Verification status](verification.md#pending-checks)
-
 ## Share an MCP server across clients
 
 If you use Context7 in both Claude Code and Codex through T3 Code, register
@@ -68,10 +63,11 @@ own a change under `docs/` and return the revised instructions and the
 links they checked. The lead agent owns the acceptance criterion and
 checks the combined result.
 
-This repository's charter describes its four subagents and provides a
-seven-field brief you can adapt. Keep model selection in the request so
-the same role can run on any available model. [Team charter](../TEAMS.md) ·
-[Subagent roles](subagents.md#the-four-subagents)
+This repository's charter describes its six subagents (including the two
+read-only review roles) and provides a seven-field brief you can adapt. Keep
+model selection in the request so the same role can run on any available
+model. [Team charter](../TEAMS.md) ·
+[Subagent roles](subagents.md#agent-roles)
 
 Put a short pointer in the project's `AGENTS.md` or always-loaded steering
 file so people can delegate without pasting the charter into every prompt.
@@ -83,7 +79,7 @@ In this repository, `AGENTS.md` already contains that pointer. A personal
 `CLAUDE.md` at the root can import it with `@AGENTS.md`. The installed
 guidelines carry the conditional lookup into the Claude Code rules, the
 Codex and Antigravity profile instructions and the Kiro steering file.
-[Project instructions](../AGENTS.md#claudemd-coexistence) · [Verification status](verification.md#pending-checks)
+[Project instructions](../AGENTS.md#claudemd-coexistence)
 
 ## Delegate and review a change
 

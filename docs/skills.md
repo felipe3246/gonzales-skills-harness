@@ -3,21 +3,19 @@
 This page explains how skills start in each client, where clients find them,
 what each skill needs, and what each skill runs, fetches, sends and writes.
 
-Activation of `reflect` by name was Observed with a mock API in Claude Code and Codex. Skills are Installed in Kiro and Antigravity (installer tests), with session checks Pending. [Verification status](verification.md#skills-and-guidelines)
-
 ## How a skill starts
 
 | Skill | Claude Code | Codex | Kiro | Antigravity |
 |---|---|---|---|---|
-| [grill-me](../skills/grill-me/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented. Shares `/grill-me` with a built-in command. [Activation Pending](verification.md#pending-checks) |
-| [grill-with-docs](../skills/grill-with-docs/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented: starts by name with `/name`. [Activation Pending](verification.md#pending-checks) |
+| [grill-me](../skills/grill-me/SKILL.md) | By name | By name | By name or by request | Shares `/grill-me` with a built-in command |
+| [grill-with-docs](../skills/grill-with-docs/SKILL.md) | By name | By name | By name or by request | By name with `/name` |
 | [grilling](../skills/grilling/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
 | [domain-modeling](../skills/domain-modeling/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
-| [handoff](../skills/handoff/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented: starts by name with `/name`. [Activation Pending](verification.md#pending-checks) |
-| [teach](../skills/teach/SKILL.md) | By name | By name | Documented. By name or by request. [Activation Pending](verification.md#pending-checks) | Documented: starts by name with `/name`. [Activation Pending](verification.md#pending-checks) |
-| [reflect](../skills/reflect/SKILL.md) | By name with `/reflect`. [Observed with a mock API](verification.md#skills-and-guidelines) | By name with `$reflect`. [Observed with a mock API](verification.md#skills-and-guidelines) | Documented. By name or by request. [Chat activation Pending](verification.md#pending-checks) | Chat activation Pending for standalone and plugin skills. [Pending checks](verification.md#pending-checks) |
+| [handoff](../skills/handoff/SKILL.md) | By name | By name | By name or by request | By name with `/name` |
+| [teach](../skills/teach/SKILL.md) | By name | By name | By name or by request | By name with `/name` |
+| [reflect](../skills/reflect/SKILL.md) | By name with `/reflect`. | By name with `$reflect`. | By name or by request | Request `reflect` by name |
 | [codebase-design](../skills/codebase-design/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
-| [research](../skills/research/SKILL.md) | By name or by request | By name or by request. Starting the `researcher` subagent was Observed with a mock API. A run of the skill is Pending. [Subagent checks](verification.md#subagents) · [Pending checks](verification.md#pending-checks) | By name or by request | By name or by request |
+| [research](../skills/research/SKILL.md) | By name or by request | By name or by request. | By name or by request | By name or by request |
 | [diagram-design](../skills/diagram-design/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
 | [drawio](../skills/drawio/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
 | [skill-creator](../skills/skill-creator/SKILL.md) | By name or by request | By name or by request | By name or by request | By name or by request |
@@ -32,9 +30,8 @@ Kiro documents both `/name` and matching by description. Its
 `inclusion: manual` setting belongs to steering files.
 [Kiro skills](https://kiro.dev/docs/skills/) · [Kiro manual steering](https://kiro.dev/docs/steering/#manual-inclusion)
 
-Antigravity's `disable-model-invocation` setting is Documented for plugin
-skills. Its effect on standalone skills is Pending.
-[Antigravity plugins](https://antigravity.google/docs/build-plugins/) · [Pending checks](verification.md#pending-checks)
+Antigravity documents `disable-model-invocation` for plugin skills.
+[Antigravity plugins](https://antigravity.google/docs/build-plugins/)
 
 ## What each skill needs
 
@@ -238,7 +235,6 @@ for that column.
   to write to `feedback.json`.
   The server sends no header to prevent embedding, so a click in a review
   page embedded by another page may submit a review.
-  A browser check is [Pending](verification.md#no-specific-client).
   In the static-file flow the viewer writes HTML at the supplied path, and
   submitting feedback downloads `feedback.json`. Users can also download
   embedded outputs. The browser runs SheetJS 0.20.3 only if the file

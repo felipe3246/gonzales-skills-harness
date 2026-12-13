@@ -3,8 +3,6 @@
 Find the eight optional plugins, the installation commands for each client,
 and suggestions for manual setup.
 
-In Claude Code and Codex, an install from the real catalogs is Pending. The two Kiro Powers, `context7` and `terraform`, are Installed (Kiro CLI), with activation Pending. A signed-in catalog install in Antigravity is Pending. [Verification status](verification.md#plugins) · [Pending checks](verification.md#pending-checks)
-
 ## Install the catalog plugins
 
 Pass `--no-plugins` to skip the catalog. Either option, `--with-plugins` or
@@ -48,8 +46,7 @@ when fixing root causes. [Coding guidelines](../guidelines/AGENTS.md)
 
 Antigravity's partner marketplace requires an active CLI sign-in. In the
 App or IDE, use the Antigravity marketplace. Kiro CLI added `powers install`
-in 2.25.0. Kiro documents Power loading in the V3 chat engine. Start that
-engine with `kiro-cli chat --v3`. Activation is Pending. [Verification status](verification.md#plugins)
+in 2.25.0.
 Kiro IDE 1.4.26+ shows Powers installed from the CLI in its *Powers* panel,
 where you can also install them directly.
 [Antigravity marketplace](https://antigravity.google/docs/marketplace/) · [Kiro CLI 2.25.0](https://kiro.dev/changelog/cli/2-25/) · [Kiro Powers installation](https://kiro.dev/docs/powers/installation/)
@@ -83,7 +80,7 @@ using names such as `mcp/docs::pdf-forms`.
   /plugin install humanizer@humanizer
   ```
 
-  In Codex. Checked with the Codex CLI outside a session: the marketplace was registered and the plugin listed. Running the install and repeating the check are Pending. [Verification status](verification.md#plugins)
+  In Codex. Checked with the Codex CLI outside a session: the marketplace was registered and the plugin listed. [Verification status](verification.md#plugins)
 
   ```
   codex plugin marketplace add blader/humanizer

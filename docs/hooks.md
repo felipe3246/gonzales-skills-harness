@@ -2,8 +2,6 @@
 
 This page explains what each installed hook does, what you see, how to turn it off, and how to register temporary files for the scratch reminder.
 
-The Git guard in Claude Code and Codex and the scratch reminder in Claude Code were Observed with a mock API, and hooks in Kiro and Antigravity are Installed (installer tests), with session checks Pending. [Verification status](verification.md#hooks)
-
 ## What the hooks do
 
 Setup installs the Git guard, diagram validator and scratch reminder in your
@@ -61,8 +59,7 @@ It also prunes a newer snapshot if its folder existed at capture and is
 now proven gone. Any Claude Code session of the same account using the
 same temporary folder can prune these snapshots at PreCompact. Snapshots
 older than 14 days go at the next Stop or PreCompact that uses that folder.
-The system may clear its temporary folder sooner. Pruning is Installed (hook
-tests), with session checks Pending.
+The system may clear its temporary folder sooner.
 [Cleanup rules](../hooks/README.md#scratch-registry-stop) · [Verification](verification.md#hooks)
 
 ## Turn hooks off
@@ -79,8 +76,7 @@ once its entry is gone. [Uninstall](../README.md#uninstall)
   repository's project, a Git guard you turned off this way stays off when
   you run [`--use-profile-git-guard`](../hooks/README.md#opt-in-leave-the-git-guard-to-the-profile---use-profile-git-guard)
   or go back.
-  The effect in a session is Pending.
-  [Kiro](https://kiro.dev/docs/hooks/) · [Antigravity](https://antigravity.google/docs/hooks) · [Pending checks](verification.md#pending-checks)
+  [Kiro](https://kiro.dev/docs/hooks/) · [Antigravity](https://antigravity.google/docs/hooks)
 - **Codex.** Codex documents that `/hooks` can disable one hook without
   removing it and that a hook awaiting trust is skipped.
   [Codex hook controls](https://learn.chatgpt.com/docs/hooks#review-and-trust-hooks)

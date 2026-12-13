@@ -20,10 +20,9 @@ clients in the profile. Use `--no-hooks` to skip this part.
 
 ## Verification status
 
-The Git guard in Claude Code and Codex and the scratch reminder in Claude Code were Observed with a mock API. Hooks in Kiro and Antigravity are Installed (installer tests), with session checks Pending. [Verification status](../docs/verification.md#hooks)
-
-Pruning and uninstall cleanup are Installed (hook tests). Pruning in
-client sessions is Pending. [Hook checks](../docs/verification.md#hooks)
+The hook tests exercise pruning, uninstall cleanup and the registrations
+written for each client. Headless Claude Code and Codex runs also exercised
+the Git guard with a local model API fixture. [Hook checks](../docs/verification.md#hooks)
 
 ## Installer
 
@@ -167,7 +166,7 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
 |---|---|---|
 | Claude Code | `~/.claude/settings.json` | `.claude/settings.json` |
 | Codex | `~/.codex/hooks.json` | `.codex/hooks.json` |
-| Kiro (CLI V3) | `~/.kiro/hooks/gonzales-harness-profile.json` | `.kiro/hooks/gonzales-harness-project.json` |
+| Kiro | `~/.kiro/hooks/gonzales-harness-profile.json` | `.kiro/hooks/gonzales-harness-project.json` |
 | Antigravity | `~/.gemini/config/hooks.json` | `.agents/hooks.json` |
 
 ### Generated commands
@@ -204,7 +203,7 @@ With a profile install, both scopes register `guard_git_policy`. The project
 copy runs with `--defer-to-profile`. In Codex, trust is reviewed per entry.
 
 **Claude Code** is the only client where the project copy steps aside.
-Observed with a mock API. [Verification status](../docs/verification.md#hooks)
+A headless test exercised this path with a mock API. [Hook checks](../docs/verification.md#hooks)
 
 The project copy stays silent only when all of these hold:
 
@@ -223,12 +222,10 @@ ambiguous, or `installed.json` alone keeps the project copy deciding.
 no hook can prove that the profile copy is active:
 
 - Codex needs a `/hooks` trust review that cannot be checked from a hook;
-- Kiro and Antigravity hooks are Installed (installer tests), with activation Pending.
-  [Verification status](../docs/verification.md#hooks)
+- in Kiro and Antigravity the installer can inspect the registrations on disk.
 
-Execution of both trusted Git guards was Observed in Codex with a mock API.
-Both are Installed in Kiro and Antigravity (installer tests), with combined
-execution and feedback Pending. [Verification status](../docs/verification.md#hooks)
+In a Codex session backed by a mock API, both trusted Git guards ran.
+[Hook checks](../docs/verification.md#hooks)
 
 The deferral check reads the default scripts folder only. With a custom
 `--scripts-dir`, the project copy keeps deciding.
@@ -241,9 +238,7 @@ ran the profile installer. Keep them that way in version control.
 
 For a project whose every user has the profile hooks installed, a local
 re-provisioning removes the duplicate guard, so each selected client
-registers the Git guard only once. Profile-only activation was Observed
-with a mock API in Claude Code and Codex. This mode is Installed in Kiro
-and Antigravity (installer tests), with a session check Pending. [Verification status](../docs/verification.md#hooks)
+registers the Git guard only once. [Profile-only guard checks](../docs/verification.md#hooks)
 
 ```bash
 python3 hooks/install_hooks.py --client claude --client codex   # profile, first
@@ -274,7 +269,7 @@ python3 hooks/install_hooks.py --project . --client claude --client codex   # ba
   without it has no Git guard in that project. A `--project` run without
   the flag restores the portable files byte for byte.
 - `setup.sh` never edits project files; this step is always explicit.
-- Kiro and Antigravity accept the flag. Installed (installer tests), with session behavior Pending.
+- For Kiro and Antigravity the installer tests compare the resulting registrations.
   [Verification status](../docs/verification.md#hooks)
 
 ## Decisions per client
@@ -282,7 +277,7 @@ python3 hooks/install_hooks.py --project . --client claude --client codex   # ba
 | Situation | Claude Code | Codex | Kiro | Antigravity |
 |---|---|---|---|---|
 | Deny | JSON `permissionDecision: "deny"` | exit 2 + stderr | exit 2 + stderr | `{"decision": "deny"}` |
-| Push to default branch, or unknown context or destination | `ask` | deny (Codex does not support `ask` yet) | deny using exit 2, including on older V3 versions | `force_ask` (plain `ask` would honor a cached "Always Allow") |
+| Push to default branch, or unknown context or destination | `ask` | deny (Codex does not support `ask` yet) | deny using exit 2 | `force_ask` (plain `ask` would honor a cached "Always Allow") |
 | `PostToolUse` problem | `{"decision": "block", "reason"}` | `{"decision": "block", "reason"}` | exit 1 + stderr (shown as a warning; the tool already ran) | `{}`; message on stderr only |
 | Scratch reminder (`Stop`) | `decision: block`, guarded by `stop_hook_active` | same, guarded by `stop_hook_active` | `decision: block` with a reason on exit 0, bounded by the warn-once marker | `decision: continue`, guarded by `continuationActive` |
 
@@ -433,20 +428,18 @@ names in place.
   - `.codex/hooks.json` loads only in trusted projects.
   - The installer writes to `<home>/.codex` and does not read
     `$CODEX_HOME`.
-- **Kiro (CLI V3):**
+- **Kiro:**
   - The hooks recognize the built-in tool names `execute_bash`,
     `execute_pwsh`, `fs_write`, `fs_append`, `str_replace` and
     `delete_file`, plus the `shell` and `write` aliases. The installer
     registers the category matchers `shell` and `write`.
-  - The CLI V3 reference specifies that `PreToolUse` exit 2 blocks the call.
-    Other non-zero codes display a warning and let it proceed. CLI 3.4.0
-    introduced a structured `ask` that keeps the usual permission prompt.
-    The guard uses exit 2 so older V3 versions enforce the policy as well.
+  - Kiro documents that `PreToolUse` exit 2 blocks the call.
+    Other non-zero codes display a warning and let it proceed. The guard
+    uses exit 2 when it denies a command.
     [Pre Tool Use](https://kiro.dev/docs/hooks/types/#pre-tool-use)
-  - For `Stop`, the CLI V3 reference specifies that `decision: "block"`
+  - For `Stop`, Kiro documents that `decision: "block"`
     with a `reason` on stdout and exit 0 starts another agent turn. The
     scratch reminder records each reminder before requesting that turn.
-    Installed by the automated tests. Effect in a Kiro session is Pending.
     [Agent Stop](https://kiro.dev/docs/hooks/types/#agent-stop) ·
     [Verification status](../docs/verification.md#hooks)
   - No per-OS command field is documented. The commands use POSIX shell
@@ -454,7 +447,6 @@ names in place.
 - **Antigravity:**
   - `PostToolUse` returns `{}`. Nothing promises that its feedback reaches
     the model, so diagram problems are only printed to stderr.
-    Whether feedback reaches the model is Pending. [Verification status](../docs/verification.md#hooks)
   - The write-tool names in the matcher come from the docs plus earlier
     releases.
 - **`guard_git_policy`:**

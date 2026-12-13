@@ -35,7 +35,8 @@ NATIVE_PROBES = {
     "kiro-cli": ["kiro-cli", "powers", "install", "--help"],
 }
 VENDORS = ("claude", "codex", "agy", "kiro-cli")
-AGENT_NAMES = ("coding-worker", "interface-designer", "researcher", "verifier")
+AGENT_NAMES = ("adversarial-reviewer", "change-reviewer", "coding-worker",
+               "interface-designer", "researcher", "verifier")
 # client -> (committed project projection, profile agent file, profile hook file)
 LAYERS = {
     "claude": (".claude/agents/{}.md", ".claude/agents/{}.md", ".claude/settings.json"),
@@ -1155,7 +1156,7 @@ exec /bin/cp "$@"
         again = self.setup_cli("--all", "--no-plugins")
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertEqual(self.snapshot_profile(), snapshot)
-        self.assertEqual(again.stdout.count(": unchanged (subagent)"), 16)
+        self.assertEqual(again.stdout.count(": unchanged (subagent)"), len(LAYERS) * len(AGENT_NAMES))
         for line in again.stdout.splitlines():
             if line.startswith("  ~/"):
                 self.assertIn(": unchanged (", line)
@@ -1198,10 +1199,46 @@ exec /bin/cp "$@"
                     self.assertIn("~/.claude/settings.json: unchanged (4 managed hook(s))",
                                   result.stdout)
                 else:
-                    self.assertEqual(result.stdout.count(": would create (subagent)"), 16)
+                    self.assertEqual(result.stdout.count(": would create (subagent)"),
+                                     len(LAYERS) * len(AGENT_NAMES))
                     for client in LAYERS:
                         self.assertIn(f"~/{LAYERS[client][2]}: would create", result.stdout)
         self.assertEqual(sorted(str(p) for p in ROOT.rglob("__pycache__")), repo_before)
+
+    def test_no_agents_skips_the_agent_layer_while_other_layers_install(self):
+        empty = self.snapshot_profile()
+        dry = self.setup_cli("--all", "--no-plugins", "--no-agents", "--dry-run")
+        self.assertEqual(dry.returncode, 0, dry.stderr)
+        self.assertEqual(self.snapshot_profile(), empty)
+        self.assertIn("Camadas: skills, guidelines, hooks\n", dry.stdout)
+        self.assertNotIn("== Subagentes:", dry.stdout)
+        self.assertNotIn("(subagent)", dry.stdout)
+        for client in LAYERS:
+            self.assertIn(f"~/{LAYERS[client][2]}: would create", dry.stdout)
+
+        result = self.setup_cli("--all", "--no-plugins", "--no-agents")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("Camadas: skills, guidelines, hooks\n", result.stdout)
+        self.assertNotIn("== Subagentes:", result.stdout)
+        self.assertNotIn("(subagent)", result.stdout)
+        for client, (_, skills, rules) in DESTINATIONS.items():
+            with self.subTest(client=client):
+                self.assertEqual(len(list((self.profile / skills).glob("*/SKILL.md"))), 15)
+                self.assertEqual((self.profile / rules).read_bytes().count(START), 1)
+                doc = self.hook_doc(client)
+                pre = registered_commands(client, doc, "PreToolUse", "guard_git_policy")
+                post = registered_commands(client, doc, "PostToolUse", "validate_diagram_output")
+                self.assertEqual((len(pre), len(post)), (1, 1))
+                agent_dir = (self.profile / LAYERS[client][1].format(AGENT_NAMES[0])).parent
+                self.assertFalse(agent_dir.exists(), str(agent_dir))
+
+        installed = self.snapshot_profile()
+        for flags in (("--dry-run",), ()):
+            with self.subTest(repeat_flags=flags):
+                again = self.setup_cli("--all", "--no-plugins", "--no-agents", *flags)
+                self.assertEqual(again.returncode, 0, again.stderr)
+                self.assertEqual(self.snapshot_profile(), installed)
+                self.assertNotIn("== Subagentes:", again.stdout)
 
     def use_perl_only(self):
         """No python3 on PATH; Perl (core Fcntl) is the lock helper."""

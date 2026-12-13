@@ -16,12 +16,6 @@ Neither is enforced. The model follows both as instructions. A rule that must
 hold every time belongs in a hook or a permission, as in the
 [`reflect`](../skills/reflect/SKILL.md) decision tree.
 
-This page says what each client documents. Where a line says Observed, the
-behavior was seen in a session of this repository; a fact read in a client's
-source code cites the file path; everywhere else it is Documented by the
-vendor and was not tried here. Evidence, tested versions and what is still
-Pending: [Verification status](verification.md#steering-modes).
-
 ## Output styles: instructions for every session (Claude Code)
 
 An output style replaces or extends Claude Code's system prompt for every
@@ -56,8 +50,8 @@ custom agents.
 
 | Client | For every session | Notes |
 |---|---|---|
-| Claude Code | Output style (built-in or custom) | A custom style was Observed with a mock API. [Verification status](verification.md) |
-| Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | Observed with a mock API. [Verification status](verification.md) |
+| Claude Code | Output style (built-in or custom) | [Output styles](https://code.claude.com/docs/en/output-styles) |
+| Codex | A config profile in `$CODEX_HOME/<name>.config.toml` with `developer_instructions`, selected with `-p <name>` | [Profile check](verification.md#steering-modes) |
 | Kiro | A custom agent (`kiro-cli chat --agent <name>`) or manual steering (`inclusion: manual`) | [Headless flags](https://kiro.dev/docs/cli/headless/) · [Steering](https://kiro.dev/docs/steering/) |
 | Antigravity | A custom agent (`agy --agent <name>`) | [CLI reference](https://antigravity.google/docs/cli/reference) |
 
@@ -87,8 +81,6 @@ claude -p --append-system-prompt-file guidelines/unattended-append.md "<task>"
   reuses the conversation's own prompt instead.
 - For a loop such as the `ralph-loop` plugin, start the session that runs
   the loop with the flag; the loop continues in that same session.
-  Pending. [Verification status](verification.md)
-- This flag was Observed with a mock API. [Verification status](verification.md)
 
 ### Codex
 
@@ -104,7 +96,6 @@ codex exec -c developer_instructions="$(cat guidelines/unattended-append.md)" "<
 - Subagents spawned from custom agent files use the `developer_instructions`
   of their own TOML file, applied verbatim
   (`codex-rs/core/src/agent/role.rs`).
-- This override was Observed with a mock API. [Verification status](verification.md)
 
 ### Kiro CLI
 
@@ -114,15 +105,14 @@ Two documented routes reach the same effect:
 ```bash
 # Prepend the rules to the instruction read from stdin.
 { cat guidelines/unattended-append.md; printf '\n%s\n' "<task>"; } |
-  kiro-cli chat --v3 --no-interactive
+  kiro-cli chat --no-interactive
 
 # Or keep them in a custom agent's prompt and select it.
-kiro-cli chat --v3 --no-interactive --agent unattended "<task>"
+kiro-cli chat --no-interactive --agent unattended "<task>"
 ```
 
 The first route puts the rules in the user turn, not the system prompt.
-[Headless mode](https://kiro.dev/docs/cli/headless/). Documented. Pending: a
-signed-in session. [Verification status](verification.md)
+[Headless mode](https://kiro.dev/docs/cli/headless/)
 
 ### Antigravity CLI
 
@@ -133,12 +123,11 @@ agy -p "$(cat guidelines/unattended-append.md; printf '\n\n%s' "<task>")"
 agy -p "<task>" --agent unattended      # a custom agent holding the rules
 ```
 
-[Headless mode](https://antigravity.google/docs/cli/headless/). Documented.
-Pending: a signed-in session. [Verification status](verification.md)
+[Headless mode](https://antigravity.google/docs/cli/headless/)
 
 ## Model and effort
 
-Model and reasoning effort are independent. The four agent sources leave
+Model and reasoning effort are independent. The six agent sources leave
 both choices to the client. Claude Code inherits the session settings.
 Codex resolves its spawn and agent defaults before falling back to the
 parent. Kiro uses its default model. Antigravity documents model inheritance.
@@ -150,16 +139,10 @@ parent. Kiro uses its default model. Antigravity documents model inheritance.
 | Kiro | `--model <id>`, `--effort <level>` (`--model` wins over the agent's model) | `kiro-model` → `model` (omitted = Kiro's default model; no documented inherit value); no effort field |
 | Antigravity | `--model <slug>` (see `agy models`), `--effort <level>` | `antigravity-model` → `model` (`flash` or `pro`; omitted = documented default `inherit`); no effort field |
 
-None of the four agent sources sets an override. To change one, edit the
+None of the six agent sources sets an override. To change one, edit the
 source in `agents/`, run `python3 scripts/sync_project_configs.py` for the
 project copies, and re-run `./setup.sh` for the profile copies.
 Sources: [Claude Code subagents](https://code.claude.com/docs/en/sub-agents) ·
 [Codex subagents](https://learn.chatgpt.com/docs/agent-configuration/subagents) ·
 [Kiro headless](https://kiro.dev/docs/cli/headless/) ·
 [Antigravity headless](https://antigravity.google/docs/cli/headless/).
-
-## Verification status
-
-Claude Code and Codex: Observed with a mock API. Pending: a real model.
-Kiro and Antigravity: Documented. Pending: a signed-in session.
-[Verification status](verification.md)

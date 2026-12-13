@@ -36,7 +36,7 @@ Agent projections (generated, never edit by hand):
     .claude/agents/<name>.md    Claude Code  tools, model: inherit, optional effort
     .agents/agents/<name>.md    Antigravity  tools, subagent: true, mainAgent: false
     .codex/agents/<name>.toml   Codex        name, description, developer_instructions
-    .kiro/agents/<name>.json    Kiro V3      tools, permissions (fs_write deny when read-only)
+    .kiro/agents/<name>.json    Kiro         tools, permissions (fs_write deny when read-only)
 
 A rule projection is owned by this script only when the first non-empty line
 after its frontmatter is the exact generated marker for its own name. An
