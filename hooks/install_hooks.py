@@ -25,26 +25,26 @@ Managed entries match the generated handler, event and matcher (claude,
 codex), a known key and its handler (antigravity), or a recognized hook
 in the dedicated file (kiro). Third-party hooks are kept untouched.
 
-Safety: every target is read and validated before anything is written; the
-run refuses (exit 2, no change) on malformed JSON, duplicate keys, symlinked
-targets or parent folders, hard links, non-regular files, and on a target that
-changed between reading and publishing, and on a changed target whose
-folder is not writable and searchable (checked in --dry-run too). A hook
+By default, a planning refusal stops the whole run (exit 2, no change).
+Checks cover malformed JSON, duplicate keys, symlinked targets or parent
+folders, hard links, non-regular files and missing write or search access
+for changes (checked in --dry-run too). A change detected between reading
+and publishing triggers best-effort rollback. A hook
 script that differs from hooks/ is replaced only when installed.json records
 an earlier install in that scripts folder; a byte-identical copy is adopted.
 Writes are atomic (temp file in the same folder + os.replace); unchanged
 files keep their mtime. New files respect the process umask. An inherited
 ignored SIGHUP stays ignored. SIGINT, SIGTERM and handled SIGHUP remove
-this run's temp file and roll back its changes (exit 128 + signal).
+this run's temp file and attempt to roll back changes (exit 128 + signal).
 After the last client is successfully uninstalled, remove the hooks' files
 in the current temporary folder if the profile uses the account home from
 the user database and the default scripts directory.
 A retry can finish this cleanup even after installed.json is gone.
 --dry-run previews the managed changes and temporary-file cleanup.
---per-client plans and publishes
-each client's file independently (setup.sh uses it): a refused client is
-reported as "refused [client]: ..." and skipped, the shared scripts are
-published once, and installed.json lists only the clients that succeeded.
+--per-client plans each client's file independently (setup.sh uses it).
+A refused client is reported as "refused [client]: ..." and skipped.
+Installation publishes shared scripts once, then accepted client files,
+then updates installed.json. A failed retry can retain a prior registration.
 Standard library only, Python 3.9+.
 """
 import argparse

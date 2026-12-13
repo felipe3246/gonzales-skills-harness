@@ -70,10 +70,9 @@ Run these commands from the clone.
 ## Order and failures
 
 Setup publishes skills, guidelines, subagents, hooks and optional plugins
-in that order. Each part for each client is an
-independent step: a failure is listed in the final summary (exit 1) and the
-other steps still run, so a re-run after fixing the cause completes the
-rest.
+in that order. After a failed step, setup continues with independent steps
+and lists failures in the final summary (exit 1). Fix the cause and rerun
+the same command.
 
 `--no-plugins` works without vendor CLIs. With `--with-plugins`, each CLI
 manages its own registrations and plugins. Setup tries independent installs
@@ -83,15 +82,9 @@ available while you resolve the failure and retry.
 
 [Plugin catalog and setup commands](plugins.md)
 
-Hooks are planned in one `hooks/install_hooks.py --per-client` call for all
-selected clients, in both modes. The shared scripts in
-`~/.local/share/gonzales-harness/hooks/` are listed and published once,
-before any registration. Each client's hook file is planned and published
-on its own, so a refused client is reported in the summary under its own
-file, and the others go ahead. `installed.json` lists only the clients whose
-registration succeeded; no other client depends on them. A refusal of the
-shared scripts concerns every client and is reported once, under `Hooks`.
-The dry run prints the same per-file lines as the real run, with "would".
+For both previews and installs, setup reports a client's hook failure under
+its own file and a shared script failure once under `Hooks`.
+[Which changes survive a failure](#subagent-and-hook-installers)
 
 ## What happens to existing files
 
@@ -153,17 +146,76 @@ background process they leave behind cannot keep the lock. Network file systems 
 
 ### Subagent and hook installers
 
-The subagent and hook installers share one set of guarantees. They read
-and validate every target before writing and refuse (nothing written for
-that client) a malformed JSON file, a hard link, a non-regular file, or a
-symlinked file or folder above it, including `HOME` itself. They publish
-each file atomically. New files respect the process umask, updates preserve
-the existing mode, and unchanged files keep their `mtime`. They also refuse,
-in `--dry-run` too, a change in a folder that is not writable and searchable,
-so the dry run and the real run fail on the same files. A target that
-changes while they run, or a SIGINT, SIGTERM or handled SIGHUP while they
-publish, stops the run, removes that run's temporary file and rolls back
-that run's changes. An inherited ignored SIGHUP stays ignored under `nohup`.
+Per-file publication guarantees are separate from recovery across clients.
+Both `scripts/install_agents.py` and `hooks/install_hooks.py` validate
+every planned target before writing and refuse malformed JSON (for hook
+files and `installed.json`), hard links, non-regular files, and symlinks at
+a target or in any existing folder above it, including `HOME` itself. Both
+also check write and search access to the destination folder in both
+`--dry-run` and real runs. A preview cannot predict a later write failure.
+Each new or updated file is written to a synced temporary file in the same
+folder. After rechecking the destination, the installer publishes the file
+atomically with `os.replace` or uses `os.unlink` for a removal. New files
+respect the process umask, updates preserve the existing mode, and
+unchanged files keep their `mtime`.
+
+Failure boundaries, exit codes and rollback depend on the entry point and
+mode.
+
+- **Project generator (`scripts/sync_project_configs.py`).** Validates and
+  writes only this repository's project rule and agent projections. Its
+  collision checks do not inspect or modify the user's profile.
+  [Name collisions](subagents.md#name-collisions)
+- **Direct subagent installer (`scripts/install_agents.py`).** Plans every
+  selected client together before writing. With `--client all`, a collision
+  such as a foreign Kiro file declaring a managed role refuses the entire
+  plan with exit code 2 and leaves every selected profile untouched. A
+  concurrent target change or publish failure triggers best-effort rollback
+  of every target this run touched and exits 2.
+- **Subagents through `setup.sh`.** Setup invokes
+  `scripts/install_agents.py --client <client>` once per selected client.
+  With `--all --no-plugins`, a foreign Kiro file declaring `change-reviewer`
+  blocks Kiro's subagent installation. On this revision, setup preserves
+  the foreign file, installs the other 18 managed role files and exits 1.
+  After you resolve that collision, rerunning the same command installs
+  all 24 managed files and exits 0.
+- **Direct hook installer (`hooks/install_hooks.py`) in default mode.**
+  Plans shared scripts, all selected client files and `installed.json`
+  together before writing. A planning refusal exits 2 with nothing written.
+  A publish failure or concurrent target change triggers best-effort
+  rollback of every target this run touched, newest first, and exits 2.
+- **Hook installer with `--per-client`.** Setup makes one call for all
+  selected clients, including in a dry run. The installer plans each
+  client's hook file independently and skips refused clients before writing.
+  On installation it publishes shared scripts once, then the accepted client
+  files. A local write failure triggers rollback for that client alone and
+  lets the remaining clients finish.
+  The direct command exits 2 on any client failure, and `setup.sh` reports
+  each refused client and exits 1. If no client succeeds, the shared script
+  changes from that run are rolled back too. A failure in the shared script
+  step, a finalization error while updating `installed.json` or removing
+  shared scripts on uninstall, or a handled termination signal can trigger
+  wider best-effort rollback across every target this run touched.
+- **Rollback limits and interruptions.** Rollback checks the published
+  bytes and file identity before restoring or removing a file. It preserves
+  and reports changes it detects. A simultaneous edit between the check
+  and the restore can still be lost. An inherited ignored `SIGHUP` stays
+  ignored under `nohup`. A handled `SIGINT`,
+  `SIGTERM` or `SIGHUP` while publishing removes the active temporary file,
+  ignores signals during best-effort rollback, and exits 128 plus the signal
+  number. Stopping only the top-level `setup.sh` shell can leave the
+  installer running. Killing the installer with `SIGKILL` bypasses rollback
+  and can leave partial state. Retry with the same options after
+  inspecting the affected files. A retry does not remove hidden temporary
+  files left beside a destination by a killed process.
+- **Retained registration state (`installed.json`).** `installed.json`
+  records accumulated client registrations across runs. On a fresh install, a
+  refused client gains no registration. After a successful Claude Code and
+  Codex install, breaking Codex's configuration and rerunning in
+  `--per-client` mode preserves the broken file, exits 2 (or 1 through
+  `setup.sh`), and can leave the prior Codex registration alongside Claude
+  Code's entry. Always use the command's exit status and diagnostics to
+  assess the latest run.
 
 [Hook installer and rollback](../hooks/README.md#installer) ·
 [Subagent files setup does not manage](subagents.md#what-each-client-receives)
@@ -248,3 +300,21 @@ Run `git checkout -B my-skill-edits <start>` with the right start from the
 list above, then repeat the rebase.
 
 Then run `./setup.sh` again with the same options.
+
+### Legacy glossary migration
+
+This step applies only to projects that used the pre-1.0 `domain-modeling` or
+`grill-with-docs` glossary convention. Rename only files created under that
+convention, and check that the destination does not already exist before each
+rename so any existing target file is preserved.
+
+In each directory where those skills created a `CONTEXT.md`, verify that no
+`GLOSSARY.md` exists there before running `git mv CONTEXT.md GLOSSARY.md`. If
+a `GLOSSARY.md` already exists, keep it intact and reconcile the entries
+manually.
+
+If the project also used a context map under that convention, go to the
+directory containing `CONTEXT-MAP.md`. Run
+`git mv CONTEXT-MAP.md GLOSSARY-MAP.md` only if `GLOSSARY-MAP.md` is absent.
+Keep an existing map intact and reconcile entries manually. Update the map's
+links to point to the renamed `GLOSSARY.md` files.

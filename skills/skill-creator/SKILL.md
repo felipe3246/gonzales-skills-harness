@@ -144,19 +144,19 @@ When optimizing the description, follow [description optimization](references/de
 
 ## Package and Present (only if `present_files` tool is available)
 
-Check whether you have access to the `present_files` tool. If you don't, skip this step. If you do, run the packaging command from the installed skill-creator directory and present the `.skill` file to the user.
+Check whether you have access to the `present_files` tool. If you don't, skip this delivery step. Running the packager itself requires Python, PyYAML and a writable destination directory, separate from the `present_files` check. When `present_files` is available, run the packaging command from the installed `skill-creator` directory and present the `.skill` file to the user.
 
 ```bash
-python -m scripts.package_skill <path/to/skill-folder>
+python -m scripts.package_skill <path/to/skill-folder> [output-directory]
 ```
 
-After packaging, direct the user to the resulting `.skill` file path so they can install it.
+Choose a destination outside both the installed `skill-creator` directory and the skill being packaged. If you omit `[output-directory]`, the archive is written to the current directory. After packaging, direct the user to the resulting `.skill` file path so they can install it.
 
 ---
 
 ## Claude.ai and Cowork
 
-The core workflow is the same everywhere; the mechanics change with the environment. Read [references/environments.md](references/environments.md) when you run there. In short: **Claude.ai** has no subagents, so run test cases one at a time yourself, skip baselines, benchmarking, blind comparison and description optimization (it needs `claude -p`), and review results inline when no browser is available; packaging still works. **Cowork** has subagents but no display, so generate the viewer with `--static <output_path>` before evaluating, read the downloaded `feedback.json`, and save description optimization until the skill is done.
+The core workflow is the same everywhere, while the mechanics change with the environment. Read [references/environments.md](references/environments.md) when you run there. **Claude.ai** has no subagents, so run test cases one at a time yourself, skip baselines, benchmarking, blind comparison and description optimization (it needs `claude -p`), and review results inline when no browser is available. Packaging works in either environment only when Python, PyYAML and a writable destination directory are available, and delivery still checks for `present_files`. **Cowork** has subagents but no display, so generate the static viewer with `--static <workspace>/iteration-N/review.html` outside the skill directory before evaluating, copy the downloaded `feedback.json` into `<workspace>/iteration-N/feedback.json` before reading it so the next iteration can load it with `--previous-workspace`, and save description optimization until the skill is done.
 
 ---
 

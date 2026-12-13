@@ -39,8 +39,8 @@ instructions for this repository.
   frontmatter line, first TOML line, or start of the Kiro `prompt`). Other
   agent files there are preserved; a foreign file declaring a generated
   agent's name makes the script fail.
-- After changing `rules/` or `agents/`, run the script and commit the
-  projections.
+- Regenerate and verify the projections after changing rules or agents.
+  Include them in a commit only when the user requests one.
 
 ## Verify before you claim done
 
@@ -56,27 +56,40 @@ Never test the installer against your real profile; the tests use a
 temporary `HOME`, and the dry run above runs in a test profile too, as
 [CONTRIBUTING.md](CONTRIBUTING.md#run-the-checks) describes.
 
+Before handoff, update affected references together, check incoming links
+to renamed or retired content, and verify the documented workflow against
+its observable result (a passing exit code alone does not prove output
+contents or post-failure state). Report what you checked and any
+unresolved discrepancy with the affected file or command, a minimal
+example, revision, relevant client version, expected and actual behavior,
+impact and missing evidence. Use
+[Issues and pull requests](CONTRIBUTING.md#issues-and-pull-requests) for
+ordinary problems and [Report privately](SECURITY.md#report-privately) for
+security concerns. Redact sensitive data. Get authorization before sending
+any report, including opening an issue.
+
 ## Root-file rules (pointers for clients without glob rules)
+
+Before changing user-visible behavior or project policy, read
+[Documentation parity](rules/docs-parity.md), even if the proposed edit
+touches only code. Identify the guides, examples, help text and related
+instructions that describe the behavior. Check the source and the intended
+revision when the change starts in a guide.
 
 Codex has no glob-scoped rules, and a nested `AGENTS.md` only loads when a
 session starts in that folder. Before editing these files, read the rule:
 
-- `setup.sh`, `tests/test_setup.py` → `rules/setup-installer.md`
-  (Bash 3.2.57 + `set -euo pipefail`, atomic writes, `--dry-run` /
-  `--no-plugins` semantics, byte-for-byte preservation).
-- `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `docs/**`, `hooks/README.md` →
-  `rules/docs-parity.md` (client-specific usage in the guides and
-  completed checks in `docs/verification.md`).
-- `skills/*/SKILL.md` → `rules/skill-authoring.md` (24,000-byte body cap,
-  essentials first, invocation policy in sync with `agents/openai.yaml`,
-  docs to update when a skill is added, removed or renamed).
+- `setup.sh`, `tests/test_setup.py` → [Installer](rules/setup-installer.md)
+- `README.md`, `CONTRIBUTING.md`, `SECURITY.md`, `AGENTS.md`, `TEAMS.md`,
+  `docs/**`, `hooks/README.md` → [Documentation parity](rules/docs-parity.md)
+- `skills/*/SKILL.md`, `skills/*/agents/openai.yaml` →
+  [Skill authoring and limits](rules/skill-authoring.md)
 - Other files under `skills/`. When a change alters what a skill runs,
   fetches, sends or writes, update its row and notes in
   [docs/skills.md](docs/skills.md#what-each-skill-runs-fetches-sends-and-writes).
   Before taking upstream text, follow
   [Review an upstream update](CONTRIBUTING.md#review-an-upstream-update).
-- `guidelines/AGENTS.md` → `rules/guidelines-budget.md` (95-110 lines,
-  client-neutral).
+- `guidelines/AGENTS.md` → [Guidelines budget](rules/guidelines-budget.md)
 
 Claude Code (`.claude/rules`, `paths:`), Antigravity (`.agents/rules`,
 `trigger: glob`) and Kiro (`.kiro/steering`, `inclusion: fileMatch`)
@@ -87,8 +100,9 @@ document loading these rules when a matching file is touched.
 
 - Do not add `Co-Authored-By:` or any other AI attribution trailer to commit
   messages or PR descriptions in this repository. Human co-authors are fine.
-- Commit and push only when asked. Never push to the default branch (`main`)
-  unless the user explicitly asks for it (same rule as `skills/ub-mode`).
+- Commit only on explicit request. Push requires explicit authorization
+  covering the push, and never push to the default branch (`main`) unless
+  the user explicitly asks for it (same rule as `skills/ub-mode`).
 - Create a tag or publish a release only when the user asks. A published
   tag name can never be reused.
   [Release procedure](CONTRIBUTING.md#publish-a-release)

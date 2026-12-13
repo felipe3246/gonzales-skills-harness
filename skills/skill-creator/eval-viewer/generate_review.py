@@ -5,17 +5,24 @@ Reads the workspace directory, discovers runs (directories with outputs/),
 embeds all output data into a self-contained HTML page, and serves it via
 a tiny HTTP server. Feedback auto-saves to feedback.json in the workspace.
 
-Usage:
-    python generate_review.py <workspace-path> [--port PORT] [--skill-name NAME]
-    python generate_review.py <workspace-path> --previous-feedback /path/to/old/feedback.json
+Usage
+    python eval-viewer/generate_review.py <workspace-path> [--port PORT] [--skill-name NAME]
+    python eval-viewer/generate_review.py <workspace>/iteration-2 --previous-workspace <workspace>/iteration-1 --benchmark <workspace>/iteration-2/benchmark.json --static <workspace>/iteration-2/review.html
 
 No dependencies beyond the Python stdlib are required.
 """
 
-# Modified from Anthropic's Skill Creator for Gonzales Skills and Harness.
+# Modified from Anthropic's Skill Creator (anthropics/skills
+# 33375500bcea98d610eb30ce10ac4e59b89c390d) for Gonzales Skills and Harness.
 # Escape embedded JSON so evaluation output stays inside the script element.
 # Limit requests to loopback hosts and require JSON feedback with a matching
-# Origin when the request supplies one.
+# Origin when the request supplies one. Search eval_metadata.json up to the
+# eval directory boundary, prefer configuration runs over auxiliary outputs,
+# recognize valid configuration runs named skill inside eval-* directories
+# without scanning auxiliary skill copies, order with_skill runs before
+# baselines and repetitions numerically, preserve benchmark summary
+# configuration order in the generated page without editing viewer.html, and
+# align the usage example with --previous-workspace, --benchmark, and --static.
 
 import argparse
 import base64
@@ -53,6 +60,14 @@ MIME_OVERRIDES = {
     ".pptx": "application/vnd.openxmlformats-officedocument.presentationml.presentation",
 }
 
+EMBEDDED_DATA_MARKER = "/*__EMBEDDED_DATA__*/"
+BENCHMARK_CONFIGS_SOURCE = 'const configs = Object.keys(summary).filter(k => k !== "delta");'
+BENCHMARK_CONFIGS_REPLACEMENT = (
+    'const configs = (Array.isArray(EMBEDDED_DATA.benchmark_configs) '
+    '? EMBEDDED_DATA.benchmark_configs '
+    ': Object.keys(summary)).filter(k => k !== "delta");'
+)
+
 
 def get_mime_type(path: Path) -> str:
     ext = path.suffix.lower()
@@ -62,29 +77,81 @@ def get_mime_type(path: Path) -> str:
     return mime or "application/octet-stream"
 
 
+def is_evaluation(root: Path, directory: Path) -> bool:
+    return directory.parent in (root, root / "runs") and directory.name.startswith("eval-")
+
+
+def metadata_paths(root: Path, run_dir: Path) -> list[Path]:
+    paths = []
+    directory = run_dir
+    while directory == root or root in directory.parents:
+        paths.append(directory / "eval_metadata.json")
+        if directory == root or is_evaluation(root, directory):
+            break
+        directory = directory.parent
+    return paths
+
+
+def review_order(path: Path) -> tuple:
+    """Order configurations and repetitions before flattening paths into run IDs."""
+    priority = {"with_skill": 0, "without_skill": 1, "old_skill": 2}
+    numbered = re.fullmatch(r"run-([0-9]+)", path.name)
+    return (priority.get(path.name, 3), int(numbered[1]) if numbered else 0, path.name)
+
+
 def find_runs(workspace: Path) -> list[dict]:
     """Recursively find directories that contain an outputs/ subdirectory."""
     runs: list[dict] = []
     _find_runs_recursive(workspace, workspace, runs)
-    runs.sort(key=lambda r: (r.get("eval_id", float("inf")), r["id"]))
+    # Stable sort keeps each evaluation's configuration and repetition order.
+    runs.sort(key=lambda r: r["eval_id"] if type(r["eval_id"]) is int else float("inf"))
     return runs
+
+
+def _config_run_dirs(config: Path) -> list[Path]:
+    """Return recognizable flat or numbered run directories inside a config folder."""
+    if (config / "outputs").is_dir():
+        return [config]
+    return [
+        child
+        for child in sorted(config.iterdir(), key=review_order)
+        if child.is_dir()
+        and re.fullmatch(r"run-[1-9][0-9]*", child.name)
+        and (child / "outputs").is_dir()
+    ]
+
+
+def _append_run(root: Path, run_dir: Path, runs: list[dict]) -> None:
+    run = build_run(root, run_dir)
+    if run:
+        runs.append(run)
+
+
+def _find_child_runs(root: Path, current: Path, in_eval: bool, runs: list[dict]) -> None:
+    skip = {"node_modules", ".git", "__pycache__", "skill", "inputs", "outputs"}
+    for child in sorted(current.iterdir(), key=review_order):
+        if not child.is_dir():
+            continue
+        if child.name == "skill" and in_eval:
+            for run_dir in _config_run_dirs(child):
+                _append_run(root, run_dir, runs)
+        elif child.name not in skip:
+            _find_runs_recursive(root, child, runs)
 
 
 def _find_runs_recursive(root: Path, current: Path, runs: list[dict]) -> None:
     if not current.is_dir():
         return
 
-    outputs_dir = current / "outputs"
-    if outputs_dir.is_dir():
-        run = build_run(root, current)
-        if run:
-            runs.append(run)
-        return
+    has_outputs = (current / "outputs").is_dir()
+    previous_count = len(runs)
+    in_eval = is_evaluation(root, current)
+    if not has_outputs or in_eval:
+        _find_child_runs(root, current, in_eval, runs)
 
-    skip = {"node_modules", ".git", "__pycache__", "skill", "inputs"}
-    for child in sorted(current.iterdir()):
-        if child.is_dir() and child.name not in skip:
-            _find_runs_recursive(root, child, runs)
+    # A standalone evaluation can still have its own outputs without configurations.
+    if has_outputs and len(runs) == previous_count:
+        _append_run(root, current, runs)
 
 
 def build_run(root: Path, run_dir: Path) -> dict | None:
@@ -93,7 +160,7 @@ def build_run(root: Path, run_dir: Path) -> dict | None:
     eval_id = None
 
     # Try eval_metadata.json
-    for candidate in [run_dir / "eval_metadata.json", run_dir.parent / "eval_metadata.json"]:
+    for candidate in metadata_paths(root, run_dir):
         if candidate.exists():
             try:
                 metadata = json.loads(candidate.read_text())
@@ -252,6 +319,40 @@ def load_previous_iteration(workspace: Path) -> dict[str, dict]:
     return result
 
 
+def benchmark_config_order(benchmark: dict) -> list[str]:
+    """Return benchmark summary configuration names in report order, excluding delta."""
+    summary = benchmark.get("run_summary") if isinstance(benchmark, dict) else None
+    if not isinstance(summary, dict):
+        return []
+    return [key for key in summary if isinstance(key, str) and key != "delta"]
+
+
+def _replace_once(text: str, target: str, replacement: str, label: str) -> str:
+    count = text.count(target)
+    if count != 1:
+        raise RuntimeError(
+            f"Viewer template is missing or duplicated expected {label} (found {count})"
+        )
+    return text.replace(target, replacement, 1)
+
+
+def _render_template(template: str, embedded: dict) -> str:
+    """Adapt the in-memory viewer template and inject escaped embedded JSON."""
+    adapted = _replace_once(
+        template,
+        BENCHMARK_CONFIGS_SOURCE,
+        BENCHMARK_CONFIGS_REPLACEMENT,
+        "benchmark configuration lookup",
+    )
+    data_json = json.dumps(embedded).replace("<", "\\u003c")
+    return _replace_once(
+        adapted,
+        EMBEDDED_DATA_MARKER,
+        f"const EMBEDDED_DATA = {data_json};",
+        "embedded data placeholder",
+    )
+
+
 def generate_html(
     runs: list[dict],
     skill_name: str,
@@ -280,10 +381,9 @@ def generate_html(
     }
     if benchmark:
         embedded["benchmark"] = benchmark
+        embedded["benchmark_configs"] = benchmark_config_order(benchmark)
 
-    data_json = json.dumps(embedded).replace("<", "\\u003c")
-
-    return template.replace("/*__EMBEDDED_DATA__*/", f"const EMBEDDED_DATA = {data_json};")
+    return _render_template(template, embedded)
 
 
 # ---------------------------------------------------------------------------
@@ -428,7 +528,7 @@ def main() -> None:
     parser.add_argument("--skill-name", "-n", type=str, default=None, help="Skill name for header")
     parser.add_argument(
         "--previous-workspace", type=Path, default=None,
-        help="Path to previous iteration's workspace (shows old outputs and feedback as context)",
+        help="Path to previous iteration's workspace directory (shows old outputs and feedback as context)",
     )
     parser.add_argument(
         "--benchmark", type=Path, default=None,

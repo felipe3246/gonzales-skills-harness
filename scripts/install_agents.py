@@ -11,15 +11,15 @@ writes into this repository (rendered from agents/, not copied from the
 checkout). A profile file is managed only when it carries its own generated
 marker; managed files whose agent left agents/ are removed. Anything else is
 kept: a foreign file at a generated path, or a foreign file that declares a
-generated agent's name, refuses the run for that client (exit 2, nothing
-written).
+generated agent's name, blocks the whole selected plan (exit 2, nothing
+written). setup.sh calls this installer separately for each client.
 
 Safety is shared with hooks/install_hooks.py: every target is read and
 validated first (symlinked targets or parent folders, hard links and
 non-regular files are refused, and so is a change in a folder that is not
 writable and searchable, in --dry-run too), writes are atomic, a target that
 changed between reading and publishing or a SIGINT/SIGTERM/SIGHUP stops the
-run, removes its temp file and rolls back this run's changes, and unchanged
+run, removes its temp file and attempts to roll back its changes. Unchanged
 files keep their mtime. New files respect the process umask, and SIGHUP stays
 ignored when inherited that way. A third-party file without the marker is never read
 strictly, so its hard links or permissions do not block the run. --dry-run only prints the

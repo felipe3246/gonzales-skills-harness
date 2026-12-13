@@ -28,7 +28,7 @@ redistributing a standalone copy. [Installer](../setup.sh)
 | [`handoff`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`reflect`](#fabio-akitas-my-skills) | Fabio Akita, `akitaonrails/my-skills`. Rewritten as a client-neutral review that starts by name, using Anthropic's steering article. | The import-era and current source trees provide no explicit license. Akita publishes the skills “for reference and inspiration” and asks readers to avoid verbatim reuse. Felipe Gonzales's MIT license covers only his original contributions. | Redistribution permission for Akita's material remains unconfirmed. |
 | [`research`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
-| [`skill-creator`](#anthropic-skill-creator) | Anthropic, `anthropics/skills` (`skills/skill-creator`, September 24, 2026). The modified `eval-viewer/generate_review.py` carries a change notice and escapes embedded JSON to keep evaluation output inside the script element. It also requires a loopback `Host` and accepts JSON feedback only with a matching `Origin` or no `Origin` header. | Apache 2.0. The bundled license file matches upstream. | Seven files lack individual change notices called for by Section 4(b) of Apache 2.0. |
+| [`skill-creator`](#anthropic-skill-creator) | Anthropic, `anthropics/skills` (`skills/skill-creator`, September 24, 2026, revision `33375500bcea98d610eb30ce10ac4e59b89c390d`). The modified `eval-viewer/generate_review.py` carries a change notice, escapes embedded JSON to keep evaluation output inside the script element, requires a loopback `Host`, accepts JSON feedback only with a matching `Origin` or no `Origin` header, searches `eval_metadata.json` up to the evaluation boundary, recognizes valid configuration runs named `skill` inside `eval-*` directories without scanning auxiliary `skill` copies, orders `with_skill` runs before baselines, preserves benchmark summary configuration order in the generated page while leaving `viewer.html` unchanged and updates the usage example. The modified `scripts/aggregate_benchmark.py` carries a change notice, reads flat, numbered and legacy `runs/` layouts, preserves evaluation names, validates grading summaries and timing files, reads duration and tokens independently, orders configurations with `with_skill` first, derives run and observation counts, labels delta operands and keeps prior reports intact on validation failure. The modified `scripts/package_skill.py` carries a change notice, replaces stale `utils/` invocation examples with module invocation from the `skill-creator` directory and notes the PyYAML and writable-destination requirements. The modified `references/schemas.md`, `references/evaluation-workflow.md`, `references/environments.md` and `agents/analyzer.md` carry change notices and document the local benchmark output, workspace layouts, viewer template limits, benchmark analysis contract and Claude.ai and Cowork packaging and review instructions. | Apache 2.0. The bundled license file matches upstream. | Four files lack individual change notices called for by Section 4(b) of Apache 2.0. |
 | [`teach`](#matt-pococks-skills) | Matt Pocock, `mattpocock/skills` v1.3.1 | MIT | None stated |
 | [`ub-mode`](#robert-c-martins-ub-mode) | Robert C. Martin, `unclebob/ub-mode` | MIT, added upstream on November 2, 2026. That revision retains the import-era `SKILL.md` byte for byte. | The upstream README credits parts of `poteto-mode` / `pstack` without identifying their revision or separate terms. |
 | [`verification-planning`](#fabio-akitas-my-skills) | Fabio Akita, `akitaonrails/my-skills`. Retains most of Akita's wording verbatim. | The import-era and current source trees provide no explicit license. Akita publishes the skills “for reference and inspiration” and asks readers to avoid verbatim reuse. Felipe Gonzales's MIT license covers only his original contributions. | Redistribution permission for Akita's material remains unconfirmed. |
@@ -92,21 +92,80 @@ matches the upstream file and retains `Copyright 2026 Anthropic, PBC.`
 [Upstream source](https://github.com/anthropics/skills/tree/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator) ·
 [Upstream license](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator/LICENSE.txt)
 
-The modified `eval-viewer/generate_review.py` carries a change notice and
+The modified `eval-viewer/generate_review.py` adapts revision
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and carries a change notice. It
 escapes less-than signs in embedded JSON to keep evaluation output inside
-the script element. It also requires a loopback `Host` and accepts JSON
-feedback only with a matching `Origin` or no `Origin` header.
-[Review generator](../skills/skill-creator/eval-viewer/generate_review.py)
+the script element, requires a loopback `Host` and accepts JSON feedback
+only with a matching `Origin` or no `Origin` header. It also searches
+`eval_metadata.json` upward to the `eval-*` directory boundary (or the
+workspace root), recognizes valid configuration runs named `skill` inside
+`eval-*` directories without scanning auxiliary `skill` copies, orders
+`with_skill` runs before baseline runs, passes the report's benchmark
+configuration order into the generated page while keeping `viewer.html`
+unchanged and updates the usage example to `--previous-workspace`,
+`--benchmark` and `--static`.
+[Review generator](../skills/skill-creator/eval-viewer/generate_review.py) ·
+[Upstream review generator](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator/eval-viewer/generate_review.py)
+
+The modified `scripts/aggregate_benchmark.py` adapts revision
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and carries a change notice. It
+reads flat and numbered run layouts alongside the legacy `runs/` wrapper,
+preserves evaluation names, validates grading summaries and timing files,
+reads duration and token counts independently without `output_chars`
+fallback, orders configurations with `with_skill` before `without_skill`
+or `old_skill`, derives run counts and observation counts, labels delta
+operands and keeps prior benchmark reports intact when validation fails.
+[Aggregator](../skills/skill-creator/scripts/aggregate_benchmark.py) ·
+[Upstream aggregator](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator/scripts/aggregate_benchmark.py)
+
+The modified `scripts/package_skill.py` adapts revision
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and carries a change notice. It
+replaces stale `utils/` usage text and examples with
+`python -m scripts.package_skill` from the `skill-creator` directory and notes
+the PyYAML and writable-destination requirements. The bundled
+`scripts/quick_validate.py` remains unchanged from upstream.
+[Packager](../skills/skill-creator/scripts/package_skill.py) ·
+[Upstream packager](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator/scripts/package_skill.py)
+
+The modified `references/schemas.md` adapts revision
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and carries a change notice. It
+updates the benchmark section to match the local `iteration-N/benchmark.json`
+and `benchmark.md` output, configuration ordering, baseline delta direction,
+derived run counts, observation counts and missing measurements.
+[Schemas](../skills/skill-creator/references/schemas.md) ·
+[Upstream schemas](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator/references/schemas.md)
+
+The modified `references/evaluation-workflow.md` adapts revision
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and carries a change notice. It
+documents the flat, numbered `run-N/` and legacy `runs/` layouts, mixed-layout
+rejection, baseline naming (`without_skill` and `old_skill`), `feedback.json`
+placement, the aggregation and static viewer commands, nonzero exit recovery
+and the current viewer template limits.
+[Evaluation workflow](../skills/skill-creator/references/evaluation-workflow.md)
+
+The modified `references/environments.md` adapts passages from revision
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and carries a change notice. It
+documents the Python, PyYAML and writable-destination requirements for
+packaging, distinguishes the `present_files` delivery condition and aligns
+Cowork static viewer paths and `feedback.json` placement with the evaluation
+workflow.
+[Environments](../skills/skill-creator/references/environments.md)
+
+The modified `agents/analyzer.md` adapts revision
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and carries a change notice. It
+updates benchmark analysis to read the actual configuration names, comparison
+direction, per-metric observation counts, missing measurements and uneven
+run counts.
+[Analyzer](../skills/skill-creator/agents/analyzer.md) ·
+[Upstream analyzer](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/skill-creator/agents/analyzer.md)
 
 `SKILL.md` identifies its local modifications. Section 4(b) of Apache 2.0
-calls for notices in modified files. Seven files lack individual change
-notices. Four are edits of upstream files. [Analyzer](../skills/skill-creator/agents/analyzer.md) ·
+calls for notices in modified files. Four files lack individual change
+notices. Two are edits of upstream files.
 [Comparator](../skills/skill-creator/agents/comparator.md) ·
-[Grader](../skills/skill-creator/agents/grader.md) ·
-[Schemas](../skills/skill-creator/references/schemas.md)
+[Grader](../skills/skill-creator/agents/grader.md)
 
-The other three adapt passages from the upstream `SKILL.md`.
-[Environments](../skills/skill-creator/references/environments.md) ·
+The other two adapt passages from the upstream `SKILL.md`.
 [Improving skills](../skills/skill-creator/references/improving-skills.md) ·
 [Writing guide](../skills/skill-creator/references/writing-guide.md)
 
@@ -114,11 +173,13 @@ The other three adapt passages from the upstream `SKILL.md`.
 
 The initial import matched the `skills/diagram-design/` directory from the
 upstream plugin at 2.6.33, including its templates, references, and skill
-scripts. The local adaptation condenses the instructions and moves the
-diagram type guide and anti-patterns into references. Upstream keeps its
+scripts. The local adaptation condenses `SKILL.md`, moves the diagram type
+guide and anti-patterns into references, and repairs broken heading
+fragments in `SKILL.md` and `references/onboarding.md`. Upstream keeps its
 plugin commands, `scripts/verify-*.py` checks and screenshot tooling
 outside the imported directory. Cathryn Lavery's MIT notice is reproduced
 below. [Local skill](../skills/diagram-design/SKILL.md) ·
+[Local onboarding reference](../skills/diagram-design/references/onboarding.md) ·
 [Upstream source](https://github.com/cathrynlavery/diagram-design/tree/dc1ace47b99a419e42d01a03cb6ace5346efa8ae/skills/diagram-design) ·
 [Upstream license](https://github.com/cathrynlavery/diagram-design/blob/dc1ace47b99a419e42d01a03cb6ace5346efa8ae/LICENSE)
 
@@ -275,20 +336,6 @@ depend on the applicable terms.
 - Wikipedia's *Signs of AI writing* is the basis for Humanizer.
   [Wikipedia guide](https://en.wikipedia.org/wiki/Wikipedia:Signs_of_AI_writing) ·
   [Humanizer source](https://github.com/blader/humanizer)
-
-### Separately published Anthropic skills
-
-Anthropic publishes `claude-api`, `docx`, `pdf`, `pptx` and `xlsx` separately
-from this harness. The public `claude-api` source carried Apache 2.0 by
-April 2026. The four document skills moved from service-governed terms to
-Apache 2.0 in the November 6, 2026 source revision. Check the terms accompanying
-the version you use.
-[claude-api license](https://github.com/anthropics/skills/blob/b9e19e6f44773509fbdd7001d77ff41a49a486c1/skills/claude-api/LICENSE.txt) ·
-[docx license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/docx/LICENSE.txt) ·
-[pdf license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/pdf/LICENSE.txt) ·
-[pptx license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/pptx/LICENSE.txt) ·
-[xlsx license](https://github.com/anthropics/skills/blob/2c5958ecac7cee2b583967a2c4981d0f4a75c579/skills/xlsx/LICENSE.txt) ·
-[Earlier document skill terms](https://github.com/anthropics/skills/blob/33375500bcea98d610eb30ce10ac4e59b89c390d/skills/docx/LICENSE.txt)
 
 ## Recommended third-party plugins and programs
 

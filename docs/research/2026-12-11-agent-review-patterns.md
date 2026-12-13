@@ -1,5 +1,7 @@
 # Community patterns for implementation and code review
 
+Historical record of the review roles delivered in `001663b`. For current instructions, see the [team charter](../../TEAMS.md), [subagent guide](../subagents.md) and [recorded checks](../verification.md#subagents).
+
 ## What each reviewer should know
 
 Give the normal reviewer the requested behavior, project constraints, and complete task diff. Give the adversarial reviewer the same revision and let it trace failure paths before it sees the author’s explanation or the normal reviewer’s verdict. Keep the verifier responsible for running checks that settle specific claims. Three public workflows illustrate how those roles can work together.

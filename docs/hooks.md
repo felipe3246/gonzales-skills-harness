@@ -64,9 +64,13 @@ The system may clear its temporary folder sooner.
 
 ## Turn hooks off
 
-`--no-hooks` only skips installation for that run. Uninstall removes all
-hooks this installer added for a client. A cached hook command does nothing
-once its entry is gone. [Uninstall](../README.md#uninstall)
+`--no-hooks` skips hooks for that run and leaves installed hooks in place.
+Uninstall removes all hooks this installer added for a client, and a cached
+hook command does nothing once its entry is gone. Stop sessions sharing the
+temporary folder before cleanup, and follow the uninstall cleanup procedure
+for shared scripts and temporary files.
+[Uninstall](../README.md#uninstall) ·
+[Uninstall cleanup and rollback](../hooks/README.md#installer)
 
 - **Kiro and Antigravity.** Both clients document `"enabled": false` to
   turn off one hook. Set it on the hook in the `hooks` array of

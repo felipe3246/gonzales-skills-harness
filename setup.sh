@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Setup script for gonzales-skills-hardness.
+# Setup script for gonzales-skills-harness.
 #
 # Installs, into the user-scope config of Claude Code, Codex, Kiro and
 # Antigravity, in this order: the skills in skills/, the guidelines in
@@ -11,7 +11,7 @@
 #   ./setup.sh                          interactive menu
 #   ./setup.sh --all                    all four tools, offer plugins in a TTY
 #   ./setup.sh --claude --codex         pick tools via flags
-#   ./setup.sh --antigravity --no-plugins  Antigravity skills and guidelines
+#   ./setup.sh --antigravity --no-plugins  Antigravity skills, guidelines, subagents and hooks
 #   ./setup.sh --all --with-plugins     also install plugins, no prompt
 #   ./setup.sh --all --no-plugins       skip the plugins prompt entirely
 #   ./setup.sh --all --dry-run          print what would happen, change nothing
@@ -98,7 +98,7 @@ run() {
 
 # --- interactive menu when no client was selected ---
 if ! $ANY_FLAG; then
-  echo "gonzales-skills-hardness — setup"
+  echo "gonzales-skills-harness — setup"
   echo
   echo "Quais ferramentas configurar?"
   echo "  1) Claude Code"
@@ -686,10 +686,8 @@ if $DO_AGENTS; then
 fi
 
 # Hooks: one install_hooks.py --per-client call for every selected client.
-# The shared scripts in ~/.local/share/gonzales-harness/hooks and their
-# installed.json are planned and published once, before any registration;
-# each client's hook file is planned and published on its own, so a refused
-# client is reported as "refused [client]: ..." and the others go ahead.
+# Publish shared scripts once, then each accepted client's hook file.
+# Update installed.json last, keeping earlier registrations on a failed retry.
 hook_label() {
   case "$1" in
     claude) printf 'Claude Code' ;;
@@ -849,7 +847,7 @@ if [ "$PLUGINS_MODE" = yes ]; then
   $DO_ANTIGRAVITY && install_antigravity_plugins
   $DO_KIRO && install_kiro_plugins
 else
-  echo "Plugins não instalados. Comandos e mais detalhes em README.md."
+  echo "Plugins não instalados. Consulte docs/plugins.md#install-the-catalog-plugins."
   echo
 fi
 
@@ -867,4 +865,4 @@ if $DO_HOOKS && $DO_CODEX && ! $DRY_RUN; then
   echo "Codex: revise e confie nos hooks em /hooks; cada mudança de definição pede nova revisão."
 fi
 echo "Sugestão não instalada automaticamente: o plugin 'humanizer' (blader/humanizer)."
-echo "Comandos em README.md, seção 'Sugeridos, não instalados'."
+echo "Comandos em docs/plugins.md#suggested-not-installed."

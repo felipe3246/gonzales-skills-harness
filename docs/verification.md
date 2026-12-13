@@ -100,43 +100,27 @@ launcher-created scratch registry. In a headless session, the local mock
 received the registered file's path once. The client invoked Stop a second
 time and finished the turn.
 
-The next two accounts describe the run at `e2ee96a` in Claude Code 2.1.334
-and Codex CLI 0.173.0.
+At `e2ee96a`, `setup.sh` installed the profile guards in a temporary home for
+Claude Code 2.1.334 and Codex CLI 0.173.0. In an empty Git project, each
+client denied a harmless `git commit --dry-run` carrying an AI trailer. In a
+second project with both project and profile registrations, Claude Code hook
+events reported two `PreToolUse:Bash` invocations and delivered one denial
+visible to the model. In the headless Codex probe, `hooks/list` confirmed
+trust for both Git guards, a transparent temporary `python3` launcher recorded
+both guard script paths before running them, and the local Responses API
+fixture received one denial visible to the model. When only the profile Git
+guard was trusted in Codex, the same probe recorded one invocation of the
+profile script and returned the same denial.
 
-At `e2ee96a`, `setup.sh` installed the profile guards in a temporary home.
-In an empty Git project, each client denied a `git commit --dry-run` carrying
-an AI trailer. In a second project with both registrations, Claude Code
-reported two `PreToolUse:Bash` invocations and delivered one denial. In
-Codex, `hooks/list` confirmed trust for both Git guards. A temporary
-`python3` launcher recorded each guard's path before executing it, and the
-local Responses API received one denial. When only the profile Git guard
-was trusted, the same probe recorded only the profile script and received
-the same denial.
-
-In a second project with both hook registrations, the same harmless
-`git commit --dry-run` produced one denial visible to the model in both
-clients. Claude's hook events showed two invocations. A transparent Python
-launcher recorded both Codex script paths when both Git guards were trusted.
-Trusting only the profile Git guard in the disposable Codex profile produced
-one invocation and the same denial.
-
-With both guards trusted, the [Codex headless probe above](#hooks) executed
-both and returned one denial to the model for the tested command.
-
-The next two accounts describe the run at `3ba15c3` in Claude Code 2.1.334
-and Codex CLI 0.173.0.
-
-At `3ba15c3`, headless Claude Code 2.1.334 and Codex CLI 0.173.0 each ran
-the installed profile Git guard once and delivered one denial for the test
-commit. Codex used a trusted profile entry.
-
-**Profile-only Git guard at `3ba15c3`.** A fresh disposable installation
-used `--project` with `--use-profile-git-guard` for Claude Code and Codex.
-Each client retained its project source guard. After the source export was
-removed, the launcher recorded one execution of the installed profile Git
-guard per client. Each client returned one denial to its local API fixture.
-The separate empty-project runs also confirmed the four profile roles and
-the complete `researcher`, `reflect` and unattended instructions.
+**Profile-only Git guard at `3ba15c3`.** A fresh disposable installation used
+`--project` with `--use-profile-git-guard` for headless Claude Code 2.1.334
+and Codex CLI 0.173.0, while each client kept its project source guard. After
+the source export was removed, Codex used a trusted profile entry, the
+launcher recorded one execution of the installed profile Git guard per client,
+and each client returned one denial to its local API fixture for the test
+commit. Separate empty-project runs confirmed the four
+profile roles and the complete `researcher`, `reflect` and
+unattended instructions.
 [Project hook configuration](../hooks/README.md#opt-in-leave-the-git-guard-to-the-profile---use-profile-git-guard)
 
 At `714c859`, a fresh installation repeated those checks and then restored
@@ -148,7 +132,6 @@ recorded the same counts. Each run returned one denial to the model fixture.
 Tests with disposable profiles and local model fixtures observed the Git
 guard in Claude Code and Codex, plus the scratch reminder in Claude Code. In
 Codex the guard ran after its `/hooks` trust review.
-[Per-client verification](#hooks).
 
 Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
@@ -345,6 +328,50 @@ folder:
   nothing.
 
 Actionlint and zizmor are not installed locally.
+
+**Documentation consistency checks on December 13, 2026.** The full suites
+ran on local tree `d98937c7` (base `001663b`) before this entry was added,
+on macOS 27.2.1 with Bash 3.2.57. The tree identifier includes the new
+tests and specification. The release comparison used a separate export.
+
+- `python3 -B -m unittest discover -s tests -v` on Python 3.15.2 ran 568 tests,
+  passed 565 and skipped 3 (the PyYAML-guarded packaging tests).
+  `/usr/bin/python3 -B -m unittest discover -s tests -v` on Python 3.9.6 ran
+  568 tests, passed 545 and skipped 23 (the same 3 PyYAML tests, 17 Python
+  3.10+ Skill Creator viewer tests, 2 Python 3.11+ `tomllib` tests and 1 Python
+  3.10+ `sys.stdlib_module_names` test).
+- `PYTHONPATH=tests uv run --offline --no-project --isolated --with PyYAML python -B -m unittest -v test_skill_creator_packaging`
+  with uv 0.11.6, Python 3.13.13 and PyYAML 6.0.4 ran 9 tests, passed 8
+  (including `.skill` ZIP creation,
+  exclusions, default output and validation refusal) and skipped 1 (the
+  missing-PyYAML import check).
+- `python3 -B scripts/sync_project_configs.py --check`, `/bin/bash -n setup.sh`,
+  `shellcheck -S warning setup.sh skills/drawio/scripts/validate-drawio.sh`,
+  `git diff --check` and in-memory `-W error` compilation of all 35 tracked and
+  new Python files on Python 3.15.2 and Python 3.9.6 exited 0.
+- `python3 -B .github/scripts/check_upstream.py` exited 0 and matched 259 files
+  in `tests/data/upstream-identical.tsv` (down from 262 at `001663b` after the
+  three adapted files).
+- In a temporary profile (`env -i`, `HOME` set to its physical path, `PATH`
+  set and stdin from `/dev/null`),
+  `./setup.sh --all --dry-run` and `./setup.sh --all --dry-run --with-plugins`
+  each exited 0, listed 24 new subagent definitions (with 0 and 23 dry-run
+  plugin command lines) and left the profile empty. With the same isolation,
+  `./setup.sh --all --dry-run` from a `git archive v1.1.1` export exited 0,
+  listed 16 subagent definitions and left its profile empty.
+- Link checks covered all 130 maintained tracked Markdown files (765 relative
+  inline links), the new specification (63) and the ignored local plan (92)
+  with zero errors. A clean export of tree `f852d081` with the specification
+  and without the local plan also passed all 828 link checks. `README.md`
+  measured 297 lines.
+- Outside the offline suite, seven new GitHub URLs returned HTTP 200.
+  The two repository files matched the cited revisions byte for byte.
+  The five pinned Anthropic files contained the expected identifiers or
+  headings.
+- These checks used disposable profiles, synthetic fixtures and loopback
+  server tests. They did not exercise live clients, a browser, hosted CI,
+  Gitleaks, actionlint or zizmor.
+
 [Hosted workflow runs](#hosted-workflow-runs)
 
 ### Hosted workflow runs
@@ -416,153 +443,77 @@ The GitHub API reported these settings on December 11, 2026.
 
 ### Releases
 
-On December 11, 2026, `v1.0.0` was published with GitHub CLI 2.106.0
-using the release procedure. The released commit was `a12d573`, the merge
-commit of pull request #13 on `main`. The release had no attached files.
-[Publish a release](../CONTRIBUTING.md#publish-a-release)
-
-Before publishing, the settings command printed `true`. Step 1 printed
-nothing and exited 1 because `origin` had no release tag. Step 2 printed
-only `exit 2`. Step 3 exited 0 and listed CI run 48862545098, a completed
+All three releases were published with GitHub CLI 2.106.0 without attached
+files, reported `immutable: true` and a direct tag ref via the GitHub API, and
+started no workflow run on publish. In all three checks before publication,
+step 2 printed only `exit 2`. Step 3 exited 0 and listed the completed CI
 push run on `main` with a `success` conclusion.
+[Publish a release](../CONTRIBUTING.md#publish-a-release) ·
+[Install](../README.md#install) · [Update](../README.md#update) ·
+[Release policy](../SECURITY.md#supported-release) ·
+[Original release detail](https://github.com/felipe3246/gonzales-skills-harness/blob/001663babb6bc58c8a9e51f1b801755fce9c809c/docs/verification.md#releases)
 
-The `gh release create` command exited 0. In step 5, `git ls-remote origin
-refs/tags/v1.0.0` printed the full SHA of `a12d573` for the tag.
-`gh release verify v1.0.0 -R felipe3246/gonzales-skills-harness` exited 0
-and printed three lines.
+**`v1.0.0` (December 11, 2026).** Published from `a12d573` (pull request #13
+merge on `main`). Pre-publish checks confirmed immutable releases (`true`),
+returned empty output with exit 1 on step 1 because `origin` had no prior
+release tag and verified CI run 48862545098. After `gh release create`
+exited 0, `git ls-remote` matched the full SHA and `gh release verify` confirmed
+`sha1:a12d57314e7478307fb32841d746a93d2a203f41` and its GitHub API
+attestation, and the API showed `v1.0.0` as immutable and latest. Post-release
+Install commands in zsh 5.9 (`git describe --tags --exact-match` printed
+`v1.0.0`) and Update commands from `main` in Bash 3.2.57 both checked out
+`a12d573`. `git rev-parse 'v1.0.0^{commit}'` matched the verified SHA, and
+`./setup.sh --claude --dry-run` in an empty test profile exited 0 with no
+writes. No release-to-release upgrade comparison was recorded for this
+first release.
 
-```text
-Resolved tag v1.0.0 to sha1:a12d57314e7478307fb32841d746a93d2a203f41
-Loaded attestation from GitHub API
-✓ Release v1.0.0 verified!
-```
-
-After publishing, the GitHub API reported `v1.0.0` as immutable
-(`immutable: true`) and as the latest release, and showed the tag ref
-pointing directly at `a12d573`. Publishing started no workflow run.
-
-In fresh clones made after publishing, the README's Install commands
-checked out `a12d573` in zsh 5.9. `git describe --tags --exact-match`
-printed `v1.0.0`. In a clone on `main`, the Update commands in Bash
-3.2.57 checked out the same commit.
-[Install](../README.md#install) · [Update](../README.md#update)
-
-`git rev-parse 'v1.0.0^{commit}'` printed the same commit as `gh release
-verify` in the check described by the security policy. From that checkout,
-`./setup.sh --claude --dry-run` in an empty test profile exited 0 and left
-the profile empty. [Release policy](../SECURITY.md#supported-release)
-
-On December 12, 2026 (UTC), `v1.1.0` was published at 00:14:43 with
-GitHub CLI 2.106.0 using the release procedure. The released commit was
-`99a00f5`, the merge commit of pull request #12 on `main`. The release had
-no attached files.
-[Publish a release](../CONTRIBUTING.md#publish-a-release)
-
-Before publishing, the settings command printed `true`. Step 1 printed
-`v1.0.0`, and `v1.1.0` is one MINOR step after it. Step 2 printed only
-`exit 2`. Step 3 exited 0 after checking that `99a00f5` descends from and
-differs from the `v1.0.0` commit. It listed CI run 48902879169, a
-completed push run on `main` with a `success` conclusion.
-
-The `gh release create` command exited 0. In step 5, `git ls-remote origin
-refs/tags/v1.1.0` printed the full SHA of `99a00f5` for the tag.
-`gh release verify v1.1.0 -R felipe3246/gonzales-skills-harness` exited 0
-and printed three lines.
-
-```text
-Resolved tag v1.1.0 to sha1:99a00f5c0cba890a62584f6e375c1f74677998a2
-Loaded attestation from GitHub API
-✓ Release v1.1.0 verified!
-```
-
-After publishing, the GitHub API reported `v1.1.0` as immutable
-(`immutable: true`) and as the latest release, and showed the tag ref
-pointing directly at `99a00f5`. Publishing started no workflow run.
-
-In fresh clones made after publishing, the README's Install commands
-checked out `99a00f5` in zsh 5.9. `git describe --tags --exact-match`
-printed `v1.1.0`. In a clone at `v1.0.0` (`a12d573`), the Update commands
-in Bash 3.2.57 checked out `99a00f5`.
-[Install](../README.md#install) · [Update](../README.md#update)
-
-`git rev-parse 'v1.1.0^{commit}'` printed the same commit as `gh release
-verify` in the check described by the security policy.
-[Release policy](../SECURITY.md#supported-release)
-
-From the clone at `v1.0.0`, `./setup.sh --all --no-plugins` ran in an
-empty test profile with `env -i`, `HOME` set to the physical profile path,
-`PATH` set and stdin from `/dev/null`. It exited 0. After the Update
-commands moved the clone to `v1.1.0`, `./setup.sh --all --no-plugins
---dry-run` exited 0. The SHA-256 of each file in the profile matched before
-and after the dry run.
-
-The same command without `--dry-run` then exited 0 and printed
-`+ guidelines: atualizado` for each of the four clients. Comparing the
-SHA-256 of every file in the profile before and after that run showed that
-exactly four files differed. They were the guidelines files
+**`v1.1.0` (December 12, 2026, 00:14:43 UTC).** Published from `99a00f5` (pull
+request #12 merge on `main`). Pre-publish checks confirmed immutable releases
+(`true`), saw `v1.0.0` as the prior tag (one MINOR step before `v1.1.0`),
+confirmed `99a00f5` descends from and differs from `v1.0.0` and verified CI
+run 48902879169. After `gh release create` exited 0, `git ls-remote` matched the
+full SHA and `gh release verify` confirmed
+`sha1:99a00f5c0cba890a62584f6e375c1f74677998a2` and its GitHub API
+attestation, and the API showed `v1.1.0` as immutable and latest. Post-release
+Install commands in zsh 5.9 (`git describe --tags --exact-match` printed
+`v1.1.0`), Update commands from `v1.0.0`
+(`a12d573`) in Bash 3.2.57 and `git rev-parse 'v1.1.0^{commit}'` all matched
+`99a00f5`. In an empty test profile (`env -i`, `HOME` set to the physical
+profile path, `PATH` set and stdin from `/dev/null`), installing `v1.0.0`
+with `./setup.sh --all --no-plugins` exited 0. After updating to `v1.1.0`,
+`./setup.sh --all --no-plugins --dry-run` exited 0 and left every file's
+SHA-256 unchanged. Running without `--dry-run` exited 0 and printed
+`+ guidelines: atualizado` for all four clients. A before-and-after SHA-256
+comparison of every profile file showed changes only to
 `.claude/rules/project-guidelines.md`, `.codex/AGENTS.md`,
-`.kiro/steering/project-guidelines.md` and `.gemini/AGENTS.md`. Each then
-contained the `TEAMS.md` instruction. The profile had no `.t3` folder.
+`.kiro/steering/project-guidelines.md` and `.gemini/AGENTS.md` (each gaining
+the `TEAMS.md` instruction). The profile had no `.t3` folder. No separate
+empty-profile `--claude --dry-run` was recorded for this release.
 
-On December 12, 2026 (UTC), `v1.1.1` was published at 18:22:52 with
-GitHub CLI 2.106.0 using the release procedure. The released commit was
-`df35402`, the merge commit of pull request #15 on `main`. The release had
-no attached files.
-[Publish a release](../CONTRIBUTING.md#publish-a-release)
-
-Before publishing, the settings command printed `true`. Step 1 printed
-`v1.1.0`, and `v1.1.1` is one PATCH step after it. Step 2 printed only
-`exit 2`. Step 3 exited 0 after checking that `df35402` descends from and
-differs from the `v1.1.0` commit. It listed CI run 49007109939, a
-completed push run on `main` with a `success` conclusion.
-
-The `gh release create` command exited 0. In step 5, `git ls-remote origin
-refs/tags/v1.1.1` printed the full SHA of `df35402` for the tag.
-`gh release verify v1.1.1 -R felipe3246/gonzales-skills-harness` exited 0
-and printed three lines.
-
-```text
-Resolved tag v1.1.1 to sha1:df354026893e7148c959786074d7fcc0edcf9fe2
-Loaded attestation from GitHub API
-✓ Release v1.1.1 verified!
-```
-
-After publishing, the GitHub API reported `v1.1.1` as immutable
-(`immutable: true`) and as the latest release, and showed the tag ref
-pointing directly at `df35402`. Publishing started no workflow run.
-
-In fresh clones made after publishing, the README's Install commands
-checked out `df35402` in zsh 5.9. `git describe --tags --exact-match`
-printed `v1.1.1`. In a clone at `v1.1.0` (`99a00f5`), the Update commands
-in Bash 3.2.57 checked out `df35402`.
-[Install](../README.md#install) · [Update](../README.md#update)
-
-In the clone made with the Install commands, `git rev-parse
-'v1.1.1^{commit}'` printed the same commit as `gh release verify` in the
-check described by the security policy. From that checkout,
-`./setup.sh --claude --dry-run` in an empty test profile exited 0 and left
-the profile empty.
-[Release policy](../SECURITY.md#supported-release)
-
-From the clone at `v1.1.0`, `./setup.sh --all --no-plugins` ran in an
-empty test profile with `env -i`, `HOME` set to the physical profile path,
-`PATH` set and stdin from `/dev/null`. It exited 0. After the Update
-commands moved the clone to `v1.1.1`, `./setup.sh --all --no-plugins
---dry-run` exited 0. The SHA-256 of each file in the profile matched before
-and after the dry run.
-
-The same command without `--dry-run` then exited 0 and printed
-`+ skill-creator: atualizado` for each of the four clients. No other line
-of its output contained `atualizado`. Comparing the SHA-256 of every file
-in the profile before and after that run showed that exactly four files
-differed. They were
-`.claude/skills/skill-creator/eval-viewer/generate_review.py`,
-`.agents/skills/skill-creator/eval-viewer/generate_review.py`,
-`.kiro/skills/skill-creator/eval-viewer/generate_review.py` and
-`.gemini/config/skills/skill-creator/eval-viewer/generate_review.py`. Each
-was then byte-identical to
-`skills/skill-creator/eval-viewer/generate_review.py` in the clone at
-`v1.1.1`. The profile had no `.t3` folder.
+**`v1.1.1` (December 12, 2026, 18:22:52 UTC).** Published from `df35402` (pull
+request #15 merge on `main`). Pre-publish checks confirmed immutable releases
+(`true`), saw `v1.1.0` as the prior tag (one PATCH step before `v1.1.1`),
+confirmed `df35402` descends from and differs from `v1.1.0` and verified CI
+run 49007109939. After `gh release create` exited 0, `git ls-remote` matched the
+full SHA and `gh release verify` confirmed
+`sha1:df354026893e7148c959786074d7fcc0edcf9fe2` and its GitHub API
+attestation, and the API showed `v1.1.1` as immutable and latest. Post-release
+Install commands in zsh 5.9 (`git describe --tags --exact-match` printed
+`v1.1.1`), Update commands from `v1.1.0`
+(`99a00f5`) in Bash 3.2.57 and `git rev-parse 'v1.1.1^{commit}'` all matched
+`df35402`, and `./setup.sh --claude --dry-run` from the Install clone exited 0
+leaving an empty test profile unchanged. In an empty test profile (`env -i`,
+`HOME` set to the physical profile path, `PATH` set and stdin from `/dev/null`),
+installing `v1.1.0` with `./setup.sh --all --no-plugins` exited 0. After
+updating to `v1.1.1`, `./setup.sh --all --no-plugins --dry-run` exited 0
+and left every file's SHA-256 unchanged. Running without
+`--dry-run` exited 0 and printed `+ skill-creator: atualizado` for all four
+clients with no other `atualizado` line. A before-and-after SHA-256 comparison
+of every profile file showed changes only to the four installed copies
+of `skill-creator/eval-viewer/generate_review.py` under `.claude/skills/`,
+`.agents/skills/`, `.kiro/skills/` and `.gemini/config/skills/` (each
+byte-identical to `skills/skill-creator/eval-viewer/generate_review.py` at
+`v1.1.1`). The profile had no `.t3` folder.
 
 ## Earlier runs
 

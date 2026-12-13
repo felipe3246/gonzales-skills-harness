@@ -1,5 +1,7 @@
 # Subagent-driven development and independent review — specification
 
+Historical record of the review roles delivered in `001663b`. For current instructions, see the [team charter](../../../TEAMS.md), [subagent guide](../../subagents.md) and [recorded checks](../../verification.md#subagents).
+
 **Goal.** Give `coding-worker` the implementer's responsibilities from Superpowers' subagent-driven development (SDD). Add two independent review roles a lead can use across the four clients.
 
 **Design.** The worker implements one task and `change-reviewer` checks its contract and code quality. When a stage or the whole plan is implemented and integrated, the lead gives `adversarial-reviewer` the complete PR or worktree change. The reviewer traces end-to-end behavior across tasks. The existing `verifier` runs checks when the decision requires execution. [Role contracts](#role-contracts) · [Community research and pinned primary sources](../../research/2026-12-11-agent-review-patterns.md)

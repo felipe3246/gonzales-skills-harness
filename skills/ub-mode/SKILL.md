@@ -175,12 +175,13 @@ Tool preferences (crapper, dryer, mutator) and fallbacks are in
 
 ## Commit and Push
 
-- When the user asked for commits, or the project workflow expects them,
-  commit in small ordered commits. Each commit says why, what changed, and
-  how you proved it.
-- Otherwise leave the work uncommitted and say so in the report; committing
+- Commit only on explicit request from the user. When commits are requested,
+  make small ordered commits. Each commit says why, what changed, and how you
+  proved it.
+- Otherwise leave the work uncommitted and say so in the report. Committing
   and pushing are the user's call.
-- Never push to the default branch unless explicitly told to.
+- Push only with explicit authorization covering the push, including explicit
+  permission before pushing to the default branch.
 
 ## Briefing coding sub-agents
 

@@ -1,5 +1,7 @@
 # Post-hoc Analyzer Agent
 
+*Modified from Anthropic's Skill Creator (`anthropics/skills`, revision `33375500bcea98d610eb30ce10ac4e59b89c390d`) for Gonzales Skills and Harness. The benchmark analysis section reads the actual configuration names, comparison direction, observation counts, missing measurements, and uneven run counts.*
+
 Analyze blind comparison results to understand WHY the winner won and generate improvement suggestions.
 
 ## Role
@@ -199,17 +201,17 @@ You receive these parameters in your prompt:
 
 ### Step 1: Read Benchmark Data
 
-1. Read the benchmark.json containing all run results
-2. Note the configurations tested (with_skill, without_skill)
-3. Understand the run_summary aggregates already calculated
+1. Read `benchmark.json` containing all run results, `metadata`, `run_summary`, and any existing `notes`
+2. Read the actual configuration names provided in `runs` and `run_summary` (for example `with_skill` with `without_skill` or `old_skill`, custom configuration names, a single configuration, or three or more configurations) rather than assuming a fixed pair. Remember that `delta` is a reserved comparison key in `run_summary`, not a configuration
+3. Read the comparison direction and sample sizes from `run_summary` and `metadata`. When two or more configurations exist, `delta` subtracts the second configuration in `run_summary` from the first (for example `with_skill` minus `without_skill` or `with_skill` minus `old_skill`). Check each metric's `count` to see how many runs contributed observations, note whether `time_seconds` or `tokens` are missing from any runs, and check whether `metadata.runs_per_configuration` is uniform or omitted with per-eval counts listed in `notes`
 
 ### Step 2: Analyze Per-Assertion Patterns
 
-For each expectation across all runs:
-- Does it **always pass** in both configurations? (may not differentiate skill value)
-- Does it **always fail** in both configurations? (may be broken or beyond capability)
-- Does it **always pass with skill but fail without**? (skill clearly adds value here)
-- Does it **always fail with skill but pass without**? (skill may be hurting)
+For each expectation across all runs and tested configurations
+- Does it **always pass** across all tested configurations? (may not differentiate skill value)
+- Does it **always fail** across all tested configurations? (may be broken or beyond capability)
+- Does it **always pass in the candidate configuration (such as `with_skill`) but fail in its baseline (such as `without_skill` or `old_skill`)**? (skill clearly adds value here)
+- Does it **always fail in the candidate configuration but pass in its baseline**? (skill may be hurting or regressing)
 - Is it **highly variable**? (flaky expectation or non-deterministic behavior)
 
 ### Step 3: Analyze Cross-Eval Patterns
@@ -221,25 +223,30 @@ Look for patterns across evals:
 
 ### Step 4: Analyze Metrics Patterns
 
-Look at time_seconds, tokens, tool_calls:
-- Does the skill significantly increase execution time?
-- Is there high variance in resource usage?
+Check the `count` for `time_seconds` and `tokens` in `run_summary`. Read
+`tool_calls` and `errors` on individual runs. Both default to zero when
+their source fields are missing, so check `execution_metrics` in
+`grading.json` before interpreting a zero as a measurement.
+- Does the candidate configuration significantly change execution time or token usage compared with its baseline?
+- Are `time_seconds` or `tokens` omitted on some runs or configurations, reducing `count` below the total run count? Do not treat missing measurements as zero, and distinguish true measured zeroes from omitted values
+- Is there high variance in resource usage or unequal sample sizes across configurations?
 - Are there outlier runs that skew the aggregates?
 
 ### Step 5: Generate Notes
 
 Write freeform observations as a list of strings. Each note should:
-- State a specific observation
-- Be grounded in the data (not speculation)
+- State a specific observation naming the actual configurations tested
+- Be grounded in the data (not speculation), including the comparison direction and sample size (`n` or `count`) when counts are uneven or partial
+- Preserve any uneven-count entries already present in `benchmark.json` under `notes`
 - Help the user understand something the aggregate metrics don't show
 
 Examples:
-- "Assertion 'Output is a PDF file' passes 100% in both configurations - may not differentiate skill value"
-- "Eval 3 shows high variance (50% ± 40%) - run 2 had an unusual failure that may be flaky"
-- "Without-skill runs consistently fail on table extraction expectations (0% pass rate)"
-- "Skill adds 13s average execution time but improves pass rate by 50%"
-- "Token usage is 80% higher with skill, primarily due to script output parsing"
-- "All 3 without-skill runs for eval 1 produced empty output"
+- "Assertion 'Output is a PDF file' passes 100% in both with_skill and old_skill (n=3 each) - may not differentiate skill value"
+- "Eval 3 shows high variance (50% ± 40%, n=3) - run 2 had an unusual failure that may be flaky"
+- "old_skill runs consistently fail on table extraction expectations (0% pass rate)"
+- "with_skill adds 13s average execution time over without_skill (n=2 vs n=2) while improving pass rate by +0.50"
+- "Token usage is measured on only 1 of 2 with_skill runs (n=1) and omitted on without_skill, so no token delta is reported"
+- "All 3 without_skill runs for eval 1 produced empty output"
 
 ### Step 6: Write Notes
 
@@ -247,10 +254,9 @@ Save notes to `{output_path}` as a JSON array of strings:
 
 ```json
 [
-  "Assertion 'Output is a PDF file' passes 100% in both configurations - may not differentiate skill value",
-  "Eval 3 shows high variance (50% ± 40%) - run 2 had an unusual failure",
-  "Without-skill runs consistently fail on table extraction expectations",
-  "Skill adds 13s average execution time but improves pass rate by 50%"
+  "All 3 runs of with_skill and all 3 runs of old_skill produced a PDF.",
+  "In eval 3, with_skill averaged 50% ± 40% (n=3). Only run 2 failed to open the input.",
+  "In eval 4, with_skill averaged 13s longer than old_skill (n=2 each). The pass rate rose from 0.25 to 0.75 (+0.50)."
 ]
 ```
 

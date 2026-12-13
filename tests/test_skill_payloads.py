@@ -309,6 +309,23 @@ class SkillPayloadTests(unittest.TestCase):
                     self.assertTrue(link.is_symlink(), link)
                     self.assertEqual(os.readlink(link), f"../../skills/{name}")
 
+    def test_commit_policy_does_not_infer_consent(self):
+        ub_mode = (SKILLS / "ub-mode/SKILL.md").read_text(encoding="utf-8")
+        skills_doc = (ROOT / "docs/skills.md").read_text(encoding="utf-8")
+        for path, raw in ((SKILLS / "ub-mode/SKILL.md", ub_mode),
+                          (ROOT / "docs/skills.md", skills_doc)):
+            with self.subTest(path=path):
+                text = " ".join(raw.lower().split())
+                self.assertNotRegex(text, r"project workflow (?:expects|asks)")
+        commit_raw = ub_mode.split("## Commit and Push", 1)[1].split("\n## ", 1)[0]
+        commit_text = " ".join(commit_raw.lower().split())
+        self.assertRegex(commit_text, r"commit only (?:on explicit request|when the user explicitly asks)")
+        self.assertRegex(commit_text, r"push only with explicit (?:authorization|permission) covering the push")
+        self.assertRegex(commit_text, r"including explicit (?:permission|authorization|request)[^.]*default branch")
+        self.assertIn("leave the work uncommitted", commit_text)
+        for detail in ("why", "what changed", "how you proved it"):
+            self.assertIn(detail, commit_text)
+
 
 class ReflectSkillTests(unittest.TestCase):
     """reflect is a manual, client-neutral skill installed like the others."""
@@ -369,6 +386,16 @@ class ReflectSkillTests(unittest.TestCase):
         self.assertIn("Nothing is written until the user approves each change.", flat)
         self.assertIn("Apply which of the recommended changes?", flat)
         self.assertIn("explicitly asked you to apply", flat)
+
+    def test_reflect_uses_current_evidence(self):
+        text = " ".join(self.body.lower().split())
+        self.assertNotIn("support matrix", text)
+        guidance = self.body.split("**Check the target client.**", 1)[1].split("\n\n", 1)[0]
+        guidance_text = " ".join(guidance.lower().split())
+        for source in ("in the repository that ships this skill",
+                       "`docs/`", "docs/verification.md", "rules/", "recorded",
+                       "other projects", "local evidence", "observed", "official"):
+            self.assertIn(source, guidance_text)
 
 
 class GlobalGuidelinesTests(unittest.TestCase):

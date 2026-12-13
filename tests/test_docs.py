@@ -2,6 +2,7 @@
 
 from html import unescape
 from html.entities import html5
+import importlib.util
 import re
 import unicodedata
 import unittest
@@ -9,6 +10,14 @@ from pathlib import Path
 from tempfile import TemporaryDirectory
 
 ROOT = Path(__file__).resolve().parents[1]
+_spec = importlib.util.spec_from_file_location(
+    "sync_project_configs", ROOT / "scripts" / "sync_project_configs.py")
+_sync = importlib.util.module_from_spec(_spec)
+_spec.loader.exec_module(_sync)
+REPORTING_LINKS = (
+    "CONTRIBUTING.md#issues-and-pull-requests",
+    "SECURITY.md#report-privately",
+)
 FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
 CODE_SPAN = re.compile(r"(?<![`\\])(`+)(?!`)(?:[^\n]|\n(?![ \t]*\n))*?(?<!`)\1(?!`)")
 LABEL_CHAR = r"(?:[^\[\]\n]|\n(?![ \t]*\n))"
@@ -345,6 +354,41 @@ def skill_disclosure_problems(text, folders):
     return disclosure_row_problems(rows[2:], heading, folders) + after + extra_disclosure_problems(lines)
 
 
+def _rule_entry_problems(target: str, globs: list[str], items: list[str]) -> list[str]:
+    matched = [item for item in items
+               if target in {url for _, url in relative_links(item)}]
+    if len(matched) != 1:
+        return [f"{target}: expected 1 index entry in Root-file rules, found {len(matched)}"]
+    prefix, sep, suffix = matched[0].partition("→")
+    if not sep or target not in {url for _, url in relative_links(suffix)}:
+        return [f"{target}: index entry must list patterns before '→' and link to {target} after it"]
+    observed = set(re.findall(r"`([^`]+)`", prefix))
+    expected = set(globs)
+    problems = []
+    if expected - observed:
+        problems.append(f"{target}: missing pattern(s): {', '.join(sorted(expected - observed))}")
+    if observed - expected:
+        problems.append(f"{target}: unexpected pattern(s): {', '.join(sorted(observed - expected))}")
+    return problems
+
+
+def rule_index_problems(text: str, rules: dict[str, list[str]]) -> list[str]:
+    prose = _without_fenced_code(text)
+    parts = re.split(r"(?m)^## Root-file rules\b[^\n]*\n?", prose, maxsplit=1)
+    if len(parts) < 2:
+        return ["AGENTS.md: missing '## Root-file rules' section"]
+    section = re.split(r"(?m)^## ", parts[1], maxsplit=1)[0]
+    items = [item.split("\n\n", 1)[0] for item in re.split(r"(?m)^- ", section)[1:]]
+    problems = []
+    for target, globs in sorted(rules.items()):
+        problems.extend(_rule_entry_problems(target, globs, items))
+    links = {url for _, url in relative_links(text)}
+    for required in REPORTING_LINKS:
+        if required not in links:
+            problems.append(f"AGENTS.md: missing reporting link {required}")
+    return problems
+
+
 class ReferenceCatalogCheckerTests(unittest.TestCase):
     def test_reports_stale_count_duplicate_row_missing_heading_and_missing_link(self):
         text = (
@@ -537,6 +581,18 @@ class SkillDisclosureCheckerTests(unittest.TestCase):
 
 
 class SkillDisclosureTests(unittest.TestCase):
+    def test_ub_mode_discloses_explicit_git_authorization(self):
+        text = (ROOT / DISCLOSURES).read_text(encoding="utf-8")
+        section = text.split(DISCLOSURE_HEADING, 1)[1].split("\n## ", 1)[0]
+        row = next(line for line in section.splitlines()
+                   if line.startswith("| [ub-mode](../skills/ub-mode/SKILL.md) |"))
+        _, runs, _, sends, writes = disclosure_cells(row.lower())
+        self.assertRegex(runs, r"commit only (?:on explicit request|when the user explicitly asks)")
+        self.assertRegex(runs, r"push only with explicit (?:authorization|permission) covering the push")
+        self.assertRegex(sends, r"pushes\b[^.]*only with explicit (?:authorization|permission) covering the push")
+        self.assertRegex(sends, r"including explicit (?:permission|authorization|request)[^.]*default branch")
+        self.assertRegex(writes, r"commits locally only (?:on explicit request|when the user explicitly asks)")
+
     def test_disclosures_list_one_row_per_skill(self):
         text = (ROOT / DISCLOSURES).read_text(encoding="utf-8")
         folders = {path.name for path in (ROOT / "skills").iterdir() if path.is_dir()}
@@ -755,6 +811,36 @@ class DocsLinkTests(unittest.TestCase):
         self.assertIn(ROOT / "SECURITY.md", paths)
         self.assertEqual(relative_link_problems(paths, ROOT), [])
 
+    def test_all_maintained_markdown(self):
+        if __package__:
+            from .test_integrity import git_entries
+        else:
+            from test_integrity import git_entries
+        excluded = (".agents/", ".claude/", ".kiro/", ".codex/", "docs/archive/")
+        paths = [ROOT / name for name, mode in git_entries(ROOT)
+                 if name.endswith(".md") and mode != "120000"
+                 and not name.startswith(excluded)]
+        self.assertIn(ROOT / "skills/diagram-design/SKILL.md", paths)
+        self.assertIn(ROOT / "skills/diagram-design/references/onboarding.md", paths)
+        self.assertIn(ROOT / "rules/docs-parity.md", paths)
+        self.assertIn(ROOT / "agents/coding-worker.md", paths)
+        self.assertIn(ROOT / "docs/research/2026-12-11-agent-review-patterns.md", paths)
+        self.assertIn(ROOT / "docs/superpowers/specs/2026-12-11-sdd-agent-reviews-design.md", paths)
+        for example in ("docs/archive/README.md", ".agents/rules/docs-parity.md",
+                        ".claude/rules/docs-parity.md", ".kiro/steering/docs-parity.md"):
+            self.assertNotIn(ROOT / example, paths)
+        self.assertEqual(relative_link_problems(paths, ROOT), [])
+
+    def test_fragment_punctuation(self):
+        with TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            page = root / "nested.md"
+            page.write_text("## 2×2\n## \u00a7 URL\n## \u00a7 URL\n"
+                            "[a](#22) [b](#-url) [c](#-url-1)\n"
+                            "`[example](#skip)`\n[bad](#url)\n", encoding="utf-8")
+            self.assertEqual(relative_link_problems([page], root),
+                             ["nested.md:6 -> #url"])
+
 
 class UsageGuideTests(unittest.TestCase):
     def test_verification_omits_manual_checklists_and_pilot_scorecards(self):
@@ -795,3 +881,72 @@ class ProtectedHeadingTests(unittest.TestCase):
                    for heading in headings
                    if heading not in (ROOT / rel).read_text(encoding="utf-8").splitlines()]
         self.assertEqual(missing, [])
+
+
+class ProjectMapTests(unittest.TestCase):
+    def test_rule_index(self):
+        rules = {}
+        for path in sorted((ROOT / "rules").glob("*.md")):
+            _, globs, _ = _sync.parse_rule(path.read_text(encoding="utf-8"))
+            rules[path.relative_to(ROOT).as_posix()] = globs
+        self.assertTrue(rules)
+        text = (ROOT / "AGENTS.md").read_text(encoding="utf-8")
+        self.assertEqual(rule_index_problems(text, rules), [])
+
+    def test_required_paths_are_covered_by_rules(self):
+        _, docs_globs, _ = _sync.parse_rule(
+            (ROOT / "rules/docs-parity.md").read_text(encoding="utf-8"))
+        _, skill_globs, _ = _sync.parse_rule(
+            (ROOT / "rules/skill-authoring.md").read_text(encoding="utf-8"))
+        self.assertTrue({"AGENTS.md", "TEAMS.md"}.issubset(docs_globs))
+        self.assertIn("skills/*/agents/openai.yaml", skill_globs)
+
+    def test_rule_index_checker_reports_missing_links_patterns_and_scope(self):
+        rules = {
+            "rules/docs-parity.md": ["AGENTS.md", "README.md"],
+            "rules/skill-authoring.md": ["skills/*/SKILL.md", "skills/*/agents/openai.yaml"],
+        }
+        incidental = (
+            "## Other section\n"
+            "- `AGENTS.md`, `README.md` → [Docs](rules/docs-parity.md)\n"
+            "## Root-file rules (pointers)\n"
+            "- `AGENTS.md`, `README.md` → `rules/docs-parity.md`\n"
+            "- `skills/*/SKILL.md`, `extra.md` → [Skills](rules/skill-authoring.md)\n"
+            "## Later section\n"
+            "- `AGENTS.md`, `README.md` → [Docs](rules/docs-parity.md)\n"
+        )
+        self.assertEqual(rule_index_problems(incidental, rules), [
+            "rules/docs-parity.md: expected 1 index entry in Root-file rules, found 0",
+            "rules/skill-authoring.md: missing pattern(s): skills/*/agents/openai.yaml",
+            "rules/skill-authoring.md: unexpected pattern(s): extra.md",
+            "AGENTS.md: missing reporting link CONTRIBUTING.md#issues-and-pull-requests",
+            "AGENTS.md: missing reporting link SECURITY.md#report-privately",
+        ])
+        reversed_entry = (
+            "## Root-file rules\n"
+            "- [Docs](rules/docs-parity.md) → `AGENTS.md`, `README.md`\n"
+            "[Issues](CONTRIBUTING.md#issues-and-pull-requests)\n"
+            "[Private](SECURITY.md#report-privately)\n"
+        )
+        self.assertEqual(
+            rule_index_problems(reversed_entry, {"rules/docs-parity.md": ["AGENTS.md", "README.md"]}),
+            ["rules/docs-parity.md: index entry must list patterns before '→' and link to rules/docs-parity.md after it"],
+        )
+
+    def test_rule_index_checker_allows_reworded_descriptions_and_trailing_prose(self):
+        rules = {
+            "rules/docs-parity.md": ["AGENTS.md", "README.md"],
+            "rules/guidelines-budget.md": ["guidelines/AGENTS.md"],
+        }
+        text = (
+            "## Verify before you claim done\n"
+            "Use [Issues](CONTRIBUTING.md#issues-and-pull-requests) and "
+            "[Private](SECURITY.md#report-privately).\n"
+            "## Root-file rules (pointers)\n"
+            "Read [Docs](rules/docs-parity.md) first.\n\n"
+            "- `AGENTS.md`, `README.md` → [Reworded title](rules/docs-parity.md) "
+            "(extra notes mentioning `ignored.md` and [ref](docs/skills.md)).\n"
+            "- `guidelines/AGENTS.md` → [Budget](rules/guidelines-budget.md) (prose).\n\n"
+            "Trailing paragraph mentioning [Docs](rules/docs-parity.md) after a blank line.\n"
+        )
+        self.assertEqual(rule_index_problems(text, rules), [])

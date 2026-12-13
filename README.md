@@ -23,11 +23,13 @@ profiles for all four clients. [Run the checks](CONTRIBUTING.md#run-the-checks)
 
 ## What you get
 
+This catalog describes the revision you are viewing, which can differ from the latest release. [Install](#install)
+
 | Part | What it is | Details |
 |---|---|---|
 | Skills | 15 sets of instructions, each for one kind of task. A client loads a skill when you call it by name, or when the model decides your request matches its description | [Skills](docs/skills.md) |
 | Guidelines | One short file of five coding principles (think before coding, simplicity first, surgical changes, goal-driven execution, clean up temporary work), installed where each client reads its always-on instructions | [Guidelines](docs/guidelines.md) |
-| Subagents | Six helper agents (research, coding, task and adversarial review, verification, interface design). Each works in its own context and returns its report | [Subagents](docs/subagents.md) |
+| Subagents | Six helper agents on this revision (research, coding, task and adversarial review, verification, interface design). Four ship in `v1.1.1`. Each works in its own context and returns its report | [Subagents](docs/subagents.md) |
 | Hooks | Scripts a client runs by itself at fixed events, so they do not depend on the model remembering an instruction. Three are installed for every client and a fourth for Claude Code only | [Hooks](docs/hooks.md) |
 | Plugins | Third-party packages, not part of this repository. Not installed unless you ask: pass `--with-plugins`, or answer `y` when setup asks in a terminal. Setup then has each client's own CLI install them (8 each for Claude Code and Codex, 2 each for Kiro and Antigravity) | [Plugins](docs/plugins.md) |
 
@@ -91,8 +93,8 @@ write files. [What each skill runs, fetches, sends and writes](docs/skills.md#wh
 |---|---|---|---|
 | `researcher` | Investigates one question against primary sources and returns one cited report | Read, web | The `research` skill |
 | `coding-worker` | Implements, fixes or refactors one bounded task, tests first, and reports readiness, diff and evidence | Read, write, shell | Any delegated coding task (`TEAMS.md`) |
-| `change-reviewer` | Reviews one task or an integrated branch against acceptance criteria, project rules and test evidence | Read | Delegated task and branch review (`TEAMS.md`) |
-| `adversarial-reviewer` | Reviews a complete PR or worktree at integrated stage or plan completion for reachable cross-task failures | Read | Integrated stage or plan review (`TEAMS.md`) |
+| `change-reviewer` | Reviews one task or an integrated branch against acceptance criteria, project rules and test evidence (unreleased, added after `v1.1.1`) | Read | Delegated task and branch review (`TEAMS.md`) |
+| `adversarial-reviewer` | Reviews a complete PR or worktree at integrated stage or plan completion for reachable cross-task failures (unreleased, added after `v1.1.1`) | Read | Integrated stage or plan review (`TEAMS.md`) |
 | `verifier` | Runs planned checks or settles runtime claims in a clean context without editing the code under test | Read, shell | `verification-planning` and review triage (`TEAMS.md`) |
 | `interface-designer` | Proposes one alternative interface for a module, without writing code | Read | The `codebase-design` skill |
 
@@ -135,8 +137,8 @@ Codex (Git guard).
 
 [All requirements](docs/installer.md)
 
-Install from the latest release.
-[Release notes](https://github.com/felipe3246/gonzales-skills-harness/releases)
+Install from the latest supported release.
+[Release notes](https://github.com/felipe3246/gonzales-skills-harness/releases) · [Support policy](SECURITY.md#supported-release)
 
 ```bash
 git clone https://github.com/felipe3246/gonzales-skills-harness.git &&
@@ -145,7 +147,9 @@ git checkout --detach "refs/tags/$(git tag --list 'v*' --sort=-version:refname |
   grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')"
 ```
 
-Git leaves the clone in detached HEAD state at the release commit.
+Git leaves the clone in detached HEAD state at the release commit. Tag `v1.1.1`
+(`df35402`) ships four subagent roles per client. `change-reviewer` and
+`adversarial-reviewer` arrived on `main` after `v1.1.1` and are unreleased. [`v1.1.1` subagent guide](https://github.com/felipe3246/gonzales-skills-harness/blob/v1.1.1/docs/subagents.md)
 
 ```bash
 ./setup.sh --claude --dry-run
@@ -153,11 +157,9 @@ Git leaves the clone in detached HEAD state at the release commit.
 ```
 
 The dry run previews the changes to your profile. Setup prints its messages
-in Portuguese.
-
-Select other clients with `--codex`, `--kiro`, `--antigravity` or `--all`,
-skip parts with `--no-agents` or `--no-hooks`, and include plugins with
-`--with-plugins`. With no client option, setup opens a menu.
+in Portuguese. Select other clients with `--codex`, `--kiro`, `--antigravity`
+or `--all`, skip parts with `--no-agents` or `--no-hooks`, and include plugins
+with `--with-plugins`. With no client option, setup opens a menu.
 
 Unless you pass a plugin option such as `--no-plugins`, a real run in a
 terminal asks once in Portuguese whether to install plugins for your
@@ -172,9 +174,10 @@ again whenever its definition changes.
 - **Skills.** Setup replaces a changed managed copy in full and moves another
   folder with the same name to a `.bak-<timestamp>` path.
 - **Guidelines.** Setup writes one marked block and preserves the rest of the file.
-- **Subagents.** Setup generates six files per client. A file of yours at a
-  generated path or declaring one of the six names makes setup refuse to
-  write any subagents for that client until you move the file.
+- **Subagents.** Setup generates one file per role in `agents/` per client (four
+  in `v1.1.1`, six on this revision). A file of yours at a generated path or
+  declaring a managed role name makes setup refuse that client's subagents until
+  you move the file.
 - **Hooks.** Setup copies the scripts to `~/.local/share/gonzales-harness/hooks/`,
   then merges the entries into the client's hook configuration, keeping
   third-party entries.
@@ -219,19 +222,21 @@ In Codex, a hook whose definition changed asks for a new review in `/hooks`.
 
 Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
 
-1. **Hooks.** In the clone's top folder, run `python3 hooks/install_hooks.py --client all --uninstall`,
+1. **Hooks.** Stop sessions sharing the temporary folder before cleanup.
+   In the clone's top folder, run `python3 hooks/install_hooks.py --client all --uninstall`,
    or replace `all` with `claude`, `codex`, `kiro` or `antigravity`. The installer
    lives in the clone, so clone the repository again if you deleted your copy.
-   The command removes managed entries and removes the scripts when the last client
-   is uninstalled. It keeps third-party entries and may leave the configuration file
-   as `{}`. Leave the scripts folder in place while hook entries are still registered.
+   The command removes managed entries and removes the shared scripts under
+   `~/.local/share/gonzales-harness/hooks/` when the last client is uninstalled.
+   It keeps third-party entries and may leave the configuration file as `{}`.
+   Leave the scripts folder in place while hook entries are still registered.
    If you installed with `--scripts-dir`, uninstall with the same `--scripts-dir`.
-   When the last client is uninstalled from your account's default profile,
-   the command also removes the hooks' own files from
-   `gonzales-harness-<uid>/` in the temporary folder, whatever their age, and
-   the folder itself when nothing else is in it. In any other case, delete
-   that folder by hand.
-   [When the cleanup runs and what to delete by hand](hooks/README.md#installer) ·
+   With the account home and default scripts directory, a successful final
+   uninstall can also remove eligible hook files of any age from
+   `${TMPDIR:-/tmp}/gonzales-harness-<uid>/` and the folder itself when empty.
+   Leave unrelated files in place. Follow the cleanup procedure for partial
+   or custom uninstalls.
+   [Uninstall cleanup procedure](hooks/README.md#installer) ·
    [Cleanup tests](docs/verification.md#hooks)
 2. **Skills.** In each client's skills folder, delete the skill folders that
    contain the `.installed-from` marker file.

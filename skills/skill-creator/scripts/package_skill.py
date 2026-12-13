@@ -2,13 +2,21 @@
 """
 Skill Packager - Creates a distributable .skill file of a skill folder
 
-Usage:
-    python utils/package_skill.py <path/to/skill-folder> [output-directory]
+Run this module from the installed skill-creator directory. Packaging imports
+scripts.quick_validate and requires Python with PyYAML and a writable
+destination directory.
 
-Example:
-    python utils/package_skill.py skills/public/my-skill
-    python utils/package_skill.py skills/public/my-skill ./dist
+Usage
+    python -m scripts.package_skill <path/to/skill-folder> [output-directory]
+
+Example with a destination outside the installed skill directory
+    python -m scripts.package_skill /path/to/sample /path/to/dist
 """
+
+# Modified from Anthropic's Skill Creator (anthropics/skills
+# 33375500bcea98d610eb30ce10ac4e59b89c390d) for Gonzales Skills and Harness.
+# Replace stale utils/ usage text and examples with module invocation from the
+# skill-creator directory and note the PyYAML and writable-destination requirements.
 
 import fnmatch
 import sys
@@ -110,10 +118,10 @@ def package_skill(skill_path, output_dir=None):
 
 def main():
     if len(sys.argv) < 2:
-        print("Usage: python utils/package_skill.py <path/to/skill-folder> [output-directory]")
-        print("\nExample:")
-        print("  python utils/package_skill.py skills/public/my-skill")
-        print("  python utils/package_skill.py skills/public/my-skill ./dist")
+        print("Run from the installed skill-creator directory (requires Python, PyYAML and a writable destination).")
+        print("Usage: python -m scripts.package_skill <path/to/skill-folder> [output-directory]")
+        print("\nExample with a destination outside the installed skill directory")
+        print("  python -m scripts.package_skill /path/to/sample /path/to/dist")
         sys.exit(1)
 
     skill_path = sys.argv[1]

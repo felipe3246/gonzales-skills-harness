@@ -549,6 +549,46 @@ esac
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("--antigravity", result.stdout)
 
+    def test_installer_documentation(self):
+        for cli in VENDORS:
+            self.fake_vendor(cli)
+        plugins_headings = (ROOT / "docs/plugins.md").read_text(encoding="utf-8").splitlines()
+        self.assertIn("## Install the catalog plugins", plugins_headings)
+        self.assertIn("## Suggested, not installed", plugins_headings)
+        with self.subTest("header"):
+            script_text = (ROOT / "setup.sh").read_text(encoding="utf-8")
+            self.assertIn("# Setup script for gonzales-skills-harness.", script_text.splitlines()[:5])
+            self.assertNotIn("gonzales-skills-hardness", script_text)
+        with self.subTest("help"):
+            help_text = self.setup_cli("--help")
+            self.assertEqual(help_text.returncode, 0, help_text.stderr)
+            row = next(line for line in help_text.stdout.splitlines()
+                       if "--antigravity --no-plugins" in line)
+            for label in ("skills", "guidelines", "subagents", "hooks"):
+                self.assertIn(label, row)
+        for flag in ("--no-plugins", "--with-plugins"):
+            with self.subTest(flag=flag):
+                view = self.setup_cli("--dry-run", flag, input_text="5\n")
+                self.assertEqual(view.returncode, 0, view.stderr)
+                self.assertEqual(view.stdout.splitlines()[0], "gonzales-skills-harness — setup")
+                self.assertNotIn("gonzales-skills-hardness — setup", view.stdout)
+                self.assertIn("Comandos em docs/plugins.md#suggested-not-installed.", view.stdout)
+                self.assertIn("humanizer", view.stdout)
+                self.assertIn("Sugestão não instalada automaticamente", view.stdout)
+                self.assertNotIn("README.md", view.stdout)
+                if flag == "--no-plugins":
+                    self.assertIn(
+                        "Plugins não instalados. Consulte docs/plugins.md#install-the-catalog-plugins.",
+                        view.stdout,
+                    )
+                    self.assertNotIn("agy plugin install", view.stdout)
+                else:
+                    self.assertNotIn("docs/plugins.md#install-the-catalog-plugins", view.stdout)
+                    self.assertIn("agy plugin install context7@antigravity-plugins-partners", view.stdout)
+                    self.assertNotIn("humanizer@", view.stdout)
+                self.assertEqual(self.plugin_calls(), [])
+                self.assertEqual(list(self.profile.iterdir()), [])
+
     def test_interactive_selection_prompts_once(self):
         master, slave = pty.openpty()
         try:
@@ -1358,6 +1398,29 @@ exec /bin/cp "$@"
         self.assertEqual(hooks_file.read_text(), '{"version": "v1", "hooks": []}\n')
         self.assertEqual(sorted(p.name for p in shared.iterdir()), ["skills"])
         self.assertTrue((self.profile / LAYERS["kiro"][1].format("researcher")).is_file())
+
+    def test_setup_preserves_other_clients_when_kiro_collides(self):
+        foreign = self.profile / ".kiro/agents/team.json"
+        foreign.parent.mkdir(parents=True)
+        original = b'{"name":"change-reviewer","prompt":"local"}\n'
+        foreign.write_bytes(original)
+        for expected in (1, 0):
+            result = self.setup_cli("--all", "--no-plugins")
+            self.assertEqual(result.returncode, expected, result.stderr)
+            for client, (source, destination, _) in LAYERS.items():
+                for role in AGENT_NAMES:
+                    path = self.profile / destination.format(role)
+                    if expected and client == "kiro":
+                        self.assertFalse(path.exists())
+                    else:
+                        self.assertEqual(path.read_bytes(), (ROOT / source.format(role)).read_bytes())
+            if expected:
+                summary = result.stderr.partition("Falhas na configuração")[2]
+                self.assertIn(f"Kiro / {foreign.parent} — status 2", summary)
+                self.assertIn("change-reviewer", summary)
+                self.assertEqual(foreign.read_bytes(), original)
+                foreign.rename(self.profile / "saved.json")
+        self.assertEqual((self.profile / "saved.json").read_bytes(), original)
 
     def test_interrupted_or_killed_run_releases_the_lock_and_the_next_run_completes(self):
         real = os.readlink(self.bin / "python3")
