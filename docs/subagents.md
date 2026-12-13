@@ -166,19 +166,22 @@ All six sources leave model and effort selection to each client. [Model and effo
 [Kiro agent configuration](https://kiro.dev/docs/custom-agents/configuration-reference/) ·
 [Antigravity subagents](https://antigravity.google/docs/subagents)
 
-**Profile.** `setup.sh` runs `scripts/install_agents.py`, which renders
-the same six files into `~/.claude/agents/`, `~/.codex/agents/`,
-`~/.kiro/agents/` and `~/.gemini/config/agents/`. A profile file is managed
-only when it carries its generated marker. When a subagent's source leaves
-`agents/`, the installer removes its generated profile copy for each
-selected client after checking its generated marker.
+**Profile.** `setup.sh` runs `scripts/install_agents.py --client <client>`
+once per selected client, rendering the same six files into
+`~/.claude/agents/`, `~/.codex/agents/`, `~/.kiro/agents/` and
+`~/.gemini/config/agents/`. A profile file is managed only when it carries
+its generated marker. When a subagent's source leaves `agents/`, the
+installer removes its generated profile copy for each selected client after
+checking its generated marker.
 
 Only a file that carries the generated marker is checked strictly as a
 candidate for removal, so a third-party agent with its own name,
-hard-linked or not, never blocks subagent installation.
-A file the installer does not manage at a generated path, or one the client
-loads that declares one of the six names, refuses that client until you
-move it.
+hard-linked or not, stays untouched and never blocks subagent installation.
+Before writing, the installer checks managed destinations and foreign files
+the client loads in the selected profile that declare one of the managed
+names. A collision blocks the selected plan. The direct installer groups
+`--client all` into one plan. Setup uses a separate plan for each client.
+[Failure boundaries and rollback](installer.md#subagent-and-hook-installers)
 
 ## Precedence
 
@@ -196,7 +199,12 @@ drift.
 
 ## Name collisions
 
-- **Files scanned for names.** Only the files each client loads count:
+- **Files scanned for names.** Only the files each client loads count.
+  `scripts/sync_project_configs.py` scans the project folders below, and
+  `scripts/install_agents.py` scans the matching folders inside the selected
+  user profile (`~/.claude/agents/`, `~/.codex/agents/`,
+  `~/.gemini/config/agents/` and `~/.kiro/agents/`). Unrelated files that
+  declare other names are preserved.
   - Claude Code: `**/*.md` in `.claude/agents/`, identified by `name` alone.
   - Codex 0.173.0: `**/*.toml` in `.codex/agents/`, identified by the top-level
     `name`. Its loader keeps the first file in sorted order and only warns about
@@ -232,7 +240,15 @@ drift.
   `web-fetch`. Codex: `default`, `worker`, `explorer`. Antigravity: `self`,
   `browser`, `research`, `deepagent`, `review-agent`. No Kiro built-ins are
   reserved because none are documented.
-- **Not checked.** Roles declared in Codex `config.toml` under `[agents]`,
-  agents at user or managed scope, and the `--agents` flag.
-  The name check skips Markdown frontmatter with a UTF-8 BOM before the
-  opening `---` or trailing spaces on a delimiter.
+- **Not checked.** Scope depends on the entry point.
+  - `scripts/sync_project_configs.py` checks only this repository's project
+    projections and does not inspect the user's profile.
+  - `scripts/install_agents.py` validates managed destinations and foreign
+    files declaring a managed name in the selected user profile, while
+    preserving unrelated files. It does not inspect project folders or
+    unselected profiles.
+  - Neither script checks roles declared in Codex `config.toml` under
+    `[agents]`, command-line overrides passed with `--agents`, or agents
+    configured through managed policy.
+  - The name check in both scripts skips Markdown frontmatter with a UTF-8
+    BOM before the opening `---` or trailing spaces on a delimiter.

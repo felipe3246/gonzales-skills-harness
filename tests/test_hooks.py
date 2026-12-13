@@ -1913,6 +1913,20 @@ class InstallerTest(TempDirTest):
         self.assertEqual(list(manifest["clients"]), expected)
         self.assertTrue(self.managed_commands("claude", "PreToolUse"))
 
+    def test_failed_retry_keeps_prior_registration(self):
+        args = ("--client", "claude", "--client", "codex", "--per-client")
+        self.assertEqual(self.install(*args)[0], 0)
+        manifest = self.scripts / "installed.json"
+        before = json.loads(manifest.read_text())["clients"]
+        self.assertEqual(set(before), {"claude", "codex"})
+        bad = self.home / CONFIG["codex"]
+        bad.write_bytes(b"{broken")
+        code, _, err = self.install(*args)
+        self.assertEqual(code, 2)
+        self.assertIn("refused [codex]", err)
+        self.assertEqual(bad.read_bytes(), b"{broken")
+        self.assertEqual(json.loads(manifest.read_text())["clients"], before)
+
     def test_per_client_publish_failure_restores_only_that_client(self):
         codex = self.home / CONFIG["codex"]
 

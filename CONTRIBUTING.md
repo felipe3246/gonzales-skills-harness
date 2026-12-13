@@ -349,10 +349,14 @@ the release exists and its name can never be reused.
 
    The block must exit 0. It fails when `commit` is not a full SHA. For a
    later release, the commit must descend from the latest release commit
-   and differ from it. The first release
-   skips that check.
+   and differ from it. The first release skips that check.
    The run list must show a completed push run on `main` with a `success`
-   conclusion.
+   conclusion. Export `commit` and run the isolated dry run described in step 6.
+   Compare the files and dry run with the catalog in `README.md` and the
+   guides under `docs/`. Remove unreleased labels for changes this tag will
+   ship. If any files need updating, merge the corrections into `main`, set
+   `commit` to the new merge SHA and repeat step 3, including the CI check,
+   before publishing.
    [Required checks](#run-the-checks) · [List workflow runs](https://cli.github.com/manual/gh_run_list)
 4. Write release notes that say what changed and, for a MAJOR release,
    what people who installed must do. Set `notes` to the path to that file
@@ -374,6 +378,22 @@ the release exists and its name can never be reused.
    ```
 
    [Verify a release](https://cli.github.com/manual/gh_release_verify)
+6. Fetch the published tag with `git fetch origin tag "$tag"`, then run
+   `git fetch origin refs/heads/main`. Compare `"$tag"` and the freshly
+   fetched `main` (`FETCH_HEAD`). Export each revision with `git archive`
+   into its own temporary directory. From each export, run
+   `./setup.sh --all --dry-run` in a separate
+   [test profile](#run-the-checks). Confirm that no vendor CLI runs and
+   that the output matches the skills and subagent roles in that revision.
+   Remove the temporary directories.
+
+   Check each revision's guides and catalog under [What you get](README.md#what-you-get)
+   and [Subagents](README.md#subagents). On `main`, make sure
+   [Install](README.md#install) explains any differences from the published
+   tag. Retire stale unreleased labels and obsolete tag links in `README.md`.
+   Keep earlier release records in
+   [Verification](docs/verification.md#releases) with their original revisions
+   and observed counts.
 
 GitHub prevents deletion of the tag and attached files while the release
 exists. The attached files cannot be changed. You can still edit the title

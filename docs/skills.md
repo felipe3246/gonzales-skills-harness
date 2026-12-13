@@ -379,8 +379,5 @@ There is no exclusion list.
 
 ## Migrate to `GLOSSARY.md`
 
-If your project used the earlier `domain-modeling` or `grill-with-docs`
-glossary convention, run `git mv CONTEXT.md GLOSSARY.md` in each directory
-where the skills created a `CONTEXT.md`. If you also used a context map,
-rename `CONTEXT-MAP.md` to `GLOSSARY-MAP.md` and update its links to the
-renamed glossaries.
+Migration from the pre-1.0 `CONTEXT.md` and `CONTEXT-MAP.md` convention moved
+to [Legacy glossary migration](installer.md#legacy-glossary-migration).

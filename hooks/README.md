@@ -5,7 +5,8 @@ This reference explains how hooks are installed, how they return decisions, and 
 Hook script sources for Claude Code, Codex, Kiro and Google Antigravity.
 Python 3.9+ standard library only. After skills, guidelines and subagents,
 `setup.sh` calls `hooks/install_hooks.py --per-client` once for all selected
-clients in the profile. Use `--no-hooks` to skip this part.
+clients in the profile. Use `--no-hooks` to skip this part and leave installed
+hooks in place.
 
 | Path | Role |
 |---|---|
@@ -26,6 +27,9 @@ the Git guard with a local model API fixture. [Hook checks](../docs/verification
 
 ## Installer
 
+Before uninstalling, stop sessions sharing the hooks' temporary folder,
+including sessions in other clients and profiles under the same account.
+
 ```bash
 tmp_home=$(mktemp -d) && physical_home=$(cd "$tmp_home" && pwd -P) &&
   python3 hooks/install_hooks.py --client all --home "$physical_home" --dry-run
@@ -35,47 +39,74 @@ python3 hooks/install_hooks.py --client all --uninstall
 python3 hooks/install_hooks.py --client all --project .   # this repository's project hooks
 ```
 
-- **Order:** profile scope publishes `lib/` and `scripts/` to
-  `~/.local/share/gonzales-harness/hooks/` (`--scripts-dir` overrides it)
-  **before** registering them. It lists the registered clients in `installed.json`
-  to recognize an earlier installation and remove shared scripts when the last
-  client is uninstalled.
+- **Order and script storage.** Profile scope publishes `lib/` and `scripts/`
+  to `~/.local/share/gonzales-harness/hooks/` (`--scripts-dir` overrides it)
+  **before** registering them. The installer keeps accumulated client
+  registrations in `installed.json` in the scripts folder. It uses this
+  record to recognize earlier installations and remove the shared scripts
+  once the last registered client is uninstalled.
   A published script that differs from `hooks/` is replaced only when
   `installed.json` in that folder has the exact shape every version of
-  this installer wrote: `{"clients": {...}}` with at least one known
-  client, each mapped to its own list of profile hook names. Otherwise the
+  this installer wrote, `{"clients": {...}}` with at least one known
+  client mapped to its own list of profile hook names. Otherwise the
   run refuses before writing anything, so another program's files are never
   overwritten. An `installed.json` of any other shape (another program's file,
   an empty `clients`, an unknown client or hook list) is refused with its
   path in install, uninstall and `--dry-run` alike, and keeps its bytes.
   Byte-identical copies are adopted, for example after a first run stopped
   before writing `installed.json`. Uninstall without `installed.json`
-  removes only byte-identical copies.
+  removes only byte-identical copies. Leave the scripts folder in place while
+  hook entries remain registered.
   To move a profile installation, uninstall its clients using the original
   `--scripts-dir` before installing them in the new directory. Shared client
   settings files can remain as empty JSON objects after uninstall.
-- **Uninstall cleanup.** After the last profile client is successfully uninstalled
-  from the account's home in the user database with the default scripts
-  directory, the installer removes the hooks' files under
-  `gonzales-harness-<uid>/` in the current temporary folder, and the folder
-  itself when nothing else is in it. It keeps other entries, including an
-  unsafe `precompact/` subfolder. Cleanup is skipped in these cases:
-  - A client's profile hook file still names the scratch reminder or the
-    PreCompact hook, or a profile hook file cannot be read. A default
-    uninstall can leave hooks from a custom scripts directory registered,
-    so use the same `--scripts-dir` you used to install them.
-  - The uninstall runs with `HOME` set to another folder or with another
-    `--home`. Either one selects another profile.
+- **Uninstall cleanup.** Installed scripts under
+  `~/.local/share/gonzales-harness/hooks` (or `--scripts-dir`) are distinct
+  from runtime temporary files under `${TMPDIR:-/tmp}/gonzales-harness-<uid>/`.
+  Sessions running under the same account and `TMPDIR` can share that temporary
+  folder across clients and profiles, including test profiles.
 
-  After uninstalling from another profile or scripts directory, or when the
-  hooks used a different temporary folder, delete
-  `${TMPDIR:-/tmp}/gonzales-harness-$(id -u)/` by hand, with the `TMPDIR` the
-  hooks ran with. Cleanup and deletion by hand both remove the hooks' files
-  at any age. That includes files still in use by a session of the same
-  account that runs from another profile, such as a test profile, with that
-  temporary folder. The installer reports an unsafe or unreadable top folder
-  as unchanged on stdout. It reports entries it cannot inspect or remove on
-  stderr. The uninstall keeps its exit code.
+  Automatic temporary-file cleanup runs only when all of these conditions hold.
+
+  - The final profile client uninstall succeeds with exit code 0, with no
+    refused or failed client, rollback or interruption, and removes
+    `installed.json` (or `installed.json` is already absent).
+  - The target profile resolves to the account's home directory in the user
+    database, so running with `HOME` or `--home` set to another profile skips
+    cleanup.
+  - The uninstall uses the default scripts directory
+    `~/.local/share/gonzales-harness/hooks`, not a custom `--scripts-dir` and
+    not `--project`.
+  - No client's profile hook file still names `check_scratch_cleanup.py` or
+    `precompact_snapshot.py`, and every existing profile hook file is a
+    readable regular file. An unreadable or non-regular profile hook file
+    prevents cleanup.
+
+  When automatic cleanup runs, it inspects only `gonzales-harness-<uid>/` in
+  the current `TMPDIR` and removes eligible regular hook files you own (scratch
+  registries, warning markers, snapshots and unfinished snapshot temp files) at
+  any age. That can delete files still used by another session of the same
+  account running from another profile with that `TMPDIR`. It removes
+  `precompact/` and `gonzales-harness-<uid>/` only when empty. It leaves
+  unknown entries, symlinks, non-regular files, files owned by another user,
+  occupied directories and unsafe paths (such as a symlinked or group- or
+  world-accessible folder or `precompact/` subfolder) in place. The installer
+  reports an unsafe or unreadable top folder as unchanged on stdout and reports
+  entries it cannot inspect or remove on stderr while keeping exit code 0.
+
+  After a partial, refused or interrupted uninstall, or when using a custom
+  profile or scripts directory, identify the original registration and
+  script location first. Check which `TMPDIR` the sessions used. Uninstall
+  can only clean the temporary directory it sees when it runs. Resolve any
+  refusal and repeat `--uninstall` with the matching `--scripts-dir`,
+  `--home` and temporary directory. A retry against the account home with
+  the default scripts directory can finish interrupted temporary-file cleanup
+  even after `installed.json` is gone. If manual cleanup is still necessary, do
+  not remove the whole folder blindly. Confirm the exact `TMPDIR` location,
+  verify that you own each file, and confirm that no session from any profile
+  or client still uses it. Remove only the specific disposable hook files,
+  leave symlinks, unknown entries and data used by other sessions in place, and
+  remove a directory only when verified empty.
 - **Managed entries.** The installer recognizes them only through schema fields.
   Anything else, including a lookalike, is a third-party entry and is kept.
   - Claude Code and Codex: a handler is managed only when all of these match
@@ -117,12 +148,13 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   stops it. Unchanged files keep their `mtime`. Updates keep the existing
   mode. New configurations and libraries use `0644` and hook scripts use
   `0755`, both restricted by the process umask.
-- **Rollback, best effort:** when publishing fails (a refusal or an
-  `OSError`), every target this run touched is rolled back independently,
-  newest first.
+- **Rollback, best effort.** In default mode, the selected clients, shared
+  scripts and `installed.json` are planned together before any write. When
+  publishing fails with a refusal or an `OSError`, every target this run
+  touched is rolled back independently, newest first.
   - A file is restored or removed only if it still has exactly the bytes
     and identity this run published.
-  - A file someone changed afterwards is left as is and reported.
+  - A change detected after publication is left as is and reported.
   - Folders are removed only if this run created them, they are empty, and
     they still have the same device and inode. A folder another process
     replaced is kept and reported when its device or inode differs. A
@@ -131,26 +163,34 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
   - Every conflict is listed in the error, and the exit code is 2.
   - This narrows the window but cannot exclude every race with a process
     that edits the same files at the same moment.
-- **Signals.** An inherited ignored SIGHUP stays ignored, including under
-  `nohup`. A handled SIGINT, SIGTERM or SIGHUP while publishing removes the run's
-  temporary file, rolls back like a failure (signals are ignored while
-  restoring) and exits with 128 + the signal number. Each `mkdir`, temp
-  file creation, `os.replace` and `unlink` is booked together with the
-  record rollback needs; a signal that arrives inside that short window is
-  raised right after it, so no change goes untracked. Anywhere else,
-  including while waiting before a publish, the signal is raised at once.
-  A file someone edited after this run published it is left as is and
-  reported. Temporary-file cleanup starts after the last client is
-  successfully uninstalled. Rerun the uninstall to finish interrupted
-  cleanup, even after `installed.json` is gone.
-- **`--per-client`** (used once by `setup.sh` in a real run and in
-  `--dry-run`): the shared scripts are planned and published once, first.
-  Each client's file is planned and published on its own: a refused client
-  is printed as `refused [<client>]: …` and skipped, and a publish failure
-  restores only that client. `installed.json` lists only the clients that
-  succeeded, and no other client depends on them. If none succeeds, the
-  scripts are rolled back too. Exit code 2 when any client failed. Without
-  the flag, the run stays all or nothing.
+- **Signals and interruptions.** An inherited ignored `SIGHUP` stays ignored,
+  including under `nohup`. A handled `SIGINT`, `SIGTERM` or `SIGHUP` while
+  publishing removes the run's temporary file, rolls back every target touched
+  so far while ignoring signals, and exits with 128 plus the signal number.
+  Each `mkdir`, temp file creation, `os.replace` and `unlink` is booked
+  together with the record rollback needs, and a signal arriving inside that
+  short window is raised right after it so no change goes untracked. Anywhere
+  else, including while waiting before a publish, the signal is raised at once.
+  `SIGKILL` or power loss bypasses rollback and can leave partial state.
+  A hidden `.<file>.*.tmp` beside a destination can contain configuration
+  data. Rerunning the command leaves that file in place.
+- **`--per-client`.** Used once by `setup.sh` in a real run and in `--dry-run`.
+  Planning skips a refused client and prints `refused [<client>]: …`.
+  Installation publishes shared scripts once before the accepted client
+  files. A local publish failure triggers rollback for that client alone
+  while the other selected clients continue. The direct command exits 2
+  when any client fails. If no client succeeds, the
+  shared script changes from that run are rolled back too. A failure while
+  publishing the shared scripts, a finalization error while updating
+  `installed.json` or removing shared scripts on uninstall, or a handled
+  termination signal triggers wider best-effort rollback across every target
+  this run touched, subject to the rollback limits above.
+  On a fresh install, a refused client gains no
+  registration. On a repeat run after an earlier successful install, a client
+  that is refused or fails keeps its previous entry alongside clients that
+  succeeded in this run. Use the command's exit status and stderr diagnostics
+  to judge the result of the latest run. Without `--per-client`, the run plans
+  and publishes every selected target together.
 - **`--dry-run`.** Prints one line per managed file and a line for the
   temporary folder when uninstall cleanup applies and the folder exists.
   The cleanup line can list up to 20 names of entries that would stay.
