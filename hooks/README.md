@@ -11,7 +11,7 @@ hooks in place.
 | Path | Role |
 |---|---|
 | `lib/hook_io.py` | Parses each client's stdin (`--client` flag) into one event (`file_paths` list, Codex `apply_patch` included) and renders decisions in each client's own format. Also holds the profile layout shared with the installer, and the temporary-folder layout, file-name patterns, private-folder checks and pruning used by Stop, PreCompact and the uninstall cleanup |
-| `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch or an unknown destination. It denies when it cannot decide. |
+| `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch, a push to an unknown destination, or a recognized command that skips Git hooks. It denies when it cannot decide. |
 | `scripts/guard_canonical_sources.py` | Checks write calls in project scope and blocks edits in generated rule and subagent copies and the skill symlink trees. It denies when it cannot decide. |
 | `scripts/validate_diagram_output.py` | `PostToolUse` (write): runs `validate-drawio.sh` on `.drawio` files and diagram-design `self_check.py` on HTML that carries the design-system signature |
 | `scripts/precompact_snapshot.py` | `PreCompact` in Claude Code saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` and prunes other snapshot files by age or when a recorded folder is proven gone |
@@ -358,7 +358,7 @@ python3 hooks/install_hooks.py --project . --client claude --client codex   # ba
 |---|---|---|---|---|
 | Deny | JSON `permissionDecision: "deny"` | exit 2 + stderr | exit 2 + stderr | `{"decision": "deny"}` |
 | Guard cannot decide | JSON `permissionDecision: "deny"` with reason on stdout and exit 0 | exit 2 with reason on stderr | exit 2 with reason on stderr | JSON `decision: "deny"` with reason on stdout and exit 0 |
-| Push to default branch, or unknown context or destination | `ask` | deny (Codex does not support `ask` yet) | deny using exit 2 | `force_ask` (plain `ask` would honor a cached "Always Allow") |
+| Push to default branch, unknown context or destination, or a command that skips Git hooks | `ask` | deny (Codex does not support `ask` yet) | deny using exit 2 | `force_ask` (plain `ask` would honor a cached "Always Allow") |
 | `PostToolUse` problem | `{"decision": "block", "reason"}` | `{"decision": "block", "reason"}` | exit 1 + stderr (shown as a warning; the tool already ran) | `{}`; message on stderr only |
 | Scratch reminder (`Stop`) | `decision: block`, guarded by `stop_hook_active` | same, guarded by `stop_hook_active` | `decision: block` with a reason on exit 0, bounded by the warn-once marker | `decision: continue`, guarded by `continuationActive` |
 
@@ -450,6 +450,74 @@ runs or evaluates the user's command.
   remote given as a URL, an absolute path, or a path starting with `./` or
   `../`, the lookup fails with the same decision and the reason
   `the destination of this git push cannot be determined (a local git query failed)`.
+
+### Commands that skip Git hooks
+
+| Command form | Decision |
+|---|---|
+| `--no-verify`, `--no-veri` or `--no-verif` on `git commit`, `push`, `merge`, `pull`, `am` or `rebase` | ask |
+| `-n` on `git commit` or `git am`, alone or in a group before the first short option that takes a value | ask |
+| `-n` on `git push`, `--no-verify-signatures`, `git commit -uno`, `git commit -m -n` | unchanged |
+| `git -c core.hooksPath=<value> …`, `git --config-env=core.hooksPath=<name> …` (also with a space after `--config-env`), or a `GIT_CONFIG_KEY_<n>=core.hooksPath` assignment before the command | ask |
+| `git config` writing `core.hooksPath` in any scope or file through `set`, `unset`, `--add`, `--replace-all`, `--unset`, `--unset-all`, or the key followed by a value | ask |
+| `git config` removing the `core` section or renaming a section from or to `core`, in option or subcommand form | ask |
+| `git config` reads through `get`, `list`, `--get*`, `-l` or the key alone | unchanged |
+
+The guard matches whole option words for the six subcommands in the first row.
+It skips values consumed by known options and stops looking for flags
+at `--`. In a short option group, a required value takes the rest of the word
+or the next word. An optional value takes only the rest of the word.
+
+| Subcommand | Short options with required values | Short options with optional attached values |
+|---|---|---|
+| `commit` | `mFCct` | `uS` |
+| `am` | `Cp` | `S` |
+| `push` | `o` | |
+| `merge` | `sXmF` | `S` |
+| `pull` | `sXo` | `Srj` |
+| `rebase` | `CxsX` | `Sr` |
+
+Git 2.54.0 rejects both abbreviations on `merge` and `pull` as ambiguous,
+and the guard asks for approval for those forms too. The scan treats
+`-U` on `git commit` as a flag, so an `n` after it in a group asks for
+approval for a command Git rejects because `-U` takes a number.
+[Git option syntax](https://git-scm.com/docs/gitcli) · [Git commit](https://git-scm.com/docs/git-commit)
+
+In `git config`, `--` ends option parsing and leaves the rest as operands.
+A recognized subcommand takes precedence over the first action option.
+With neither, one operand reads and two or more operands write. The guard
+skips values of `-f` and `-t`, including in short option groups, and of
+`--file`, `--blob`, `--type`, `--default`, `--comment` and `--value`
+before counting operands. It compares keys and section names
+case-insensitively and asks about writes whose key or section name comes
+from a shell expansion. For `-c` and `--config-env`, the guard
+matches the literal key before the first `=`, even when the value comes from
+an expansion. For `GIT_CONFIG_KEY_<n>` it compares the assignment's value
+to the key. [Git config](https://git-scm.com/docs/git-config)
+
+The guard checks these forms through `env`, `sudo`, leading assignments,
+literal `sh -c` and command substitutions. It keeps assignments before
+`git` that follow an `env` option with a value. A literal child shell
+inherits the command's prefix. A command substitution runs before its
+own command's prefix applies.
+
+The Git guard denies unreadable commands before checking profile deferral
+and returns for deferred commands before parsing, so the profile copy
+makes the approval decision for those commands. The bypass check reads
+the parsed command directly. Attribution denials take precedence. Otherwise
+the reason names the option or configuration change and also includes any
+push or message-file approval reason.
+[Guard failures](../docs/hooks.md#when-a-guard-cannot-decide)
+
+The guard returns `permissionDecision: "ask"` to Claude Code and
+`decision: "force_ask"` to Antigravity, both as JSON on stdout with exit 0.
+For Codex and Kiro, it exits 2 and writes the reason to stderr with this suffix.
+`This hook cannot ask for confirmation, so the action is blocked: the user must run or approve it directly.`
+
+The script supplies the approval reason through the existing registered
+commands. Codex's documentation leaves open whether editing the script
+behind a `hooks.json` entry requires a new `/hooks` review.
+[Generated commands](#generated-commands) · [Codex limits](#known-limitations)
 
 ## Scratch registry (Stop)
 
@@ -596,11 +664,21 @@ names in place.
     and arithmetic expressions, `case` patterns and dynamic child-shell
     programs fall outside that coverage. The guard can miss a command in
     those contexts.
+  - When a later line fails to parse, the fallback looks only for the bare
+    word `git` or `gh` followed by white space or the end of the text, so it
+    can allow an earlier command with a quoted or path-qualified Git
+    executable, or with `git` followed directly by a redirection, that Bash
+    runs before reporting the parse error.
+  - The guard leaves ANSI-C escapes in `$'…'` undecoded, so an escaped
+    hook-skipping option can pass the check.
+  - After an assignment or `env` prefix that makes the command context
+    opaque, the guard can treat a later `git` argument as a command and ask
+    for approval, as in `GIT_DIR=.git echo git commit -n`.
   - Directory tracking assumes sequential foreground execution.
     Pipelines and background jobs can give the shell a different working
     directory from the one used for the guard's local Git and message-file
     lookups.
-  - It reads only the effective message: `git commit -m/--message`,
+  - For attribution, it reads only the effective message: `git commit -m/--message`,
     `--trailer` (with `:` or Git's `=` separator), `-F/--file` (a heredoc or
     here-string fed to `-F -` included, a relative file after a literal
     `cd`), and
@@ -618,6 +696,48 @@ names in place.
   - Human co-authors are allowed at any domain, including `@anthropic.com`,
     `@openai.com`, `noreply@<other domain>` and GitHub privacy addresses.
     The same words inside prose are allowed.
+  - **Commands that skip Git hooks**
+    - In Claude Code, a current profile registration makes the project copy
+      defer to the profile script, so setup must republish that script to
+      give the profile the hook bypass check.
+    - With a profile registration from before the launcher change, both
+      copies decide and the project copy already applies the new decisions.
+      [Project hook deferral](#project-hooks-and-the-one-decision-rule)
+    - In a run where nobody can answer, `ask` is a denial.
+    - Git aliases, shorter abbreviations and options supplied by a shell
+      expansion such as `git commit $FLAGS` fall outside the check.
+    - Unrecognized wrappers such as `timeout`, `xargs`, `sudo -u`, `eval`
+      and scripts fall outside the check.
+    - The check leaves out `GIT_CONFIG_*` variables exported earlier or set
+      in another form, and configuration written separately outside the
+      repository.
+    - `git config --edit` and edits to `.git/config` or hook files with a
+      file tool or shell command fall outside the check.
+    - Hook-manager commands and switches such as `pre-commit uninstall`
+      and `HUSKY=0` fall outside the check.
+    - The guard has no dedicated checks for `git send-pack`, `git update-ref`,
+      tag pushes, `gh pr merge` or `gh release create`.
+    - The guard checks commands it recognizes. It does not confine the agent.
+    - A key supplied by shell expansion in `-c`, `--config-env` or
+      `GIT_CONFIG_KEY_<n>` falls outside the check.
+    - A `GIT_CONFIG_KEY_<n>` prefix is recognized on `git` or a supported
+      literal shell invocation such as `sh -c`. Before any other command,
+      such as `make` or a script that runs Git, the prefix falls outside
+      the check.
+    - An `env` option with a separate value, such as `-u NAME` or `-C DIR`,
+      hides a following `sh -c`, its prefix and its inner command from all
+      of the guard's checks, including attribution.
+    - A lone `git config "$KEY"` counts as a read.
+    - A config write with an expanded key asks for approval even when the
+      literal text rules out `core.hooksPath`, as in
+      `git config "branch.$B.remote" origin`.
+    - With `help.autocorrect` set to run corrections, Git can run a
+      misspelled subcommand such as `comit` that the guard allows.
+    - Git can take `--` as the value of an abbreviated option, so the guard
+      allows `git commit --mes -- --no-verify` and asks when `--message`
+      is spelled out.
+    - The guard allows `-c core.hooksPath=…` after the `clone` subcommand,
+      where Git writes the setting into the new clone.
 - **`guard_canonical_sources`:** checks write and edit tools, not shell
   redirections or `sed -i`.
 - **`validate_diagram_output`:**

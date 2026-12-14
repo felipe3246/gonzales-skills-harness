@@ -808,6 +808,137 @@ class ShellParserContractTest(TempDirTest):
         ))
 
 
+class GuardGitPolicyHookBypassTest(TempDirTest):
+    """Commands that skip the repository's Git hooks need the user's approval."""
+
+    SKIPS = "skips the repository's Git hooks"
+    ASK = {"claude": "ask", "antigravity": "force_ask", "codex": "deny", "kiro": "deny"}
+    CONTEXTS = ("{}", "env {}", "sudo {}", "LANG=C {}", "sh -c '{}'", 'echo "$({})"')
+    WRITES, SECTION, ENV_KEY = "writing `core.hooksPath`", "the `core` section", "`GIT_CONFIG_KEY_0=core.hooksPath`"
+    ROWS = [(f"`{option}` on `git {name}`", f"git {name} {option}")
+            for name in ("commit", "push", "merge", "pull", "am", "rebase")
+            for option in ("--no-verify", "--no-veri", "--no-verif")] + [
+        ("`-n` on `git commit`", "git commit -n -m x", "git commit -anm x",
+         'git commit -m"WIP" -n', "git commit -S -n -m x"),
+        ("`-n` on `git am`", "git am -n 0001.patch", "git am -3n 0001.patch"),
+        ("`-c core.hooksPath`", "git -c core.hooksPath=/dev/null commit -m x", "git -C . -c CORE.HOOKSPATH=/x status"),
+        ("`--config-env=core.hooksPath`", "git --config-env=core.hooksPath=NOHOOKS commit -m x",
+         "git --config-env core.hooksPath=NOHOOKS commit -m x"),
+        (ENV_KEY, "GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=Core.HooksPath GIT_CONFIG_VALUE_0=/dev/null git commit -m x"),
+        (WRITES, "git config core.hooksPath /dev/null", "git config --global core.hookspath /dev/null",
+         "git config -f other.cfg --type path CORE.HOOKSPATH /dev/null", "git config set core.hooksPath /dev/null",
+         "git config unset core.hooksPath", "git config --add core.hooksPath /x", "git config --unset core.hooksPath",
+         "git config --replace-all core.hooksPath /dev/null", "git config --system --unset-all core.hooksPath"),
+        (SECTION, "git config --remove-section core", "git config remove-section core",
+         "git config --rename-section core other", "git config rename-section core other")]
+    UNCHANGED = (
+        "git push -n origin feature", "git push --dry-run origin feature", "git merge -n topic", "git rebase -n trunk",
+        "git merge --no-verify-signatures topic", "git pull --no-verify-signatures", "git commit -uno -m x",
+        "git commit -m -n", "git commit -am --no-verify", "git commit --message --no-verify", "git commit -Sn -m x",
+        "git commit -m x -- -n", "git am -p1 0001.patch", "git config --get core.hooksPath pattern", "git config -l",
+        "git config core.hooksPath", "git config get core.hooksPath", "git config --get-all core.hooksPath",
+        "git config list", "git config user.name core.hooksPath", "git config -f core.hooksPath user.name",
+        "git -c user.name=core.hooksPath commit -m x", "git show-ref --no-verify refs/heads/feature",
+        "git grep -e --no-verify", "echo git commit --no-verify")
+
+    def setUp(self):
+        super().setUp()
+        self.repo = self.tmp / "repo"
+        subprocess.run(["git", "init", "-q", "-b", "feature", str(self.repo)], check=True)
+        git(self.repo, "commit", "-q", "--allow-empty", "-m", "init")
+        git(self.repo, "symbolic-ref", "refs/remotes/origin/HEAD", "refs/remotes/origin/trunk")
+        patch = mock.patch.dict(os.environ, HOME=str(self.tmp / "home"), GIT_CONFIG_GLOBAL=os.devnull,
+                                GIT_CONFIG_NOSYSTEM="1")
+        patch.start()
+        self.addCleanup(patch.stop)
+
+    def outcome(self, client, command, script=False):
+        """(decision, reason) from the guard's handler, or from the script when script is true."""
+        payload = shell_payload(client, command, self.repo)
+        if script:
+            done = run_hook("guard_git_policy.py", client, payload, dict(os.environ))
+        else:
+            event = hook_io.parse_event(client, json.dumps(payload), "PreToolUse")
+            result = guard_git_policy.handle(event, mock.Mock(spec_set=["defer_to_profile"], defer_to_profile=False))
+            done = subprocess.CompletedProcess([], result.exit_code, result.stdout, result.stderr)
+        data = json.loads(done.stdout or "{}")
+        reason = data.get("reason") or data.get("hookSpecificOutput", {}).get("permissionDecisionReason", "")
+        return decision_of(client, done), done.stderr or reason
+
+    def check(self, named, *commands, script=False):
+        """Every client asks and its reason names the option; with named None every client allows."""
+        for command in commands:
+            for client in CLIENTS:
+                with self.subTest(command=command, client=client):
+                    decision, reason = self.outcome(client, command, script)
+                    if named is None:
+                        self.assertEqual((decision, reason), ("allow", ""))
+                        continue
+                    self.assertEqual(decision, self.ASK[client])
+                    self.assertIn(f"{named} {self.SKIPS}", reason)
+                    self.assertEqual("the user must run or approve it directly" in reason, client in ("codex", "kiro"))
+
+    def test_every_row_asks_in_every_context(self):
+        for named, *commands in self.ROWS:
+            self.check(named, *(context.format(command) for command in commands for context in self.CONTEXTS))
+
+    def test_the_script_gives_each_client_its_own_format(self):
+        for named, command, *_ in self.ROWS[17:]:
+            self.check(named, command, script=True)
+        self.check(None, "git commit -m -n", "git push -n origin feature", script=True)
+
+    def test_forms_that_do_not_skip_hooks_stay_unchanged(self):
+        self.check(None, *self.UNCHANGED)
+
+    def test_other_reasons_follow_the_bypass_sentence_and_attribution_wins(self):
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                decision, reason = self.outcome(client, "git push --no-verify origin HEAD:trunk")
+                self.assertEqual(decision, self.ASK[client])
+                self.assertRegex(reason, rf"`--no-verify` on `git push` {self.SKIPS}\. Pushing needs .* updates the "
+                                         r"default branch origin/trunk")
+                decision, reason = self.outcome(client, 'git commit -n -F "$MSG"')
+                self.assertEqual(decision, self.ASK[client])
+                self.assertRegex(reason, rf"`-n` on `git commit` {self.SKIPS}\. Committing needs the user's explicit")
+                decision, reason = self.outcome(
+                    client, 'git commit --no-verify -m "Co-Authored-By: Claude <noreply@anthropic.com>"')
+                self.assertEqual((decision, self.SKIPS in reason), ("deny", False))
+                self.assertIn("AI attribution is not allowed", reason)
+
+    def test_am_flags_without_a_value_do_not_hide_n(self):
+        self.check("`-n` on `git am`", "git am -mn 0001.patch", "git am -cn 0001.patch", "git am -un 0001.patch")
+        self.check(None, "git am -pn 0001.patch", "git am -Sn 0001.patch")
+
+    def test_expansion_in_the_key_asks_only_when_git_config_writes(self):
+        self.check("changing `core.hooksPath`", 'git config "$KEY" /dev/null', 'git config --unset "$KEY"',
+                   'git config set "core.$NAME" /dev/null', "git config --remove-section $SECTION",
+                   'git config "branch.$B.remote" origin')
+        self.check(self.WRITES, 'git config core.hooksPath "$DIR"')
+        self.check("`-c core.hooksPath`", 'git -c core.hooksPath="$DIR" commit -m x')
+        self.check(None, 'git config "$KEY"', 'git config --get "$KEY"', 'git config user.name "$NAME"',
+                   'git -c user.name="$NAME" -c user.email="$EMAIL" commit -m x')
+
+    def test_git_config_key_is_found_past_options_and_separators(self):
+        self.check(self.WRITES, "git config set --value old core.hooksPath /dev/null",
+                   "git config -- core.hooksPath /dev/null", "git config unset --all core.hooksPath",
+                   "git config -zt path core.hooksPath /dev/null", "git config -zf .git/config core.hooksPath /dev/null",
+                   "git config -zfother.cfg core.hooksPath /dev/null")
+        self.check(self.SECTION, "git config --rename-section other core")
+        self.check(None, "git config set --value core.hooksPath user.name x", "git config --rename-section old new")
+
+    def test_environment_prefix_reaches_only_the_command_it_precedes(self):
+        self.check(self.ENV_KEY, "GIT_CONFIG_KEY_0=core.hooksPath sh -c 'git add -A && git commit -m x'",
+                   'env -i "GIT_CONFIG_KEY_0=core.hooksPath" git commit -m x',
+                   "env -u X GIT_CONFIG_KEY_0=core.hooksPath git commit -m x",
+                   'env -u X "GIT_CONFIG_KEY_0=core.hooksPath" git commit -m x',
+                   "git add -A && GIT_CONFIG_KEY_0=core.hooksPath git commit -m x",
+                   """GIT_CONFIG_KEY_0=core.hooksPath sh -c 'echo "$(git commit -m x)"'""")
+        self.check(None, "GIT_CONFIG_KEY_0=core.hooksPath true; git commit -m x",
+                   "GIT_CONFIG_KEY_0=user.name git commit -m x", "GIT_CONFIG_VALUE_0=core.hooksPath git commit -m x",
+                   "GIT_CONFIG_KEY_0=core.hooksPath make release",
+                   'GIT_CONFIG_KEY_0=core.hooksPath echo "$(git commit -m x)"')
+
+
 class ProfileGitGuardProjectModeTest(TempDirTest):
     """hooks/install_hooks.py --project DIR --use-profile-git-guard, through the CLI."""
 

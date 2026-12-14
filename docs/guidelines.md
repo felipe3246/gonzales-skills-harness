@@ -20,14 +20,17 @@ the check (unreleased, added after `v1.1.1`). The fifth principle tells agents
 to stay inside the task (unreleased, added after `v1.1.1`). It requires a
 request before installing software outside the project, changing global or
 profile configuration, or sending project data to services the task does not
-name. Both instructions rely on the model to follow them without hook
-enforcement. The unattended append deliberately sets a stricter boundary.
+name. Both instructions rely on the model to follow them, and the Git guard
+separately asks for approval before recognized commands that skip Git hooks
+(unreleased, added after `v1.1.1`).
+The unattended append deliberately sets a stricter boundary.
 Before delegating, the guidelines tell agents to read a root
 `TEAMS.md` when the project has one and to put its path and the relevant
 decisions in each brief. [Team charter](t3-code.md#write-a-project-team-charter) ·
 [Guidelines sources](references.md#multicas-karpathy-inspired-guidelines) ·
 [`ub-mode` source](references.md#robert-c-martins-ub-mode) ·
-[Unattended append](steering-modes.md#the-unattended-append-instructions-for-one-run)
+[Unattended append](steering-modes.md#the-unattended-append-instructions-for-one-run) ·
+[Git guard](hooks.md#git-guard)
 
 ## Where each client reads the guidelines
 

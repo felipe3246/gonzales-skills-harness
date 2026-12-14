@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""PreToolUse guard for shell tools: AI attribution trailers and default-branch pushes.
+"""PreToolUse guard for shell tools: AI attribution trailers, default-branch pushes and skipped Git hooks.
 
 Attribution: inspects only the effective message of `git commit`
 (-m/--message, --trailer, -F/--file including a heredoc fed to `-F -`) and
@@ -18,6 +18,18 @@ antigravity "force_ask", codex and kiro "deny". No environment variable can
 authorize it. A failed local Git query follows the same path as an unknown
 destination. The guard has 20 seconds for the whole decision, including reading
 standard input, and denies the call when that deadline expires.
+
+Hook bypass: asks for `--no-verify`, `--no-veri` or `--no-verif` on
+`git commit`, `push`, `merge`, `pull`, `am` or `rebase`. Git 2.54.0
+rejects both abbreviations on `merge` and `pull` as ambiguous, and the
+guard asks for those forms too. It also asks for `-n` on `commit` or
+`am`, for `core.hooksPath` set through `-c`, `--config-env` or a
+`GIT_CONFIG_KEY_<n>` assignment, and for `git config` writes to
+`core.hooksPath` or removal or renaming of the `core` section.
+When locating the key, the guard skips values of `-f` and `-t`, including
+in short option groups. `git config` reads keep their existing decisions.
+The approval decision uses the same client formats as push. Attribution
+denials take precedence.
 
 The guard denies a call if it cannot read the input or reach a decision.
 
@@ -94,14 +106,15 @@ class ParseError(Exception):
 
 
 class Command(object):
-    """One simple command: its words, the text fed to its stdin, whether an
-    environment prefix may change which repository git uses, and the working
-    directory it runs in (None when it cannot be known)."""
+    """One simple command with its words, stdin, environment assignments and
+    working directory (None when unknown). Its environment prefix may also
+    make the Git repository context unknown."""
 
     def __init__(self, words, stdin="", substitutions=()):
         self.words = words
         self.stdin = stdin
         self.substitutions = substitutions
+        self.assignments = []
         self.opaque_context = False
         self.cwd = None
 
@@ -364,11 +377,13 @@ class Lexer(object):
 
 
 def strip_wrappers(words):
-    """Drop env assignments and wrappers; report if they may change git's context."""
+    """Return the command words, whether Git's context may change, and assignments."""
     index, opaque, env_args = 0, False, False
+    assignments = []
     while index < len(words):
         word = words[index]
         if word.assignment or (env_args and ASSIGNMENT_PREFIX.match(word)):
+            assignments.append(word)
             opaque = opaque or bool(GIT_CONTEXT_ENV.match(word))
             index += 1
         elif Path(word).name in WRAPPERS:
@@ -383,9 +398,10 @@ def strip_wrappers(words):
     rest = words[index:]
     if opaque and rest and Path(rest[0]).name != "git":
         # Wrapper options with values (env -C DIR ...): find the git command itself.
-        found = [i for i, w in enumerate(rest) if Path(w).name == "git"]
-        rest = rest[found[0]:] if found else rest
-    return rest, opaque
+        git_index = next((i for i, word in enumerate(rest) if Path(word).name == "git"), 0)
+        assignments.extend(word for word in rest[:git_index] if ASSIGNMENT_PREFIX.match(word))
+        rest = rest[git_index:]
+    return rest, opaque, assignments
 
 
 def next_cwd(command, cwd, subshell_seen):
@@ -401,28 +417,32 @@ def next_cwd(command, cwd, subshell_seen):
     return os.path.normpath(os.path.join(cwd, target))
 
 
-def commands_in_context(commands, cwd, opaque_context=False):
+def commands_in_context(commands, cwd, opaque_context=False, assignments=()):
     """Yield commands with their working directories, following literal `cd` steps.
 
     Unknown (None) after a dynamic `cd`, `cd -`, pushd/popd, or any `cd` once a
     parenthesized group has been seen. Each substitution and literal `sh -c`
-    inherits the caller's directory and leaves its changes in the child shell."""
+    inherits the caller's directory and leaves its changes in the child shell.
+    A literal `sh -c` inherits its command's environment prefix. A substitution
+    runs before that prefix applies and inherits only the surrounding assignments."""
     context, subshell_seen = cwd, False
     for command in commands:
         if command is SUBSHELL:
             subshell_seen = True
             continue
         for child in command.substitutions:
-            yield from commands_in_context(child, context, opaque_context)
-        words, opaque = strip_wrappers(command.words)
+            yield from commands_in_context(child, context, opaque_context, assignments)
+        words, opaque, own_assignments = strip_wrappers(command.words)
         if not words:
             continue
         command.words = words
         command.cwd = context
+        command.assignments = list(assignments) + own_assignments
         command.opaque_context = opaque_context or opaque
         name = Path(words[0]).name
         if name in SHELLS and len(words) >= 3 and words[1] in ("-c", "-lc") and not words[2].dynamic:
-            yield from commands_in_context(Lexer(words[2]).parse(), context, command.opaque_context)
+            yield from commands_in_context(Lexer(words[2]).parse(), context,
+                                           command.opaque_context, command.assignments)
             continue
         yield command
         if name == "cd":
@@ -776,6 +796,161 @@ def check_push(commands):
     return ""
 
 
+# ---------------------------------------------------------------- hook bypass
+
+HOOK_SKIPPING = {
+    "commit": (
+        {"--file", "--author", "--date", "--message", "--reedit-message", "--reuse-message",
+         "--fixup", "--squash", "--trailer", "--template", "--cleanup", "--pathspec-from-file",
+         "--unified", "--inter-hunk-context"},
+        "mFCct", "uS",
+    ),
+    "am": (
+        {"--quoted-cr", "--whitespace", "--directory", "--exclude", "--include",
+         "--patch-format", "--resolvemsg", "--empty"},
+        "Cp", "S",
+    ),
+    "push": (
+        {"--repo", "--receive-pack", "--exec", "--push-option", "--recurse-submodules"},
+        "o", "",
+    ),
+    "merge": (
+        {"--cleanup", "--strategy", "--strategy-option", "--message", "--file", "--into-name"},
+        "sXmF", "S",
+    ),
+    "pull": (
+        {"--cleanup", "--strategy", "--strategy-option", "--upload-pack", "--depth", "--shallow-since",
+         "--shallow-exclude", "--deepen", "--refmap", "--server-option", "--negotiation-tip"},
+        "sXo", "Srj",
+    ),
+    "rebase": (
+        {"--onto", "--trailer", "--whitespace", "--empty", "--exec", "--strategy", "--strategy-option"},
+        "CxsX", "Sr",
+    ),
+}
+SKIPS = "skips the repository's Git hooks"
+BYPASS_REASON = "Skipping Git hooks needs the user's explicit approval: {what}."
+NO_VERIFY = ("--no-verify", "--no-veri", "--no-verif")
+SHORT_N_SKIPS_HOOKS = {"commit", "am"}
+ENV_CONFIG_KEY = re.compile(r"(GIT_CONFIG_KEY_\d+)=(.*)", re.DOTALL)
+CONFIG_LONG_OPTS_WITH_VALUE = {"--file", "--blob", "--type", "--default", "--comment", "--value"}
+CONFIG_SHORT_OPTS_WITH_VALUE = "ft"
+CONFIG_READS = {"get", "list", "edit", "-l", "--list", "-e", "--edit"}  # plus any option that starts with --get
+CONFIG_KEY_WRITES = {"set", "unset", "--add", "--replace-all", "--unset", "--unset-all"}
+CONFIG_SECTION_WRITES = {"remove-section": 1, "--remove-section": 1, "rename-section": 2, "--rename-section": 2}
+CONFIG_ACTIONS = CONFIG_READS | CONFIG_KEY_WRITES | set(CONFIG_SECTION_WRITES)
+CONFIG_SUBCOMMANDS = {action for action in CONFIG_ACTIONS if not action.startswith("-")}
+
+
+def short_hook_flags(word, words, required, optional):
+    """Read flags before a value-taking option and consume its separate value."""
+    for index, option in enumerate(word[1:], start=1):
+        if option in optional:
+            return word[1:index]
+        if option in required:
+            if index == len(word) - 1:
+                next(words, None)
+            return word[1:index]
+    return word[1:]
+
+
+def option_bypass(subcommand, args):
+    if subcommand not in HOOK_SKIPPING:
+        return ""
+    long_values, short_values, optional_values = HOOK_SKIPPING[subcommand]
+    words = iter(args)
+    for word in words:
+        if word == "--":
+            break
+        if word in NO_VERIFY:
+            return f"`{word}` on `git {subcommand}` {SKIPS}"
+        if word in long_values:
+            next(words, None)
+        elif word.startswith("-") and not word.startswith("--"):
+            flags = short_hook_flags(word, words, short_values, optional_values)
+            if subcommand in SHORT_N_SKIPS_HOOKS and "n" in flags:
+                return f"`-n` on `git {subcommand}` {SKIPS}"
+    return ""
+
+
+def override_bypass(assignments, global_args):
+    for word in assignments:
+        match = ENV_CONFIG_KEY.fullmatch(word)
+        if match and match[2].lower() == "core.hookspath":
+            return f"`{match[1]}=core.hooksPath` {SKIPS}"
+    words = iter(global_args)
+    for word in words:
+        option, _, setting = word.partition("=")
+        if word in GIT_OPTS_WITH_VALUE:
+            setting = next(words, "")
+        key, equals, _ = setting.partition("=")
+        if key.lower() != "core.hookspath":
+            continue
+        if word == "-c":
+            return f"`-c core.hooksPath` {SKIPS}"
+        if option == "--config-env" and equals:
+            return f"`--config-env=core.hooksPath` {SKIPS}"
+    return ""
+
+
+def config_action(args):
+    """Return the effective config action and operands."""
+    operands, action = [], ""
+    words = iter(args)
+    for word in words:
+        if word == "--":
+            operands.extend(words)
+            break
+        if word in CONFIG_LONG_OPTS_WITH_VALUE:
+            next(words, None)
+        elif not word.startswith("-"):
+            operands.append(word)
+        elif not action and (word in CONFIG_ACTIONS or word.startswith("--get")):
+            action = word
+        elif not word.startswith("--"):
+            short_hook_flags(word, words, CONFIG_SHORT_OPTS_WITH_VALUE, "")
+    if operands and operands[0] in CONFIG_SUBCOMMANDS:
+        action = operands.pop(0)
+    return action, operands
+
+
+def config_bypass(args):
+    action, operands = config_action(args)
+    if action in CONFIG_SECTION_WRITES:
+        names = operands[:CONFIG_SECTION_WRITES[action]]
+        target = "core"
+        description = "removing or renaming the `core` section"
+    elif action in CONFIG_KEY_WRITES or (not action and len(operands) >= 2):
+        names = operands[:1]
+        target = "core.hookspath"
+        description = "writing `core.hooksPath`"
+    else:
+        return ""
+    for name in names:
+        if name.dynamic:
+            return ("this `git config` command changes a key or section that a shell expansion produces, "
+                    f"and changing `core.hooksPath` {SKIPS}")
+        if name.lower() == target:
+            return f"`git config` {description} {SKIPS}"
+    return ""
+
+
+def check_hook_bypass(commands):
+    for command in commands:
+        call = git_call(command.words, command.cwd or "/")
+        if not call:
+            continue
+        what = override_bypass(command.assignments, call.global_args)
+        if not what:
+            if call.subcommand == "config":
+                what = config_bypass(call.args)
+            else:
+                what = option_bypass(call.subcommand, call.args)
+        if what:
+            return BYPASS_REASON.format(what=what)
+    return ""
+
+
 # ---------------------------------------------------------------- deferral
 
 def load_json(path):
@@ -866,6 +1041,7 @@ def handle(event, args):
     reason = check_push(commands)
     if not reason and unknown:
         reason = f"Committing needs the user's explicit approval: {unknown[0]}."
+    reason = " ".join(filter(None, (check_hook_bypass(commands), reason)))
     if reason:
         return hook_io.pre_tool_decision(event, "ask", reason)
     return hook_io.noop(event)

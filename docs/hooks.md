@@ -12,8 +12,8 @@ with the client's write tools to generated rule and subagent copies and the
 skill symlink trees. [Hooks reference](../hooks/README.md)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
-again whenever its definition changes. The updated guard launcher requires
-a new `/hooks` review, and the guard stays off until you trust it
+again whenever its definition changes. The launcher that adds guard-failure
+denials requires a new `/hooks` review, and the guard stays off until you trust it
 (unreleased, added after `v1.1.1`).
 
 ### Git guard
@@ -28,6 +28,21 @@ follows the same approval path (unreleased, added after `v1.1.1`).
 Push directly or approve it when asked. Environment variables give no
 permission to push to the default branch. If a named remote's default
 branch is missing locally, run `git remote set-head <remote> --auto`.
+
+The Git guard also checks recognized commands that skip Git hooks
+(unreleased, added after `v1.1.1`). It checks `--no-verify`, `--no-veri`
+and `--no-verif` on `git commit`, `push`, `merge`, `pull`, `am` and
+`rebase`, `-n` on `commit` and `am`, `core.hooksPath` set through `-c`,
+`--config-env` or a `GIT_CONFIG_KEY_<n>` assignment, and `git config`
+writes to `core.hooksPath` or removal or renaming of the `core` section.
+Claude Code and Antigravity ask you to approve the command. Codex and Kiro
+deny it, and you can run it directly. `git push -n` and `git config` reads
+keep their existing decisions. The guard checks commands it recognizes.
+It does not confine the agent.
+[Recognized commands](../hooks/README.md#commands-that-skip-git-hooks)
+
+Run setup again to publish the updated script to your profile.
+[Update](../README.md#update)
 
 A related option of the hook installer, `--empty-claude-attribution`, sets
 Claude Code's commit and PR `attribution` settings to empty strings only

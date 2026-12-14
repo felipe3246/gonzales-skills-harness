@@ -192,6 +192,31 @@ No client session received these denials in these checks. `onFailure` was
 checked in the generated files, and its execution in a client remains
 unverified. Claude Code versions earlier than 2.1.295 were outside the run.
 
+**Git hook approval checks on 2026-12-14.** In the checkout based on
+`264de7b`, the eight new `GuardGitPolicyHookBypassTest` tests passed on
+Python 3.15.2 and 3.9.6 with Git 2.54.0 on macOS 27.2.1 arm64. The tests
+called the guard handler and ran the script with disposable Git repositories
+and client payload fixtures. In a separate script run for a `--no-verify`
+commit, the guard returned `ask` for Claude Code and `force_ask` for
+Antigravity on stdout with exit 0, and exited 2 with the reason on stderr
+for Codex and Kiro. Both full suites ran 597 tests and passed.
+
+A separate runtime verification on 2026-12-14 used macOS 27.2.1 arm64,
+Git 2.54.0 and Python 3.15.2 and 3.9.6. It ran Git 103 times with marker
+hooks and observed the expected behavior for every table row and plan
+decision. It fed 339 command lines through the four client formats using
+the guard at `264de7b` and the changed guard, before short option groups in
+`git config` were handled (2,712 runs). All 220 lines expected to ask did,
+and all 54 unchanged forms kept their decision and reason. The other 65
+lines fall under the named limits and were allowed by both guards. In a
+further comparison, 119 ordinary lines kept their decision, and five
+contrived lines that name `git` as an argument after an assignment or `env`
+prefix asked more than at `264de7b`. Across the four formats, 49 malformed
+or extreme inputs produced no tracebacks. The slowest ended in the
+20-second deadline denial.
+
+None of these checks ran in a client session.
+
 Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
@@ -199,6 +224,10 @@ profiles and repositories:
 - guard denials on unreadable input, exceptions, deadline expiry and
   interpreter failure, the per-client output, launcher upgrades from
   `e944e1c` and deferral to a current Claude Code profile guard;
+- Git guard approval decisions for commands that skip Git hooks, with each
+  recognized form tested directly and through `env`, `sudo`, assignment
+  prefixes, `sh -c` and command substitutions in all four client formats,
+  along with forms that keep their existing decisions;
 - Stop pruning in all four clients: registries and
   snapshot files removed by age, markers removed once the registry is gone,
   the hook's output kept during concurrent runs and cleanup failures, and the
