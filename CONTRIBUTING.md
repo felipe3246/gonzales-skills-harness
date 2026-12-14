@@ -191,6 +191,8 @@ emoji such as `U+1FAE9` followed by `U+FE0F`, which passes on Python 3.15.
 The tracked-file checks in `tests/test_integrity.py` need a clone with its
 `.git` folder or a linked worktree with its `.git` file. A source export
 skips them.
+The suite runs Git, uses `git init -b` in its fixtures, and was run with
+Git 2.54.0.
 The suite depends on Python's `pty` module and POSIX symbolic links, so a
 passing run says nothing about Windows (native, Git Bash or WSL); Windows
 support has to be stated separately. Run the other
@@ -199,9 +201,12 @@ support has to be stated separately. Run the other
 The workflows run these checks on every pull request and on pushes to
 `main`. [Hosted workflow runs](docs/verification.md#hosted-workflow-runs)
 
-- The tests job runs the full suite on macOS and Ubuntu with Python `3.9`
-  and `3.x`. It checks generated configs, Bash syntax, an installer dry
+- The tests job runs the full suite on macOS and Ubuntu in three legs.
+  It uses `macos-latest` with Python `3.x` and `ubuntu-24.04` with Python
+  `3.x` and `3.9`. It checks generated configs, Bash syntax, an installer dry
   run in an empty test profile, and a clean working tree including ignored files.
+  No leg runs Python 3.9 on macOS, an Intel Mac or macOS 15.
+  [Installer requirements](docs/installer.md#requirements)
 - The lint job runs ShellCheck, byte-compiles tracked Python with warnings
   as errors, and lints the workflows with actionlint and zizmor.
 - The secrets job scans the working tree and Git history with Gitleaks.
@@ -214,8 +219,10 @@ The workflows run these checks on every pull request and on pushes to
   after 60 days without repository activity. To re-enable this one, select
   it on the **Actions** tab and click **Enable workflow**. [GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows#enabling-a-workflow)
 
-The `require-ci` ruleset requires the six GitHub Actions CI checks by name
-on `main`. Update the ruleset in the repository settings when you rename a
+The `require-ci` ruleset requires five GitHub Actions CI checks by name on
+`main`: `tests (macos-latest, 3.x)`, `tests (ubuntu-24.04, 3.x)`,
+`tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`.
+Update the ruleset in the repository settings when you rename a
 job or a matrix leg or change the matrix. A missing required check blocks
 merges. Code scanning runs from the repository settings through CodeQL
 default setup without a workflow file. Push protection rejects a push

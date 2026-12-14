@@ -169,22 +169,6 @@ class SetupTests(unittest.TestCase):
             input=input_text, capture_output=True, text=True, timeout=30,
         )
 
-    def renames_read_only_directory(self):
-        """False where the system refuses to rename a directory it cannot write to."""
-        probe = Path(tempfile.mkdtemp(dir=self.work))
-        moved = probe.with_name(probe.name + "-moved")
-        probe.chmod(0o555)
-        try:
-            os.rename(probe, moved)
-        except PermissionError:
-            moved = probe
-            return False
-        else:
-            return True
-        finally:
-            moved.chmod(0o755)
-            moved.rmdir()
-
     def snapshot_profile(self):
         snapshot = {}
         for path in (self.profile, *self.profile.rglob("*")):
@@ -857,19 +841,79 @@ esac
         for path, state in snapshot.items():
             if path == managed_path or managed_path in path.parents:
                 self.assertEqual(after.get(path), state, str(path))
-        if self.renames_read_only_directory():
-            self.assertTrue((unowned / ".installed-from").is_file(), result.stderr)
-            return
-        # The move to a backup is refused: setup reports it and leaves the folder as it was.
-        self.assertIn(f"Codex / {unowned}", result.stderr)
+        # The folder setup did not install moves to one backup with its mode and content.
+        self.assertNotIn(f"Codex / {unowned}", result.stderr)
+        self.assertTrue((unowned / ".installed-from").is_file(), result.stderr)
+        backups = [path.relative_to(self.profile) for path in root.glob("handoff.bak-*")]
+        self.assertEqual(len(backups), 1, result.stderr)
         unowned_path = unowned.relative_to(self.profile)
         for path, state in snapshot.items():
             if path == unowned_path or unowned_path in path.parents:
-                self.assertEqual(after.get(path), state, str(path))
-        # No backup and no staging folder are left next to it.
-        skills = root.relative_to(self.profile)
-        self.assertEqual(sorted(path.name for path in root.iterdir()),
-                         sorted(path.name for path in snapshot if path.parent == skills))
+                moved = after.get(backups[0] / path.relative_to(unowned_path))
+                self.assertEqual(moved and (moved[0], moved[2]), (state[0], state[2]), str(path))
+
+    def refuse_mv(self, condition):
+        """Replace mv in the command folder with one that refuses when the Bash test holds."""
+        mv = self.bin / "mv"
+        real_mv = os.readlink(mv)
+        mv.unlink()
+        mv.write_text(f'#!/bin/bash\nif [ {condition} ]; then\n'
+                      '    echo "mv: rename $1 to $2: Permission denied" >&2\n    exit 1\nfi\n'
+                      f'exec "{real_mv}" "$@"\n')
+        mv.chmod(0o755)
+
+    def test_refused_backup_move_is_reported_and_leaves_the_folder(self):
+        args = ("--codex", "--kiro", "--no-plugins")
+        skill = self.profile / DESTINATIONS["codex"][1] / "handoff"
+        skill.mkdir(parents=True)
+        (skill / "nota.txt").write_bytes(b"original")
+        self.refuse_mv(f'"$1" = "{skill}"')
+        snapshot = self.snapshot_profile()
+        result = self.setup_cli(*args, "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("[dry-run] handoff: mover", result.stdout)
+        self.assertEqual(self.snapshot_profile(), snapshot)
+        result = self.setup_cli(*args)
+        self.assertEqual(result.returncode, 1)
+        summary = result.stderr.partition("Falhas na configuração")[2]
+        self.assertIn(f"Codex / {skill} — status 1 — mv: rename {skill} to ", summary)
+        self.assertEqual(len(summary.strip().splitlines()), 1, summary)
+        after = self.snapshot_profile()
+        kept = skill.relative_to(self.profile)
+        self.assertEqual({path: state for path, state in after.items() if kept in (path, *path.parents)},
+                         {path: state for path, state in snapshot.items() if kept in (path, *path.parents)})
+        self.assertEqual(list(skill.parent.glob("*.bak-*")) + list(skill.parent.glob(".*")), [])
+        self.assertTrue((skill.parent / "teach/.installed-from").is_file())
+        self.assertTrue((self.profile / DESTINATIONS["kiro"][1] / "handoff/.installed-from").is_file())
+        self.assertTrue((self.profile / DESTINATIONS["codex"][2]).is_file())
+
+    def test_refused_final_move_keeps_the_backup(self):
+        skill = self.profile / DESTINATIONS["codex"][1] / "handoff"
+        skill.mkdir(parents=True)
+        (skill / "nota.txt").write_bytes(b"original")
+        real_mv = os.readlink(self.bin / "mv")
+        self.refuse_mv(f'"$2" = "{skill}"')
+        result = self.setup_cli("--codex", "--no-plugins", "--no-agents", "--no-hooks")
+        self.assertEqual(result.returncode, 1)
+        summary = result.stderr.partition("Falhas na configuração")[2]
+        self.assertIn(f"Codex / {skill} — status 1 — mv: rename ", summary)
+        self.assertEqual(len(summary.strip().splitlines()), 1, summary)
+        self.assertNotIn(".bak-", summary)
+        self.assertFalse(skill.exists())
+        backups = list(skill.parent.glob("handoff.bak-*"))
+        self.assertEqual([[path.name for path in backup.iterdir()] for backup in backups], [["nota.txt"]])
+        self.assertEqual((backups[0] / "nota.txt").read_bytes(), b"original")
+        self.assertEqual(list(skill.parent.glob(".*")), [])
+        self.assertTrue((skill.parent / "teach/.installed-from").is_file())
+        # A second run, once the system allows the move, installs the skill and keeps the backup.
+        (self.bin / "mv").unlink()
+        (self.bin / "mv").symlink_to(real_mv)
+        result = self.setup_cli("--codex", "--no-plugins", "--no-agents", "--no-hooks")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((skill / ".installed-from").is_file())
+        self.assertEqual([path.name for path in skill.parent.glob("handoff.bak-*")],
+                         [backup.name for backup in backups])
+        self.assertEqual((backups[0] / "nota.txt").read_bytes(), b"original")
 
     def test_nonsearchable_nonempty_skill_directory_keeps_managed_copy(self):
         args = ("--antigravity", "--no-plugins")

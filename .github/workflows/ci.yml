@@ -20,8 +20,6 @@ jobs:
         include:
           - runner: macos-latest
             python: '3.x'
-          - runner: macos-15-intel
-            python: '3.9'
           - runner: ubuntu-24.04
             python: '3.x'
           - runner: ubuntu-24.04

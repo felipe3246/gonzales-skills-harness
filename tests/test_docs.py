@@ -974,3 +974,41 @@ class ProjectMapTests(unittest.TestCase):
             "Trailing paragraph mentioning [Docs](rules/docs-parity.md) after a blank line.\n"
         )
         self.assertEqual(rule_index_problems(text, rules), [])
+
+
+class HostedChecksTests(unittest.TestCase):
+    CHECKS = ["tests (macos-latest, 3.x)", "tests (ubuntu-24.04, 3.x)",
+              "tests (ubuntu-24.04, 3.9)", "lint", "secrets"]
+
+    def section(self, path, heading):
+        text = (ROOT / path).read_text(encoding="utf-8")
+        return text.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_matrix_and_contributing_guide_name_the_same_five_checks(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        legs = re.findall(r"- runner: (\S+)\n +python: '([^']+)'", workflow)
+        block = workflow.split("\njobs:\n", 1)[1]
+        jobs = re.findall(r"(?m)^  ([a-z-]+):$", block)
+        # GitHub names a check after the job id unless the job sets a name.
+        self.assertIsNone(re.search(r"(?m)^    name:", block))
+        include = block.split("\n        include:\n", 1)[1].split("\n    runs-on:", 1)[0]
+        self.assertEqual(len(re.findall(r"(?m)^          - ", include)), len(legs), include)
+        self.assertEqual([f"{jobs[0]} ({runner}, {python})" for runner, python in legs] + jobs[1:],
+                         self.CHECKS)
+        guide = " ".join(self.section("CONTRIBUTING.md", "Run the checks").split())
+        self.assertEqual(re.findall(r"`(tests \([^`]+\)|lint|secrets)`", guide), self.CHECKS)
+        for fact in ("requires five GitHub Actions CI checks by name",
+                     "No leg runs Python 3.9 on macOS, an Intel Mac or macOS 15",
+                     "Run the suite with `/usr/bin/python3` on macOS to cover Python 3.9"):
+            self.assertIn(fact, guide)
+
+    def test_requirements_name_the_platforms(self):
+        section = self.section("docs/installer.md", "Requirements")
+        self.assertEqual(re.findall(r"(?m)^\*\*([^*\n]+)\.\*\*$", section),
+                         ["Required", "Covered by hosted CI", "Not covered by hosted CI"])
+        for fact in ("macOS 26 or later, or Linux", "Apple's Command Line Tools", "one lock helper",
+                     "its own diagnostic", "The installed hooks call `python3`", "Intel Macs"):
+            self.assertIn(fact, " ".join(section.split()))
+        install = self.section("README.md", "Install")
+        self.assertIn("- macOS 26 or later, or Linux", install)
+        self.assertIn("[All requirements](docs/installer.md#requirements)", install)

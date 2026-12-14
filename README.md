@@ -130,12 +130,12 @@ Codex (Git guard).
 
 **Requirements.**
 
-- Bash 3.2 or later (macOS `/bin/bash` works).
+- macOS 26 or later, or Linux, with Bash 3.2 or later (macOS `/bin/bash` works). The macOS version is new (unreleased, added after `v1.1.1`).
 - `python3` 3.9 or newer for subagents and hooks. Skills and guidelines
   still install without it. `--no-agents --no-hooks` needs no Python.
 - If `python3` is missing from the client's `PATH`, the Git guard denies every shell command and the write guard denies every write-tool call in this repository, stopping unattended runs (unreleased, added after `v1.1.1`).
 
-[All requirements](docs/installer.md)
+[All requirements](docs/installer.md#requirements)
 
 Install from the latest supported release.
 [Release notes](https://github.com/felipe3246/gonzales-skills-harness/releases) · [Support policy](SECURITY.md#supported-release)

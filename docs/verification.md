@@ -676,6 +676,18 @@ pushes of the merge commits of pull requests #14 and #15 started runs
 [Run 48909102374 at `90c0d09`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48909102374) ·
 [Run 49007109939 at `df35402`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49007109939)
 
+On December 14, 2026, the CI matrix dropped `macos-15-intel` with Python
+3.9, and the suite removed the probe for a refused rename (unreleased,
+added after `v1.1.1`). One setup test now asserts that the read-only
+folder moves to a backup. Two others use a substitute `mv` in the test's
+command folder to reproduce the two move refusals on every CI leg. All
+three tests passed in local runs in the working tree based on `207bdd4`, on
+macOS 27.2.1 arm64 with `/bin/bash` 3.2.57, using Python 3.15.2 and
+`/usr/bin/python3` 3.9.6. No CI leg runs Python 3.9 on macOS, an Intel Mac
+or macOS 15. The GitHub API reported run 48285338762 as created on
+2026-12-09 (UTC). The preceding paragraphs describe the four-leg matrix and
+the earlier version of that setup test, which probed for the refusal.
+
 ### Repository settings
 
 The GitHub API reported these settings on December 11, 2026.
