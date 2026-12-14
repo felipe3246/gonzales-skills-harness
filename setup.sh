@@ -866,3 +866,21 @@ if $DO_HOOKS && $DO_CODEX && ! $DRY_RUN; then
 fi
 echo "Sugestão não instalada automaticamente: o plugin 'humanizer' (blader/humanizer)."
 echo "Comandos em docs/plugins.md#suggested-not-installed."
+
+gate_tool_on_path() {
+  local name found
+  for name in "$@"; do
+    found="$(command -v "$name" 2>/dev/null)" && [ -x "$found" ] && return 0
+  done
+  return 1
+}
+
+gates_without_tool=''
+gate_tool_on_path crapper || gates_without_tool='complexidade (crapper)'
+gate_tool_on_path dryer jscpd || gates_without_tool="${gates_without_tool:+$gates_without_tool, }duplicação (dryer ou jscpd)"
+gate_tool_on_path mutator || gates_without_tool="${gates_without_tool:+$gates_without_tool, }mutação (mutator)"
+if [ -n "$gates_without_tool" ]; then
+  echo "Gates do ub-mode sem ferramenta no PATH: $gates_without_tool."
+  echo "Sem ferramenta, o ub-mode aplica esses gates por revisão, sem medição, salvo se o projeto tiver a sua."
+  echo "Como instalar: docs/plugins.md#suggested-not-installed."
+fi

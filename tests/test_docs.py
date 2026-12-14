@@ -862,6 +862,19 @@ class UsageGuideTests(unittest.TestCase):
         table_headers = [line.lower() for line in page.splitlines() if line.startswith("|")]
         self.assertFalse(any("outcome and supporting observation" in row for row in table_headers))
 
+    def test_plugins_guide_keeps_the_gate_tool_warnings(self):
+        page = (ROOT / "docs/plugins.md").read_text(encoding="utf-8")
+        section = " ".join(page.split("\n## Suggested, not installed\n", 1)[1].split())
+        for fact in ("`pip install dryer`", "`pip install mutator`", "unrelated", "`.venv`", "3.11",
+                     "symbolic link", "`--no-coverage`", "`--scan`",
+                     "(https://jscpd.dev/start/installation)", "tree-sitter-language-pack==1.29.0",
+                     "`--use-existing-coverage`", "`python3` on `PATH`"):
+            with self.subTest(fact=fact):
+                self.assertIn(fact, section)
+        manual = (ROOT / REFERENCES).read_text(encoding="utf-8").split("\n### Manual options\n", 1)[1]
+        self.assertIn("[MIT license](https://github.com/kucherenko/jscpd/blob/master/LICENSE)",
+                      manual.split("\n## ", 1)[0])
+
     def test_kiro_chat_examples_use_the_default_engine(self):
         for path in doc_files():
             with self.subTest(page=path.relative_to(ROOT)):

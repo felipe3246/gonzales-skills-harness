@@ -544,6 +544,74 @@ esac
                         self.assertEqual((Path(profile) / skills).is_dir(), flag in selected)
                         self.assertEqual((Path(profile) / rules).is_file(), flag in selected)
 
+    GATE_LABELS = ("complexidade (crapper)", "duplicação (dryer ou jscpd)", "mutação (mutator)")
+
+    def gate_stub(self, name, mode=0o755):
+        """A command that leaves a mark when something runs it."""
+        (self.bin / name).write_text('#!/bin/sh\necho "$0" >> "$TMPDIR/gate-ran"\n')
+        (self.bin / name).chmod(mode)
+
+    def expected_gate_notice(self, *labels):
+        return [f"Gates do ub-mode sem ferramenta no PATH: {', '.join(labels)}.",
+                "Sem ferramenta, o ub-mode aplica esses gates por revisão, sem medição, "
+                "salvo se o projeto tiver a sua.",
+                "Como instalar: docs/plugins.md#suggested-not-installed."] if labels else []
+
+    def gate_notice(self, *flags):
+        """What a run that succeeds with an empty stderr prints after its last closing line."""
+        result = self.setup_cli("--all", "--no-plugins", *flags)
+        self.assertEqual((result.returncode, result.stderr), (0, ""))
+        self.assertFalse((self.work / "gate-ran").exists())
+        lines = result.stdout.splitlines()
+        self.assertIn("Pronto.", lines)
+        return lines[lines.index("Comandos em docs/plugins.md#suggested-not-installed.") + 1:]
+
+    def test_gate_notice_lists_every_gate_without_a_tool(self):
+        if __package__:
+            from .test_docs import heading_anchors
+        else:
+            from test_docs import heading_anchors
+        expected = self.expected_gate_notice(*self.GATE_LABELS)
+        self.assertEqual(self.gate_notice("--dry-run"), expected)
+        self.assertEqual(list(self.profile.iterdir()), [])
+        self.assertEqual(self.gate_notice(), expected)
+        snapshot = self.snapshot_profile()
+        self.assertEqual(self.gate_notice("--dry-run"), expected)
+        self.assertEqual(self.snapshot_profile(), snapshot)
+        page, _, fragment = expected[2][len("Como instalar: "):-1].partition("#")
+        self.assertIn(fragment, heading_anchors((ROOT / page).read_text(encoding="utf-8")))
+        guide = (ROOT / "docs/installer.md").read_text(encoding="utf-8").splitlines()
+        self.assertEqual([line for line in expected if line not in guide], [])
+
+    def test_gate_notice_follows_the_commands_on_path(self):
+        complexity, duplication, mutation = self.GATE_LABELS
+        cases = ((("crapper", "dryer", "jscpd", "mutator"), ()), (("crapper", "dryer", "mutator"), ()),
+                 (("jscpd",), (complexity, mutation)), (("dryer",), (complexity, mutation)),
+                 (("crapper", "mutator"), (duplication,)), (("crapper",), (duplication, mutation)),
+                 (("mutator",), (complexity, duplication)), (("crapper", "dryer"), (mutation,)),
+                 (("dryer", "mutator"), (complexity,)), (("crapper", "jscpd", "mutator"), ()))
+        for stubs, missing in cases:
+            with self.subTest(stubs=stubs):
+                for name in cases[0][0]:
+                    (self.bin / name).unlink(missing_ok=True)
+                for name in stubs:
+                    self.gate_stub(name)
+                self.assertEqual(self.gate_notice("--dry-run"), self.expected_gate_notice(*missing))
+        self.assertEqual(self.gate_notice(), [])
+
+    def test_gate_notice_ignores_names_that_cannot_run(self):
+        self.gate_stub("crapper", mode=0o644)
+        (self.bin / "mutator").mkdir()
+        (self.bin / "jscpd").symlink_to(self.work / "absent")
+        self.assertEqual(self.gate_notice("--dry-run"), self.expected_gate_notice(*self.GATE_LABELS))
+
+    def test_gate_notice_is_absent_from_a_failed_run(self):
+        (self.profile / ".codex").mkdir()
+        (self.profile / ".codex/AGENTS.md").write_bytes(START)
+        result = self.setup_cli("--codex", "--no-plugins")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertNotIn("Gates do ub-mode", result.stdout + result.stderr)
+
     def test_help_includes_antigravity(self):
         result = self.setup_cli("--help")
         self.assertEqual(result.returncode, 0, result.stderr)

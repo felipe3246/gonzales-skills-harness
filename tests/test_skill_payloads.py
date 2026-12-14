@@ -308,6 +308,24 @@ class SkillPayloadTests(unittest.TestCase):
         for heading in ("Quality gates (soft)", "Test Behavior, Not Implementation"):
             self.assertEqual(body.count("\n## " + heading + "\n"), 1, heading)
 
+    def test_ub_mode_gates_share_one_tool_order_and_log_missing_tools(self):
+        body = " ".join((SKILLS / "ub-mode/SKILL.md").read_text(encoding="utf-8").split())
+        raw = (SKILLS / "ub-mode/references/quality-gates.md").read_text(encoding="utf-8")
+        for text in (body, " ".join(raw.split())):
+            for sentence in ("name each gate applied without a tool", "fails to start counts as missing",
+                             "the project's own tool, then the companion"):
+                self.assertIn(sentence, text)
+        self.assertNotIn("Tool preference", raw)
+        gates = {part.split("\n", 1)[0]: " ".join(part.split())
+                 for part in re.split(r"(?m)^## ", raw)[1:]}
+        for title, tool in (("Complexity / CRAP", "crapper"), ("Duplication", "dryer"),
+                            ("Mutation / dead code", "mutator")):
+            with self.subTest(gate=title):
+                order = gates[title].partition("- Tool order: ")[2]
+                places = [order.find(word) for word in ("the project's", f"unclebob/{tool}", "review")]
+                self.assertNotIn(-1, places)
+                self.assertEqual(places, sorted(places))
+
     def test_project_skill_symlinks_mirror_skills(self):
         wanted = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
         self.assertEqual(len(wanted), 15)

@@ -60,8 +60,10 @@ using names such as `mcp/docs::pdf-forms`.
 
 ## Suggested, not installed
 
-- **`ub-mode` companion programs** add optional checks and views. The skill
-  uses project checks when these programs are unavailable.
+- **`ub-mode` companion programs** add optional checks and views. For each
+  gate, the skill uses the project's own tool first, then a companion gate
+  tool, with `jscpd` also available for duplication. If no tool works, the
+  skill reviews without a measurement. [Install the gate tools](#install-the-gate-tools)
 
   - [`crapper`](https://github.com/unclebob/crapper) — CRAP / complexity /
     coverage per function
@@ -90,5 +92,102 @@ using names such as `mcp/docs::pdf-forms`.
   Antigravity and Kiro can use the repository's `SKILL.md` as a standalone
   skill. Place it in `humanizer/` under the corresponding [project skill
   directory](skills.md#where-clients-look-for-skills) or [profile skill directory](../README.md#what-a-run-changes-in-your-profile).
+
+### Install the gate tools
+
+Clone the three tools into the same parent folder so `mutator` has the
+`crapper` checkout next to it. `pip install dryer` and `pip install mutator`
+fetch unrelated packages.
+
+```sh
+git clone https://github.com/unclebob/crapper
+git clone https://github.com/unclebob/dryer
+git clone https://github.com/unclebob/mutator
+```
+
+Each launcher creates a `.venv` inside its checkout and installs
+dependencies from PyPI only when the checkout has no executable
+`.venv/bin/python`. In both recorded runs, an unconstrained first launch
+installed `tree-sitter-language-pack` 2.2.0. Every Python analysis with
+that version exited 1 with `ImportError: cannot import name 'download'`.
+Version 2.0.0 removed the `download` and `get_parser` functions the checkouts
+import.
+[Tree-sitter Language Pack 2.0.0 release notes](https://github.com/xberg-io/tree-sitter-language-pack/releases/tag/v2.0.0)
+
+Use the 1.29.0 constraint below on the first launch of each tool. The
+constraint was checked at [the recorded revisions](verification.md#plugins)
+on macOS arm64 with Python 3.15.2. Set `gate_dir` to the absolute path of
+the parent folder, as in the first line of the block. Check your revisions
+with `git -C "$gate_dir/crapper" rev-parse HEAD` and repeat with `dryer` and
+`mutator` in place of `crapper`. At another revision, platform or Python
+version, the steps are unverified and the constraint may no longer apply.
+
+Python runs that generate coverage, including default `crapper` and
+`mutator`, execute the project's tests and `pip install` missing `coverage`.
+If the project selects pytest, those runs also install `pytest` when it is
+missing.
+[Crapper coverage requirements](https://github.com/unclebob/crapper/blob/fdd0c01387e4211c74b23c2cdd11c06d90883838/README.md#what-each-language-counts)
+
+The coverage runner looks for `.venv/bin/python`, then `venv/bin/python`, in
+the nearest folder holding `pyproject.toml`, `setup.cfg`, `setup.py`,
+`pytest.ini` or `tox.ini`, otherwise in the project root. Without either, it
+uses the `python3` on `PATH`. Create the environment in that folder before
+using the default runs.
+
+The commands below use `crapper --no-coverage`, `dryer` and `mutator --scan`
+to skip the tests and coverage-tool installs. Run this block yourself from
+the project you want to check with `python3` 3.11 or later on `PATH`.
+Replace `path/to/file.py` with a Python file from that project.
+
+```sh
+gate_dir=/absolute/path/to/gates
+printf '%s\n' 'tree-sitter-language-pack==1.29.0' > "$gate_dir/gate-constraints.txt"
+PIP_CONSTRAINT="$gate_dir/gate-constraints.txt" "$gate_dir/crapper/crapper" --no-coverage
+PIP_CONSTRAINT="$gate_dir/gate-constraints.txt" "$gate_dir/dryer/dryer"
+PIP_CONSTRAINT="$gate_dir/gate-constraints.txt" "$gate_dir/mutator/mutator" --scan path/to/file.py
+```
+
+The first constrained Python analysis downloads a parser bundle of about
+28 MB, whichever tool runs first (`crapper` in the block above). On macOS,
+the three checkouts share the cache at
+`~/Library/Caches/tree-sitter-language-pack/v1.29.0/`. If the download times
+out (`Download error: Failed to read download body: timeout: global`), run
+the same command again. The first recorded run completed the
+download on the next invocation, and the second had no timeout.
+
+If a first launch failed for another reason, ran with a `python3` older than
+3.11 or ran without the constraint, delete that checkout's `.venv` and repeat
+the first launch.
+
+To call a tool by name, put its checkout folder on `PATH` or put an
+executable wrapper on `PATH` with a `#!/bin/sh` header and one command,
+`exec "/absolute/path/to/dryer/dryer" "$@"`. A symbolic link fails because
+the launcher uses its invocation path to find the checkout. If it created
+a `.venv` beside the link, delete that environment. The setup notice
+(unreleased, added after `v1.1.1`) checks for executable files on `PATH`.
+A symbolic link and a launcher under an older `python3` can both satisfy
+that check and fail when run. [Gate tool notice](installer.md#gate-tool-notice)
+
+- In both recorded Python runs, `dryer` wrote `.metrics/dry.edn` without
+  running tests.
+- `crapper` wrote `.metrics/crap.edn`. Its default run executed the tests
+  and wrote reports under `target/coverage/`, including
+  `target/coverage/python/lcov.info`. Use `--no-coverage` for
+  complexity alone or `--use-existing-coverage` to read the reports already
+  on disk. Both options avoided running the tests.
+  [Crapper coverage commands](https://github.com/unclebob/crapper/blob/fdd0c01387e4211c74b23c2cdd11c06d90883838/README.md#coverage-commands)
+- Default `mutator` ran the tests, wrote `.metrics/mutate/` and used
+  `target/mutation-workers/`. Use `--scan` to list mutation sites without
+  running tests. `--no-coverage` and `--use-existing-coverage` avoided
+  generating coverage and still ran mutation tests. Both recorded runs used
+  these two options, and `crapper --use-existing-coverage`, only with
+  `coverage` already installed.
+
+Not confirmed in the recorded run: restoration from `target/mutator-backup/`
+after an interrupted older run.
+[Mutator workers](https://github.com/unclebob/mutator/blob/264dc965fa79b60942018143e7e323b517635a69/README.md#workers)
+
+[jscpd installation](https://jscpd.dev/start/installation) ·
+[Recorded gate tool runs](verification.md#plugins)
 
 [Sources and licenses for manual options](references.md#manual-options)

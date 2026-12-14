@@ -268,6 +268,160 @@ install returned `unknown marketplace`.
 At `9923c3e`, the Codex CLI registered a marketplace, listed its plugins
 and removed the marketplace afterward. The commands exercised catalog lookup.
 
+**Gate tools in a scratch folder on 2026-12-14.** On macOS 27.2.1
+(build `26B131`, `Darwin arm64`), `python3 --version` printed `3.15.2` and
+`/usr/bin/python3 --version` printed `3.9.6`. The checkouts were `crapper`
+`fdd0c01387e4211c74b23c2cdd11c06d90883838`, `dryer`
+`ad371d460854b937039410d2c3889a4da94a753a` and `mutator`
+`264dc965fa79b60942018143e7e323b517635a69`. The fixture was a Git project
+with two similar Python functions and a test that created `tests-ran`.
+The launcher probes used a scratch home, pip cache and project interpreter.
+The fixture had no virtual environment of its own, so the coverage runner
+used the scratch interpreter as `python3` on `PATH`. For the constrained
+launches, `PIP_CONSTRAINT` pointed to a file containing
+`tree-sitter-language-pack==1.29.0` while each checkout's `.venv` was rebuilt.
+
+- With `/usr/bin:/bin` on `PATH`, `dryer demo.py` failed to install the
+  editable checkout and printed `No module named dryer` (exit 1). It left a
+  checkout `.venv` with Python 3.9.6. Running the launcher with 3.15.2 on
+  `PATH` reused the stale environment and failed with the same message
+  (exit 1). Deleting `.venv` let the launcher build a 3.15.2 environment and
+  populate the pip cache. The installed `tree-sitter-language-pack` 2.2.0
+  then raised `ImportError: cannot import name 'download'` (exit 1).
+- `dryer demo.py` with the checkout on `PATH` and through an executable
+  wrapper initially hit that import error (exit 1 each). A symbolic link
+  also resolved to an executable file. It created `.venv` beside the link
+  and printed `No module named dryer` after pip looked for a Python project
+  in the link's folder (exit 1). The link and that environment were removed.
+  With the 1.29.0 constraint, the first analysis timed out downloading the
+  parser bundle with `Download error: Failed to read download body: timeout:
+  global` (exit 1). The next checkout-on-`PATH` invocation and the
+  wrapper each reported a duplicate at score `1.00` (exit 0). A fresh
+  checkout `.venv` with the cached parser also reported that duplicate.
+- `mutator --scan demo.py` from a checkout without neighboring `crapper`
+  asked for it to be cloned next to `mutator` (exit 2). With that neighbor,
+  `mutator` reached the parser import error (exit 1). A fresh launcher run
+  constrained to 1.29.0 listed 16 mutation sites (exit 0).
+- With 2.2.0, `dryer`, `crapper --no-coverage` and `mutator --scan demo.py`
+  hit the parser import error (exit 1 each). They left neither `tests-ran`
+  nor a report. `crapper --threshold 1`, `crapper` and `mutator demo.py`
+  each ran the test and wrote `target/coverage/python/lcov.info` before the
+  same error (exit 1 each). The project interpreter's `pip list` gained
+  `coverage` 7.18.0 at the threshold run and stayed the same through the
+  two default runs.
+- With all three checkout environments rebuilt, the guide's three
+  absolute-path commands ran from the fixture and each exited 0.
+  `"$scratch/tools/crapper/crapper" --no-coverage` reported complexity `3`
+  and coverage `N/A` for each function and wrote `.metrics/crap.edn`.
+  `"$scratch/tools/dryer/dryer"` reported a duplicate and wrote
+  `.metrics/dry.edn`. `"$scratch/tools/mutator/mutator" --scan demo.py`
+  printed 16 sites and wrote no report. All three left no `tests-ran` or
+  `target/`.
+- With 1.29.0, `crapper --threshold 1` printed `CRAP threshold exceeded:
+  3.0 > 1.0` and exited 2. Default `crapper` reported CRAP `3.0` and 87.5%
+  coverage for each function and exited 0. Both wrote `.metrics/crap.edn`
+  and the LCOV report and created `tests-ran`. `mutator demo.py` reported
+  11 killed and five surviving mutations out of 16 (68.8%, exit 3),
+  created `tests-ran` and wrote the LCOV report and
+  `.metrics/mutate/demo.edn`. It left an empty `target/mutation-workers/`.
+  `pip list` showed no additional packages through those three runs.
+- `crapper --use-existing-coverage` wrote its metrics (exit 0) and left
+  `tests-ran` absent. `mutator --use-existing-coverage demo.py` wrote its
+  snapshot (exit 3) and created `tests-ran`. Both kept the input LCOV file's
+  SHA-256. `mutator --no-coverage demo.py` created `tests-ran` and wrote a
+  snapshot (exit 3) with no coverage file. With a `pytest.ini` fixture,
+  `crapper` installed `pytest` 9.2.0 into the scratch project interpreter,
+  ran one passing test and wrote metrics and coverage (exit 0).
+- After `python -m pip uninstall -y coverage` in the project interpreter,
+  `mutator demo.py` printed `Installing coverage for Python coverage`,
+  installed `coverage` 7.18.0 and exited 3.
+- For each run in the fixture, `git status --short --untracked-files=all
+  --ignored` showed the two staged fixture files and the outputs above.
+  Coverage runs also wrote Python bytecode and coverage data. The pytest
+  run added `.pytest_cache/`. The scratch home held Apple Python bytecode
+  and the parser bundle under `Library/Caches/tree-sitter-language-pack/v1.29.0/`.
+  The XDG cache folder was absent.
+- With the executable `dryer` symbolic link and the `crapper` and `mutator`
+  checkout folders on `PATH`, `./setup.sh --all --dry-run` in a scratch
+  profile exited 0 and printed no gate notice.
+- The PyPI JSON endpoint for `dryer` returned HTTP 200 with version `1.0a1`
+  and summary `coerce and serialize data structures`. The endpoint for
+  `mutator` returned HTTP 200 with version `0.0.1` and summary `Mutates the
+  value of a however nested dictionary using the callback function.` The
+  `crapper` endpoint returned HTTP 404. The `jscpd` installation page and
+  MIT license file returned HTTP 200.
+
+The run did not install or run `jscpd` or exercise recovery from a legacy
+`mutator` backup. [Gate tool installation](plugins.md#install-the-gate-tools)
+
+**Second run of the guide on 2026-12-14.** Fresh checkouts of the three tools
+at the same revisions ran in a separate scratch folder on the same machine, with the
+same macOS and Python versions. A separate Git fixture recorded executions
+of its unittest suite in `tests-ran`. The fixture had no virtual environment
+of its own. The scratch `python3` on `PATH` initially held only pip 26.2.2.
+
+- After cloning and creating the constraint file, the guide's three
+  absolute-path commands ran in order and each exited 0. The first launch
+  (`crapper --no-coverage`) took 82 s including the download of a
+  27,670,133-byte parser bundle, with no timeout. The other checkouts reused
+  the bundle in `Library/Caches/tree-sitter-language-pack/v1.29.0/` under the
+  scratch home. `crapper` wrote `.metrics/crap.edn`. `dryer` reported a
+  duplicate at score `1.00` and wrote `.metrics/dry.edn`.
+  `mutator --scan demo.py` listed eight sites and added no files. The three
+  commands left `tests-ran` absent and installed nothing into the scratch
+  project interpreter.
+- Fresh launches without `PIP_CONSTRAINT` installed `tree-sitter-language-pack`
+  2.2.0 and all three exited 1 with `ImportError: cannot import name 'download'`.
+  Rerunning `dryer` with the constraint reused 2.2.0 and hit the same error
+  (exit 1). The launcher skipped pip because `.venv/bin/python` was already
+  executable.
+- The symbolic link passed the setup lookup expression (exit 0). Its
+  launcher created `.venv` beside the link and printed `No module named
+  dryer` (exit 1). The checkout on `PATH` and the executable wrapper each
+  reported the duplicate (exit 0). `mutator --scan demo.py` without a sibling
+  `crapper` asked for that checkout (exit 2).
+- A first `dryer demo.py` launch with the constraint and Python 3.9.6 failed
+  the editable install, left a 3.9.6 `.venv` and printed `No module named
+  dryer` (exit 1). Switching to 3.15.2 on `PATH` reused the environment and
+  exited 1 again. Deleting the checkout `.venv` and relaunching with 3.15.2
+  produced the duplicate (exit 0).
+- Default `crapper` ran the tests and wrote `.metrics/crap.edn`,
+  `target/coverage/python/.coverage` and `target/coverage/python/lcov.info`.
+  It reported CC `3`, coverage 100% and CRAP `3.0` for both functions (exit 0).
+  `crapper --threshold 1` reported `3.0 > 1.0` (exit 2). Default
+  `mutator demo.py` ran tests in the project and workers, wrote
+  `.metrics/mutate/demo.edn` and left an empty `target/mutation-workers/`.
+  It killed five of eight mutants with three survivors (62.5%, exit 3).
+- `crapper --use-existing-coverage` reported 100% coverage from the report
+  on disk and ran no tests (exit 0). `mutator --use-existing-coverage demo.py`
+  ran tests with no coverage command in the log and the LCOV SHA-256
+  unchanged (exit 3). `mutator --no-coverage demo.py` ran tests with no
+  coverage command and left the `.coverage` and `lcov.info` modification
+  times unchanged (exit 3). These three probes had `coverage` already
+  installed in the scratch project interpreter.
+- At the recorded revision, `crapper`'s `src/crapper/runners.py` selects
+  `.venv/bin/python`, then `venv/bin/python`, then the `python3` on `PATH`.
+  It looks for the first two in the nearest folder holding `pyproject.toml`,
+  `setup.cfg`, `setup.py`, `pytest.ini` or `tox.ini`, otherwise in the project
+  root. The fixture had those files only at its root.
+  Default `crapper` and `mutator` each installed `coverage` 7.18.0 into the
+  scratch interpreter when it was missing. With `pytest.ini`, `crapper`
+  installed `pytest` 9.2.0 and ran two passing tests (exit 0). The
+  `mutator --no-coverage --verbose demo.py` log showed the `mutator` checkout
+  interpreter running tests in the project and the workers.
+- The linked companion and `humanizer` repositories, pinned READMEs,
+  Tree-sitter Language Pack 2.0.0 release notes and `jscpd` installation,
+  exit-code and MIT license pages returned HTTP 200. The READMEs had the
+  cited sections, and the release notes confirmed removal of `download`
+  and `get_parser`. PyPI returned HTTP 200 for the unrelated `dryer` 1.0a1
+  and `mutator` 0.0.1 packages and HTTP 404 for `crapper`.
+
+The second run did not run setup itself, install or run `jscpd`, install
+the PyPI lookalikes, run `uml-viewer` or `humanizer`, invoke `ub-mode`,
+exercise a parser download timeout and retry, restore a legacy `mutator`
+backup, install coverage into a global Python or run `mutator` with test
+dependencies outside its chosen interpreter.
+
 ### Steering modes
 
 Headless runs of Claude Code 2.1.334 and Codex CLI 0.173.0 at `e2ee96a`
@@ -333,6 +487,15 @@ temporary directories.
 - With the profile installed, this repository's project guard defers to the
   profile copy in Claude Code (one decision), while both copies decide in
   Codex, as documented in `hooks/README.md`.
+- On 2026-12-14, in the working tree based on `209a400`, on macOS 27.2.1
+  arm64 with Bash 3.2.57 and Python 3.15.2 and 3.9.6, `tests/test_setup.py`
+  checked the gate tool notice on a restricted `PATH`. With no tools, real
+  and dry runs printed all three lines after the last closing line, exited 0
+  and left stderr empty. The dry run left the profile unchanged. With executable stubs for all
+  gates, there was no notice and no stub ran. Either `dryer` or `jscpd` alone
+  removed duplication from the notice. A non-executable file, a directory
+  and a broken symlink did not satisfy their gates. A failed run printed
+  no gate notice.
 
 These are file and command-level checks. They do not show that a client
 loads the files in a session.

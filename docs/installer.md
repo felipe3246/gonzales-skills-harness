@@ -242,6 +242,57 @@ refusals as a real run.
 
 Use `--with-plugins` in a dry run to see the plugin commands without signing in.
 
+## Gate tool notice
+
+Setup prints a `ub-mode` gate tool notice (unreleased, added after `v1.1.1`)
+to standard output after `Pronto.` and the other closing lines when at least
+one gate has no command on `PATH`. This applies to successful runs, real or
+`--dry-run`. Setup prints nothing about gates when every gate has a command.
+
+| Gate | Command on `PATH` |
+| --- | --- |
+| Complexity and CRAP | `crapper` |
+| Duplication | `dryer` or `jscpd` |
+| Mutation | `mutator` |
+
+When all three gates lack a command, setup prints the following notice.
+
+```text
+Gates do ub-mode sem ferramenta no PATH: complexidade (crapper), duplicação (dryer ou jscpd), mutação (mutator).
+Sem ferramenta, o ub-mode aplica esses gates por revisão, sem medição, salvo se o projeto tiver a sua.
+Como instalar: docs/plugins.md#suggested-not-installed.
+```
+
+The first line lists only the gates without a command. A name counts when
+`command -v` resolves it to an executable file. The lookup runs no gate
+program, makes no network request, installs nothing and keeps the setup exit
+status.
+
+[Installation steps](plugins.md#suggested-not-installed) ·
+[Quality gates](../skills/ub-mode/references/quality-gates.md) ·
+[Installer verification](verification.md#installer)
+
+- Setup matches a command by name, so an unrelated program with the same name
+  satisfies the check.
+- Setup reads the `PATH` of the shell that runs it. A client started another
+  way can have a different one. Setup cannot see a tool that belongs to a
+  project.
+- A present tool does not mean a gate runs or fails. `dryer` exits 0 after
+  any report. `crapper` exits 0 after a report unless a threshold option is
+  passed. In the recorded Python project it exited 2 above `--threshold 1`.
+  `crapper`, `dryer` and `mutator` each exited 1 without an analysis report
+  when a parser dependency failed to import.
+  `jscpd` exits 0 when it finds duplication unless a gate is set (an option
+  such as `--threshold` or `--exit-code`, or a `boundaries` rule). Nothing in
+  the harness runs the gates.
+  [dryer README](https://github.com/unclebob/dryer#what-each-language-compares) ·
+  [crapper README](https://github.com/unclebob/crapper#run) ·
+  [jscpd exit codes](https://jscpd.dev/reference/exit-codes) ·
+  [Gate tool verification](verification.md#plugins)
+- The notice prints on every successful run while a gate has no command.
+- A subagent that does not load the skill does not receive the action log
+  sentence.
+
 ## Update and uninstall
 
 Follow the steps in the README:

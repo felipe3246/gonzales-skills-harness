@@ -399,6 +399,9 @@ for HCP Terraform and the Terraform Registry also remain unverified.
   [mutator](https://github.com/unclebob/mutator) ·
   [mutator license](https://github.com/unclebob/mutator/blob/main/LICENSE) ·
   [uml-viewer](https://github.com/unclebob/uml-viewer)
+- `jscpd` is a manual alternative to `dryer` for the duplication gate.
+  [jscpd](https://github.com/kucherenko/jscpd) ·
+  [MIT license](https://github.com/kucherenko/jscpd/blob/master/LICENSE)
 
 ## Terms still unconfirmed
 

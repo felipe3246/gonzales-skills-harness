@@ -149,7 +149,10 @@ missing. Scope every gate to the area you changed.
 - **Mutation / dead code:** cover the uncovered, kill survivors, delete dead
   code you own from this change.
 
-Tool preferences (crapper, dryer, mutator) and fallbacks are in
+Every gate uses one tool order: the project's own tool, then the companion
+program (crapper, dryer, mutator), then review without a measurement. A
+companion that fails to start counts as missing. In the action log, name each
+gate applied without a tool. Detail is in
 [references/quality-gates.md](references/quality-gates.md).
 
 ## Refactoring
