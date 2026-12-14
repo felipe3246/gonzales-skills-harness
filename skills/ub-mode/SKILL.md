@@ -120,6 +120,10 @@ Every non-trivial change follows:
 - Reproduce it.
 - Fix the cause.
 - A guard that only hides the crash is not a fix.
+- A failing check you cannot fix is reported with its output, never weakened,
+  skipped or deleted. That covers a check that runs and fails. A gate with no
+  tool and a test that proves nothing keep the treatment in "Quality gates
+  (soft)" and "Test Behavior, Not Implementation".
 
 ## Sequence work into verifiable units
 

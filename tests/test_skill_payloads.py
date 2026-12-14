@@ -297,6 +297,17 @@ class SkillPayloadTests(unittest.TestCase):
             self.assertIn(f"github.com/unclebob/{tool}", reference)
             self.assertNotIn(f"github.com/unclebob/{tool}", body)
 
+    def test_ub_mode_scopes_the_failing_check_sentence(self):
+        body = (SKILLS / "ub-mode" / "SKILL.md").read_text(encoding="utf-8")
+        fix = " ".join(body.split("\n## Fix Root Causes\n", 1)[1].split("\n## ", 1)[0].split())
+        self.assertIn("- A failing check you cannot fix is reported with its output, never "
+                      "weakened, skipped or deleted. That covers a check that runs and "
+                      "fails. A gate with no tool and a test that proves nothing keep the "
+                      'treatment in "Quality gates (soft)" and "Test Behavior, Not '
+                      'Implementation".', fix)
+        for heading in ("Quality gates (soft)", "Test Behavior, Not Implementation"):
+            self.assertEqual(body.count("\n## " + heading + "\n"), 1, heading)
+
     def test_project_skill_symlinks_mirror_skills(self):
         wanted = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}
         self.assertEqual(len(wanted), 15)
@@ -425,6 +436,32 @@ class GlobalGuidelinesTests(unittest.TestCase):
         self.assertIn("carry this contract and principle 5", flat)
         self.assertIn("`coding-worker` or `verifier` prompt already carries both", flat)
         self.assertIn("Non-coding agents get principle 5 only.", flat)
+
+    def test_reports_failing_checks_and_stays_inside_the_task(self):
+        flat = " ".join(self.text.split())
+        self.assertIn("fix root causes; a failing check you cannot fix is reported with "
+                      "its output, never weakened, skipped or deleted; finish verifiable "
+                      "units;", flat)
+        self.assertTrue(flat.endswith(
+            "- Stay inside the task. Unless asked, do not install software outside the "
+            "project, change global or profile configuration, or send project data to "
+            "services the task does not name."), flat[-90:])
+
+    def test_task_boundary_is_narrower_than_the_unattended_append(self):
+        flat = " ".join(self.text.split())
+        append = " ".join((ROOT / "guidelines" / "unattended-append.md")
+                          .read_text(encoding="utf-8").split())
+        for broader in ("contact services the task does not name",
+                        "touch files outside the working directory"):
+            self.assertIn(broader, append)
+            self.assertNotIn(broader, flat)
+
+    def test_guide_states_the_current_line_count(self):
+        guide = (ROOT / "docs" / "guidelines.md").read_text(encoding="utf-8")
+        size = guide.split("\n## Size limit\n", 1)[1].split("\n## ", 1)[0]
+        stated = re.search(r"\((\d+) lines and about", size)
+        self.assertIsNotNone(stated, size)
+        self.assertEqual(int(stated.group(1)), len(self.text.splitlines()))
 
 
 class SkillCheckerTests(unittest.TestCase):
