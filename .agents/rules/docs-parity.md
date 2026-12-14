@@ -24,7 +24,6 @@ globs: "README.md, CONTRIBUTING.md, SECURITY.md, AGENTS.md, TEAMS.md, docs/**, h
   rules; Antigravity `globs` is one comma-separated string).
 - Keep counts, paths and commands in sync with `setup.sh` and the tests.
 - Use the vocabulary in `CONTRIBUTING.md` and each client's default interface.
-- `docs/archive/` is frozen history: do not update it.
 
 ## Impact checks
 
@@ -46,10 +45,10 @@ edits.
   `TEAMS.md`, the applicable rule, affected prompts and tests. Use links for
   repeated details. Regenerate affected projections from canonical sources.
 - **Renamed or retired material.** Search for incoming paths, heading
-  fragments and prose references, including CLI messages. Update callers,
-  preserve unique evidence and keep frozen history (`docs/archive/`) intact.
-  Record new observations only after running the check. Add a regression test
-  for a reproducible failure where practical.
+  fragments and prose references, including CLI messages. Update callers
+  and preserve unique evidence. Record new observations only after running
+  the check. Add a regression test for a reproducible failure where
+  practical.
 
 ## Reporting unresolved problems
 

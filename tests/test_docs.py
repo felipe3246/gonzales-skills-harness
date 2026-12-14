@@ -816,7 +816,7 @@ class DocsLinkTests(unittest.TestCase):
             from .test_integrity import git_entries
         else:
             from test_integrity import git_entries
-        excluded = (".agents/", ".claude/", ".kiro/", ".codex/", "docs/archive/")
+        excluded = (".agents/", ".claude/", ".kiro/", ".codex/")
         paths = [ROOT / name for name, mode in git_entries(ROOT)
                  if name.endswith(".md") and mode != "120000"
                  and not name.startswith(excluded)]
@@ -824,12 +824,23 @@ class DocsLinkTests(unittest.TestCase):
         self.assertIn(ROOT / "skills/diagram-design/references/onboarding.md", paths)
         self.assertIn(ROOT / "rules/docs-parity.md", paths)
         self.assertIn(ROOT / "agents/coding-worker.md", paths)
-        self.assertIn(ROOT / "docs/research/2026-12-11-agent-review-patterns.md", paths)
-        self.assertIn(ROOT / "docs/superpowers/specs/2026-12-11-sdd-agent-reviews-design.md", paths)
-        for example in ("docs/archive/README.md", ".agents/rules/docs-parity.md",
-                        ".claude/rules/docs-parity.md", ".kiro/steering/docs-parity.md"):
+        for example in (".agents/rules/docs-parity.md", ".claude/rules/docs-parity.md",
+                        ".kiro/steering/docs-parity.md"):
             self.assertNotIn(ROOT / example, paths)
         self.assertEqual(relative_link_problems(paths, ROOT), [])
+
+    def test_working_records_stay_local(self):
+        if __package__:
+            from .test_integrity import git_entries
+        else:
+            from test_integrity import git_entries
+        local = ("docs/archive/", "docs/research/", "docs/superpowers/")
+        self.assertEqual([name for name, _mode in git_entries(ROOT)
+                          if name.startswith(local)], [])
+        ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        for folder in ("/docs/archive/", "/docs/research/",
+                       "/docs/superpowers/plans/", "/docs/superpowers/specs/"):
+            self.assertIn(folder, ignored)
 
     def test_fragment_punctuation(self):
         with TemporaryDirectory() as tmp:

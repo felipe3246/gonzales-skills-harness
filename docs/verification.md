@@ -517,8 +517,10 @@ byte-identical to `skills/skill-creator/eval-viewer/generate_review.py` at
 
 ## Earlier runs
 
-The December 1, 2026 implementation plan for Antigravity and Kiro records
-these runs from before subagents and hooks. The counts are from that date.
+An implementation plan for Antigravity and Kiro dated December 1, 2026
+recorded these runs from before subagents and hooks. That plan is a working
+record and is no longer part of the repository tree. The counts are from
+that date.
 
 - All 38 tests passed as an unprivileged user on macOS with Bash 3.2.57
   and on Debian 13.6 with Bash 5.2.37. `agy` validated the 14 installed

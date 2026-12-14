@@ -40,8 +40,10 @@ and include the affected generated copies in your PR.
 Follow the [documentation parity rule](rules/docs-parity.md) for docs
 changes; it says how the documentation is organized.
 
-Old records, kept as history and not maintained, are in the
-[archive](docs/archive/).
+Working records (specifications, implementation plans, research notes and
+archived reviews) stay in local folders that `.gitignore` lists. Keep them
+out of commits and out of links in tracked files. `tests/test_docs.py` fails
+when a tracked file sits in one of those folders.
 
 ## Add a skill
 
