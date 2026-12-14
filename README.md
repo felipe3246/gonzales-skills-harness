@@ -105,7 +105,7 @@ for a review that must prevent writes. [Subagent permissions](docs/subagents.md#
 
 | Hook | Runs | What it does | Installed for |
 |---|---|---|---|
-| Git guard | Before a shell command | Denies a `git commit` or `gh pr create` command whose message credits an AI. For a push to the default branch, or one whose destination or default branch it cannot work out locally, Claude Code and Antigravity ask you to confirm and Codex and Kiro deny it | All four |
+| Git guard | Before a shell command | Denies a `git commit` or `gh pr create` command whose message credits an AI. For a push to the default branch, or one whose destination or default branch it cannot work out locally, Claude Code and Antigravity ask you to confirm and Codex and Kiro deny it. The guard denies when it cannot decide (unreleased, added after `v1.1.1`). | All four |
 | Diagram validator | After a file is written | Checks `.drawio` files and `diagram-design` HTML with the validators bundled in those two skills. It runs after the file is written, so it cannot stop the write. The report is returned to the agent in Claude Code and Codex, shown as a warning in Kiro, and in Antigravity only printed to stderr | All four |
 | Scratch reminder | When the agent stops | Reminds the agent once about registered files that still exist. Setup creates no registry, so the reminder is silent in a default session | All four |
 | PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) you can open from a private temporary folder. Also prunes older snapshot files and snapshots of folders proven gone | Claude Code |
@@ -133,7 +133,7 @@ Codex (Git guard).
 - Bash 3.2 or later (macOS `/bin/bash` works).
 - `python3` 3.9 or newer for subagents and hooks. Skills and guidelines
   still install without it. `--no-agents --no-hooks` needs no Python.
-- The installed hooks call `python3` every time the client runs them.
+- If `python3` is missing from the client's `PATH`, the Git guard denies every shell command and the write guard denies every write-tool call in this repository, stopping unattended runs (unreleased, added after `v1.1.1`).
 
 [All requirements](docs/installer.md)
 

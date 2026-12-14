@@ -15,6 +15,10 @@ existing files in your profile.
   distributions), or util-linux `flock`. With none of them, a real run stops
   before writing anything. `--dry-run` needs no lock helper.
 - The installed hooks call `python3` every time the client runs them.
+  If it is missing from the client's `PATH`, the Git guard denies every shell
+  command and the write guard denies every write-tool call in this repository,
+  stopping unattended runs (unreleased, added after `v1.1.1`).
+  [When a guard cannot decide](hooks.md#when-a-guard-cannot-decide)
 
 ## Options
 

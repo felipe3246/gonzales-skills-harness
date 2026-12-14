@@ -5,6 +5,7 @@ temporary directory (temporary HOME, project root, git repositories and
 TMPDIR) and never touches the real profile.
 """
 import errno
+import hashlib
 import json
 import os
 import re
@@ -350,11 +351,32 @@ class GuardGitPolicyPushTest(TempDirTest):
         shim.write_text(f'#!/bin/sh\necho "$*" >> "{self.git_log}"\nexec "{shutil.which("git")}" "$@"\n')
         shim.chmod(0o755)
 
-    def decide(self, client, command):
+    def guard_result(self, client, command, deadline=None, stdin=None, setup=""):
         env = dict(os.environ, HOME=str(self.tmp / "home"), ALLOW_DEFAULT_BRANCH_PUSH="1",
                    PATH=f"{self.bin}{os.pathsep}{os.environ['PATH']}")
-        result = run_hook("guard_git_policy.py", client, shell_payload(client, command, self.repo), env)
-        return decision_of(client, result)
+        argv = [sys.executable, "-B", str(SCRIPTS / "guard_git_policy.py")]
+        if deadline is not None:
+            argv[2:] = ["-c", f"import sys; sys.path.insert(0, {str(HOOKS)!r})\n"
+                              "from scripts import guard_git_policy as hook\n"
+                              f"sys.argv[0] = 'guard_git_policy.py'; hook.DEADLINE_SECONDS = {deadline}\n"
+                              f"{setup}sys.exit(hook.main())\n"]
+        source = ({"stdin": stdin} if stdin is not None
+                  else {"input": json.dumps(shell_payload(client, command, self.repo))})
+        return subprocess.run(argv + ["--client", client], capture_output=True, text=True, env=env, timeout=60, **source)
+
+    def decide(self, client, command):
+        return decision_of(client, self.guard_result(client, command))
+
+    def stub_git(self, body):
+        (self.bin / "git").write_text(f'#!/bin/sh\n{body}\nexec "{shutil.which("git")}" "$@"\n')
+
+    def assert_deadline_denial(self, client, command, **kwargs):
+        started = time.monotonic()
+        result = self.guard_result(client, command, deadline=1, **kwargs)
+        self.assertLess(time.monotonic() - started, 10)
+        self.assertEqual(decision_of(client, result), "deny", result.stderr)
+        self.assertEqual(reason_of(client, result),
+                         GUARD_FAILURE.format("guard_git_policy", "the time limit of 1 seconds was reached"))
 
     def test_push_to_detected_default_branch_asks_or_denies(self):
         expected = {"claude": "ask", "antigravity": "force_ask", "codex": "deny", "kiro": "deny"}
@@ -448,6 +470,68 @@ class GuardGitPolicyPushTest(TempDirTest):
     def test_environment_variable_does_not_authorize(self):
         command = "ALLOW_DEFAULT_BRANCH_PUSH=1 git push origin trunk"
         self.assertEqual(self.decide("codex", command), "deny")
+
+    def test_deadline_ends_a_sleeping_git_in_a_denial(self):
+        pid = self.tmp / "git.pid"
+        self.stub_git(f'echo $$ > "{pid}"; exec sleep 30')
+        for client in CLIENTS:
+            with self.subTest(client=client):
+                self.assert_deadline_denial(client, "git push origin feature")
+                self.assertRaises(ProcessLookupError, os.kill, int(pid.read_text()), 0)
+
+    def test_deadline_ends_a_blocked_read_in_a_denial(self):
+        os.mkfifo(self.repo / "message")
+        read_end, write_end = os.pipe()
+        self.addCleanup(os.close, read_end)
+        self.addCleanup(os.close, write_end)
+        finalizer = ("import time\nclass Slow(object):\n    def __del__(self):\n        time.sleep(1.5)\n"
+                     "inspect = hook.check_attribution\n"
+                     "hook.check_attribution = lambda commands: [Slow() and None, inspect(commands)][1]\n")
+        for client in CLIENTS:
+            with self.subTest(case="named pipe message file", client=client):
+                self.assert_deadline_denial(client, "git commit -F message")
+        for case, kwargs in (("standard input left open", {"stdin": read_end}),
+                             ("alarm inside a finalizer", {"setup": finalizer})):
+            with self.subTest(case=case):
+                self.assert_deadline_denial("claude", "git commit -F message", **kwargs)
+
+    def test_deadline_covers_queries_that_each_finish_in_time(self):
+        self.stub_git("sleep 0.4")
+        self.assert_deadline_denial("claude", "git push")
+
+    def test_failed_query_fails_safe(self):
+        git(self.repo, "config", "remote.origin.push", "refs/heads/feature:refs/heads/trunk")
+        expected = {"claude": "ask", "antigravity": "force_ask", "codex": "deny", "kiro": "deny"}
+        for failing, command in (("remote.origin.push", "git push origin"),
+                                 ("refs/remotes/origin/HEAD", "git push origin trunk")):
+            self.stub_git(f'case "$*" in *{failing}*) exit 3;; esac')
+            for client in CLIENTS:
+                with self.subTest(failing=failing, client=client):
+                    result = self.guard_result(client, command)
+                    self.assertEqual(decision_of(client, result), expected[client])
+                    self.assertIn("the destination of this git push cannot be determined (a local git query "
+                                  "failed)", reason_of(client, result))
+
+    def test_query_limit_and_undetermined_statuses(self):
+        registered = {spec[0]: spec[-1] for spec in install_hooks.HOOKS}["guard_git_policy"]
+        self.assertEqual((guard_git_policy.DEADLINE_SECONDS, registered, hook_io.time_left()), (20, 30, float("inf")))
+        call = guard_git_policy.GitCall(str(self.repo), [], "push", [])
+        done = lambda status: subprocess.CompletedProcess([], status, "value\n", "")
+        query = lambda: guard_git_policy.git(call, "config", "--get", "k")
+        with mock.patch.object(guard_git_policy.subprocess, "run") as run:
+            for left, limit in ((float("inf"), 20.5), (3.5, 4.0)):
+                with mock.patch.object(hook_io, "time_left", return_value=left):
+                    run.side_effect = [done(0)]
+                    self.assertEqual((query(), run.call_args.kwargs["timeout"]), ("value", limit))
+            with mock.patch.object(hook_io, "time_left", return_value=-1):
+                run.side_effect = [done(1), subprocess.TimeoutExpired("git", 1)]
+                self.assertEqual(query(), "")
+                self.assertEqual(run.call_args.kwargs["timeout"], 0.55)
+                self.assertRaises(hook_io.DeadlineExpired, query)
+            for outcome in (done(128), done(3), OSError(), subprocess.TimeoutExpired("git", 1)):
+                run.side_effect = [outcome]
+                with self.subTest(outcome=outcome):
+                    self.assertRaises(guard_git_policy.Undetermined, query)
 
 
 THIRD_PARTY = {"type": "command", "command": "/opt/thirdparty/secret-token-check.sh", "timeout": 5}
@@ -2427,16 +2511,37 @@ class HookIoDialectTest(unittest.TestCase):
     def test_profile_command_is_shared_with_the_installer(self):
         config = Path("/h/.kiro/hooks/gonzales-harness-profile.json")
         command = hook_io.profile_command(Path("/h/s"), "guard_git_policy", "kiro", "PreToolUse", config)
-        self.assertIn("exec python3 -B \"$s\" --client kiro", command)
+        self.assertIn('out=$(python3 -B "$s" --client kiro); hook_status=$?', command)
+        self.assertNotIn("exec python3", command)
         self.assertIn("s=/h/s/scripts/guard_git_policy.py", command)
         self.assertEqual(install_hooks.command_for("kiro", "profile", "guard_git_policy", Path("/h/s"), config),
                          command)
 
-    def test_invalid_stdin_is_a_non_blocking_error(self):
-        result = subprocess.run([sys.executable, "-B", str(SCRIPTS / "guard_git_policy.py"),
-                                 "--client", "claude"], input="not json", capture_output=True, text=True)
-        self.assertEqual(result.returncode, 1)
-        self.assertIn("not JSON", result.stderr)
+    def test_invalid_stdin_stays_non_blocking_outside_the_guards(self):
+        for script in ("validate_diagram_output.py", "check_scratch_cleanup.py", "precompact_snapshot.py"):
+            with self.subTest(script=script):
+                result = subprocess.run([sys.executable, "-B", str(SCRIPTS / script), "--client", "claude"],
+                                        input="not json", capture_output=True, text=True)
+                self.assertEqual((result.returncode, "not JSON" in result.stderr), (1, True))
+        wrapper = (f"import sys\nsys.path.insert(0, {str(HOOKS / 'lib')!r})\nimport hook_io\n"
+                   "def handle(event, args):\n    raise RuntimeError('handler failure')\n"
+                   "sys.exit(hook_io.run(handle, 'Stop', 'Test handler failure'))\n")
+        result = subprocess.run([sys.executable, "-B", "-c", wrapper, "--client", "codex"],
+                                input="{}", capture_output=True, text=True)
+        self.assertEqual((result.returncode, result.stdout, "RuntimeError" in result.stderr), (1, "", True),
+                         "a handler error outside the guards keeps its traceback and is not a denial")
+
+    def test_strict_parsing_and_command_reading(self):
+        for text, message in (("", "stdin is empty"), (" \n", "stdin is empty"), ("{}", NO_TOOL_NAME),
+                              ('{"tool_name": 7}', NO_TOOL_NAME), ('{"tool_name": ""}', NO_TOOL_NAME)):
+            with self.subTest(text=text), self.assertRaisesRegex(hook_io.HookInputError, message):
+                hook_io.parse_event("claude", text, "PreToolUse", strict=True)
+        self.assertEqual(hook_io.parse_event("claude", "", "Stop").tool_name, "")
+        commands = [hook_io.read_command(value) for value in ({"command": 7}, {}, {"cmd": ["git", "status"]})]
+        self.assertEqual((commands, hook_io.command_text({"command": 7})), ([None, None, "git status"], ""))
+        for client in CLIENTS:
+            ok = [self.parse(client, tool_payload(client, "Bash", value)).input_ok for value in ({}, ["ls"], "ls", None)]
+            self.assertEqual(ok, [True, False, False, False], client)
 
 
 class PrivateTempDirTest(TempDirTest):
@@ -2874,6 +2979,78 @@ class GuardCanonicalSourcesTest(TempDirTest):
         self.assertEqual(decision_of("codex", result), "deny")
         self.assertIn(".kiro/steering/a.md", result.stderr)
         self.assertNotIn("rules/a.md (", result.stderr)
+
+
+SHELL_TOOL = {"claude": "Bash", "codex": "Bash", "kiro": "execute_bash", "antigravity": "run_command"}
+WRITE_TOOL = {"claude": "Write", "codex": "apply_patch", "kiro": "fs_write", "antigravity": "write_file"}
+GUARD_FAILURE = ("gonzales-harness: {} could not decide ({}). The user can run the command directly "
+                 "and report the failure. Leave the hook installed.")
+NOT_JSON = "stdin is not JSON: Expecting value: line 1 column 1 (char 0)"
+NO_TOOL_NAME = "the tool name is missing or not a string"
+
+
+def tool_payload(client, name, tool_input):
+    if client == "antigravity":
+        return {"hookEventName": "PreToolUse", "cwd": "/", "toolCall": {"name": name, "args": tool_input}}
+    return {"hook_event_name": "PreToolUse", "cwd": "/", "tool_name": name, "tool_input": tool_input}
+
+
+def reason_of(client, result):
+    if client in ("codex", "kiro"):
+        return result.stderr.strip()
+    out = json.loads(result.stdout)
+    return out["reason"] if client == "antigravity" else out["hookSpecificOutput"]["permissionDecisionReason"]
+
+
+class GuardFailureTest(TempDirTest):
+    def run_guard(self, name, client, payload):
+        text = payload if isinstance(payload, str) else json.dumps(payload)
+        return subprocess.run([sys.executable, "-B", str(SCRIPTS / f"{name}.py"), "--client", client], input=text,
+                              capture_output=True, text=True, timeout=60, env=dict(os.environ, HOME=str(self.tmp)))
+
+    def assert_failures(self, name, cases):
+        for client in CLIENTS:
+            for label, (payload, what) in cases(client).items():
+                with self.subTest(client=client, case=label):
+                    result = self.run_guard(name, client, payload)
+                    self.assertEqual(decision_of(client, result), "deny", result.stderr)
+                    self.assertEqual(result.returncode, 2 if client in ("codex", "kiro") else 0)
+                    self.assertEqual(reason_of(client, result), GUARD_FAILURE.format(name, what))
+
+    def test_git_guard_denies_when_it_cannot_decide(self):
+        nested = "echo " + "$(" * 3000 + "git status" + ")" * 3000
+        shell = lambda client, tool_input: tool_payload(client, SHELL_TOOL[client], tool_input)
+        no_command = "the shell command is missing or not a string"
+        self.assert_failures("guard_git_policy", lambda client: {
+            "invalid JSON": ("not json", NOT_JSON), "empty": ("", "stdin is empty"),
+            "not an object": ("[]", "stdin JSON must be an object"),
+            "tool name": (tool_payload(client, 7, {"command": "git status"}), NO_TOOL_NAME),
+            "no tool name": ({"cwd": "/"}, NO_TOOL_NAME),
+            "nested": (shell_payload(client, nested, "/"), "internal error: RecursionError"),
+            "numeric cwd": (dict(shell_payload(client, "git push origin main", "/"), cwd=7),
+                            "internal error: TypeError"),
+            "command": (shell(client, {"command": 7}), no_command), "no command": (shell(client, {}), no_command),
+            "tool input": (shell(client, ["git push"]), no_command)})
+
+    def test_write_guard_denies_when_it_cannot_decide(self):
+        write = lambda client, tool_input: tool_payload(client, WRITE_TOOL[client], tool_input)
+        no_path = "the write call has no readable path"
+        self.assert_failures("guard_canonical_sources", lambda client: {
+            "invalid JSON": ("not json", NOT_JSON),
+            "tool name": (tool_payload(client, 7, {"file_path": "a.md"}), NO_TOOL_NAME),
+            "no path": (write(client, {"content": "x"}), no_path), "tool input": (write(client, ["a.md"]), no_path)})
+
+    def test_other_tools_and_readable_commands_stay_allowed(self):
+        for client in CLIENTS:
+            shell = lambda command: tool_payload(client, SHELL_TOOL[client], {"command": command})
+            bare = tool_payload(client, "mcp__server__list", None)
+            for name, payload in (("guard_canonical_sources", shell(7)), ("guard_canonical_sources", bare),
+                                  ("guard_git_policy", tool_payload(client, WRITE_TOOL[client], ["a.md"])),
+                                  ("guard_git_policy", bare), ("guard_git_policy", shell("")),
+                                  ("guard_git_policy", shell(["git", "status"])),
+                                  ("guard_git_policy", shell(["bash", "-lc", "git status"]))):
+                with self.subTest(client=client, guard=name, payload=payload):
+                    self.assertEqual(decision_of(client, self.run_guard(name, client, payload)), "allow")
 
 
 DRAWIO_BROKEN = '<mxfile><diagram><mxGraphModel><root><mxCell id="0"/></root></mxGraphModel></diagram></mxfile>\n'
@@ -3527,6 +3704,27 @@ class ProfileDeferralTest(TempDirTest):
                                  ("antigravity", "deny"), ("codex", "deny")):
             with self.subTest(client=client):
                 self.assertEqual(self.project_decision(client), expected)
+        env = dict(os.environ, HOME=str(self.home))
+        env.pop("CLAUDE_CONFIG_DIR", None)
+        unreadable = dict(shell_payload("claude", "", self.tmp), tool_input={"command": 7})
+        result = run_hook("guard_git_policy.py", "claude", unreadable, env, ["--defer-to-profile"])
+        self.assertEqual(decision_of("claude", result), "deny", "an unreadable command is denied before deferral")
+
+    def test_only_the_current_registration_with_the_failure_key_defers(self):
+        path, problem = self.home / CONFIG["claude"], install_hooks.profile_guard_problem
+        original = path.read_bytes()
+        old = install_hooks.command_for("claude", "profile", "guard_git_policy",
+                                        self.home / hook_io.DEFAULT_SCRIPTS_DIR, path, fail_closed=False)
+        with mock.patch.dict(os.environ, {"HOME": str(self.home)}):
+            os.environ.pop("CLAUDE_CONFIG_DIR", None)
+            self.assertEqual((self.project_decision("claude"), problem("claude")), ("allow", None))
+            for change in (lambda h: h.pop("onFailure"), lambda h: h.update(command=old),
+                           lambda h: h.update(onFailure="continue")):
+                with self.subTest(change=change):
+                    self.edit(CONFIG["claude"], lambda d: change(d["hooks"]["PreToolUse"][0]["hooks"][0]))
+                    self.assertEqual(self.project_decision("claude"), "deny")
+                    self.assertIn("does not register the profile git guard", problem("claude"))
+                    path.write_bytes(original)
 
     def test_claude_deferral_reads_the_active_config_dir(self):
         self.assertEqual(self.project_decision("claude", CLAUDE_CONFIG_DIR=str(self.home / ".claude")), "allow")
@@ -3591,8 +3789,21 @@ DE880B3_PROJECT = {
 }
 
 
+E944E1C_PROJECT = ROOT / "tests/fixtures/project-hooks-e944e1c"  # git show e944e1c:<project hook file>
+E944E1C_OTHER_EVENTS = "0ba836c5ad906f0d45ca93b3daad87d123f3d69035c1e3b19582b483b07b073e"
+
+
+def as_e944e1c(value, old):
+    """A hook file as the installer at e944e1c wrote it: earlier lines, no onFailure key."""
+    if isinstance(value, dict):
+        return {k: as_e944e1c(v, old) for k, v in value.items() if k != "onFailure"}
+    if isinstance(value, list):
+        return [as_e944e1c(v, old) for v in value]
+    return old.get(value, value) if isinstance(value, str) else value
+
+
 class LauncherTest(TempDirTest):
-    """Generated commands: run the hook, report a damaged install, or step aside."""
+    """Generated commands run the hook, handle failures, or step aside."""
 
     AI_COMMIT = 'git commit -m "x" -m "Co-Authored-By: Claude <noreply@anthropic.com>"'
 
@@ -3716,6 +3927,110 @@ class LauncherTest(TempDirTest):
                                   self.tmp, HOME=str(home))
         self.assertEqual(decision_of("codex", result), "allow")
 
+    def bare_path(self, python=""):
+        """A PATH folder that holds git and grep, plus an optional python3 stub."""
+        folder = self.tmp / "bin"
+        folder.mkdir(exist_ok=True)
+        for tool in ("git", "grep"):
+            (folder / tool).exists() or os.symlink(shutil.which(tool), folder / tool)
+        if python:
+            self.write("bin/python3", "#!/bin/sh\n" + python).chmod(0o755)
+        return str(folder)
+
+    def test_guard_lines_deny_and_other_events_do_not_without_python3(self):
+        project, home = self.make_project(), self.tmp / "home"
+        with redirect_stdout(io.StringIO()):
+            self.assertEqual(install_hooks.main(["--client", "all", "--home", str(home)]), 0)
+        env = {"PATH": self.bare_path(), "HOME": str(home), "CLAUDE_PROJECT_DIR": str(project)}
+        for shell in ("/bin/sh", "/bin/bash"):
+            for client in CLIENTS:
+                entries = (install_hooks.entries(client, "profile", home / hook_io.DEFAULT_SCRIPTS_DIR, home / CONFIG[client])
+                           + install_hooks.entries(client, "project", None))
+                self.assertEqual([entry[1] for entry in entries].count("PreToolUse"), 3)
+                for name, event, _matcher, command, _timeout in entries:
+                    with self.subTest(shell=shell, client=client, name=name):
+                        result = subprocess.run([shell, "-c", command], input="{}", text=True,
+                                                capture_output=True, cwd=str(project), env=env)
+                        if event != "PreToolUse":
+                            self.assertEqual((result.returncode, result.stdout), (127, ""))
+                            continue
+                        self.assertEqual(decision_of(client, result), "deny")
+                        for part in (f"gonzales-harness: {name} could not run because python3 was not found",
+                                     "python3 3.9 or later", "docs/hooks.md#turn-hooks-off", "Leave the hook installed."):
+                            self.assertIn(part, reason_of(client, result))
+        self.assertIn("\n## Turn hooks off\n", (ROOT / "docs/hooks.md").read_text(encoding="utf-8"))
+
+    def test_script_result_passes_through_and_a_stopped_interpreter_is_one_denial(self):
+        project = self.make_project()
+        stopped = hook_io.guard_failure("codex", "guard_git_policy", hook_io.INTERPRETER_STOPPED).stderr
+        self.assertIn("could not decide (python3 stopped before the hook decided)", stopped)
+        for client in CLIENTS:
+            def run(payload, **env):
+                return self.run_command(self.project_command(project, client), client, payload, project,
+                                        CLAUDE_PROJECT_DIR=str(project), **env)
+            with self.subTest(client=client):
+                allowed, failed = run(shell_payload(client, "git status", project)), run([])
+                self.assertEqual((allowed.returncode, allowed.stdout),
+                                 (0, '{"decision": "allow"}\n' if client == "antigravity" else ""))
+                self.assertEqual(decision_of(client, failed), "deny")
+                self.assertIn("could not decide (stdin JSON must be an object)", reason_of(client, failed))
+            with self.subTest(client=client, status=0):
+                silent = run({}, PATH=self.bare_path("exit 0\n"))
+                if client == "antigravity":
+                    self.assertEqual(decision_of(client, silent), "deny")
+                    self.assertIn(stopped, reason_of(client, silent))
+                else:
+                    self.assertEqual((silent.returncode, silent.stdout), (0, ""))
+            for status in (1, 2, 126):
+                with self.subTest(client=client, status=status):
+                    result = run({}, PATH=self.bare_path(f"echo noise\necho trace >&2\nexit {status}\n"))
+                    self.assertEqual(decision_of(client, result), "deny")
+                    self.assertNotIn("noise", result.stdout)
+                    if status == 2 and client in ("codex", "kiro"):
+                        self.assertEqual(result.stderr, "trace\n", "the script's own denial passes through")
+                    else:
+                        self.assertIn(stopped, reason_of(client, result))
+
+    def test_other_events_keep_the_lines_generated_at_e944e1c(self):
+        scripts, config, kept = Path("/h/s"), Path("/h/c.json"), []
+        for client in CLIENTS:
+            for name, event, _matcher, command, _timeout in install_hooks.entries(client, "profile", scripts, config):
+                old = install_hooks.command_for(client, "profile", name, scripts, config, fail_closed=False)
+                self.assertEqual((command == old, "exec python3" in command, "exec python3 -B" in old),
+                                 (event != "PreToolUse", event != "PreToolUse", True), (client, name))
+                self.assertNotIn("'\"'\"'", command, "an apostrophe in a reason makes the line unreadable")
+                kept += [command] if event != "PreToolUse" else []
+        self.assertEqual((len(kept), hashlib.sha256("\n".join(kept).encode()).hexdigest()), (9, E944E1C_OTHER_EVENTS))
+
+
+class E944e1cUpgradeTest(TempDirTest):
+    """Files written by the installer at e944e1c are replaced on install and emptied on uninstall."""
+
+    def test_install_replaces_and_uninstall_removes_the_e944e1c_lines(self):
+        for flag, base, scope, rels in (("--home", self.tmp / "home", "profile", tuple(CONFIG.values())),
+                                        ("--project", self.tmp / "project", "project", PROJECT_FILES)):
+            def installer(*extra):
+                with redirect_stdout(io.StringIO()):
+                    self.assertEqual(install_hooks.main(["--client", "all", flag, str(base), *extra]), 0)
+            scripts = base / hook_io.DEFAULT_SCRIPTS_DIR if scope == "profile" else None
+            installer()
+            current = [(base / rel).read_bytes() for rel in rels]
+            self.assertEqual([data.count(b"onFailure") for data in current], [1 if scope == "profile" else 2, 0, 0, 0])
+            guards = json.loads(current[0])["hooks"]["PreToolUse"]
+            self.assertEqual([h.get("onFailure") for g in guards for h in g["hooks"]], ["block"] * len(guards))
+            for uninstall in ((), ("--uninstall",)):
+                for client, rel in zip(CLIENTS, rels):
+                    path = base / rel if scope == "profile" else None
+                    old = {e[3]: install_hooks.command_for(client, scope, e[0], scripts, path, fail_closed=False)
+                           for e in install_hooks.entries(client, scope, scripts, path)}
+                    (base / rel).write_bytes(install_hooks.dump_json(as_e944e1c(json.loads((base / rel).read_text()), old)))
+                    if scope == "project":
+                        self.assertEqual((base / rel).read_bytes(), (E944E1C_PROJECT / f"{client}.json").read_bytes())
+                installer(*uninstall)
+                if not uninstall:
+                    self.assertEqual([(base / rel).read_bytes() for rel in rels], current)
+            self.assertEqual([p for p in base.rglob("*") if p.is_file() and "gonzales-harness" in p.read_text()], [])
+
 
 class LegacyCommandUpgradeTest(TempDirTest):
     """Command lines generated by de880b3 are upgraded and removed; lookalikes stay."""
@@ -3813,7 +4128,8 @@ class ProjectHooksTest(TempDirTest):
                 self.assertEqual(names, {"guard_git_policy", "guard_canonical_sources"})
                 for name in names:
                     self.assertTrue((SCRIPTS / f"{name}.py").is_file())
-                self.assertIn('exec python3 -B \\"$s\\" --client', text)
+                self.assertIn('out=$(python3 -B \\"$s\\" --client', text)
+                self.assertNotIn("exec python3", text)
                 self.assertIn("--defer-to-profile", text)
                 self.assertNotIn(".local/share", text)
 

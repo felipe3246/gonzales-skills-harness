@@ -13,6 +13,7 @@ Input dialects (stdin JSON):
                          continuationActive (Stop)
 
 Output contracts:
+    A PreToolUse guard that cannot reach a decision denies the call.
     claude       PreToolUse: JSON hookSpecificOutput.permissionDecision
                  (deny | ask) + permissionDecisionReason, exit 0.
                  PostToolUse/Stop feedback: {"decision": "block", "reason"}.
@@ -40,13 +41,22 @@ import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import stat
 import sys
 import tempfile
 import time
+from typing import Optional
 
 CLIENTS = ("claude", "codex", "kiro", "antigravity")
 SUPPORTS_ASK = {"claude", "antigravity"}
+
+NO_PYTHON = (
+    "gonzales-harness: {name} could not run because python3 was not found on the PATH of this client. "
+    "The user can put python3 3.9 or later on that PATH, or turn the hook off as "
+    "docs/hooks.md#turn-hooks-off in the gonzales-skills-harness repository describes. Leave the hook installed."
+)
+INTERPRETER_STOPPED = "python3 stopped before the hook decided"
 
 SHELL_TOOLS = {"bash", "shell", "run_command", "execute_bash", "execute_pwsh", "execute_cmd",
                "exec_command", "local_shell", "container.exec"}
@@ -96,9 +106,12 @@ def _emit(result):
     return f"{out}exit {result.exit_code}"
 
 
-def launcher(client, event, name, script, config, fix, label, extra=""):
-    """POSIX sh command for one hook: run it, report a damaged install, or step aside.
+def launcher(client, event, name, script, config, fix, label, extra="", fail_closed=True):
+    """POSIX sh command that runs a hook, reports a damaged install, or steps aside.
 
+    An active guard can also deny when python3 is missing or stops before deciding.
+    fail_closed=False renders the line generated at e944e1c, kept so the installer
+    recognizes it.
     script and config are shell expressions (already quoted). The ASCII marker
     identifies this registration even when the surrounding paths are escaped in
     JSON. A cached command steps aside once the marker is removed, including
@@ -110,20 +123,34 @@ def launcher(client, event, name, script, config, fix, label, extra=""):
                   f"the readability of its script and lib/hook_io.py; {fix}")
     damaged = (pre_tool_decision(sample, "deny", diagnostic) if event == "PreToolUse"
                else noop(sample))
+    invocation = f'python3 -B "$s" --client {client}{extra}'
+    run_hook = f"exec {invocation}"
+    if fail_closed and event == "PreToolUse":
+        missing = NO_PYTHON.format(name=name)
+        stopped = _guard_failure_reason(name, INTERPRETER_STOPPED)
+        success = """[ -z "$out" ] || printf '%s\\n' "$out"; exit 0"""
+        if client == "antigravity":
+            success = """[ -z "$out" ] || { printf '%s\\n' "$out"; exit 0; }"""
+        denied = "2) exit 2;; " if client in ("codex", "kiro") else ""
+        missing_denial = _emit(pre_tool_decision(sample, "deny", missing))
+        stopped_denial = _emit(pre_tool_decision(sample, "deny", stopped))
+        run_hook = (f'out=$({invocation}); hook_status=$?; case "$hook_status" in 0) {success};; '
+                    f"{denied}127) printf '%s\\n' {shlex.quote(missing)} >&2; {missing_denial};; esac; "
+                    f"printf '%s\\n' {shlex.quote(stopped)} >&2; {stopped_denial}")
     return (f"s={script}; c={config}; hook_status=0; "
             f'grep -qsF {marker} "$c" || hook_status=$?; '
             f'if [ "$hook_status" -eq 1 ] || [ ! -e "$c" ]; then {_emit(noop(sample))}; fi; '
             f'if [ "$hook_status" -eq 0 ] && [ -r "$s" ] && [ -r "${{s%/scripts/*}}/lib/hook_io.py" ]; then '
-            f'exec python3 -B "$s" --client {client}{extra}; fi; '
+            f"{run_hook}; fi; "
             f"printf '%s\\n' {shlex.quote(diagnostic)} >&2; {_emit(damaged)}")
 
 
-def profile_command(scripts_dir, name, client, event, config_path):
+def profile_command(scripts_dir, name, client, event, config_path, fail_closed=True):
     """The exact command line the installer registers for a profile hook."""
     script = str(Path(scripts_dir) / "scripts" / f"{name}.py")
     return launcher(client, event, name, shlex.quote(script), shlex.quote(str(config_path)),
                     "re-run hooks/install_hooks.py, or remove the entry with --uninstall",
-                    str(config_path))
+                    str(config_path), fail_closed=fail_closed)
 
 
 def legacy_profile_command(scripts_dir, name, client):
@@ -329,11 +356,28 @@ class HookInputError(Exception):
     """The stdin payload cannot be understood."""
 
 
+class DeadlineExpired(Exception):
+    """The hook's deadline for reaching a decision has expired."""
+
+
+_deadline_at = None
+
+
+def time_left() -> float:
+    """Seconds until the armed deadline, or infinity when disarmed."""
+    return float("inf") if _deadline_at is None else _deadline_at - time.monotonic()
+
+
+def _expire_deadline(_signum, _frame):
+    if _deadline_at is not None:
+        raise DeadlineExpired()
+
+
 class HookEvent(object):
     """One normalized hook invocation."""
 
     def __init__(self, client, event, tool_name, tool_input, session_id, cwd,
-                 stop_active, raw):
+                 stop_active, raw, input_ok=True):
         self.client = client
         self.event = event
         self.tool_name = tool_name
@@ -342,6 +386,7 @@ class HookEvent(object):
         self.cwd = cwd
         self.stop_active = stop_active
         self.raw = raw
+        self.input_ok = input_ok
 
     @property
     def kind(self):
@@ -383,7 +428,8 @@ class HookEvent(object):
         return [item for item in found if isinstance(item, str) and item]
 
 
-def command_text(tool_input):
+def read_command(tool_input) -> Optional[str]:
+    """Return the shell command, or None when no command is readable."""
     for key in ("command", "CommandLine", "cmd"):
         value = tool_input.get(key)
         if isinstance(value, str):
@@ -392,7 +438,11 @@ def command_text(tool_input):
             if len(value) >= 3 and value[1] in ("-c", "-lc") and value[0].endswith("sh"):
                 return value[2]
             return shlex.join(value)
-    return ""
+    return None
+
+
+def command_text(tool_input):
+    return read_command(tool_input) or ""
 
 
 def _object(value):
@@ -401,33 +451,44 @@ def _object(value):
 
 def _antigravity_event(data, expected_event):
     call = _object(data.get("toolCall"))
-    args = _object(call.get("args"))
+    tool_input = call.get("args")
+    args = _object(tool_input)
     workspaces = data.get("workspacePaths") or [""]
     cwd = data.get("cwd") or args.get("Cwd") or workspaces[0] or os.getcwd()
     return HookEvent("antigravity", data.get("hookEventName") or expected_event,
                      call.get("name") or "", args, str(data.get("conversationId") or ""),
-                     cwd, bool(data.get("continuationActive")), data)
+                     cwd, bool(data.get("continuationActive")), data, isinstance(tool_input, dict))
 
 
 def _snake_case_event(client, data, expected_event):
+    tool_input = data.get("tool_input")
     return HookEvent(client, data.get("hook_event_name") or expected_event,
-                     data.get("tool_name") or "", _object(data.get("tool_input")),
+                     data.get("tool_name") or "", _object(tool_input),
                      str(data.get("session_id") or ""), data.get("cwd") or os.getcwd(),
-                     bool(data.get("stop_hook_active")), data)
+                     bool(data.get("stop_hook_active")), data, isinstance(tool_input, dict))
 
 
-def parse_event(client, text, expected_event=""):
+def parse_event(client, text, expected_event="", strict=False):
     if client not in CLIENTS:
         raise HookInputError(f"unknown client: {client}")
     try:
-        data = json.loads(text) if text.strip() else {}
+        if text.strip():
+            data = json.loads(text)
+        elif strict:
+            raise HookInputError("stdin is empty")
+        else:
+            data = {}
     except ValueError as exc:
         raise HookInputError(f"stdin is not JSON: {exc}") from None
     if not isinstance(data, dict):
         raise HookInputError("stdin JSON must be an object")
     if client == "antigravity":
-        return _antigravity_event(data, expected_event)
-    return _snake_case_event(client, data, expected_event)
+        event = _antigravity_event(data, expected_event)
+    else:
+        event = _snake_case_event(client, data, expected_event)
+    if strict and (not isinstance(event.tool_name, str) or not event.tool_name):
+        raise HookInputError("the tool name is missing or not a string")
+    return event
 
 
 class HookResult(object):
@@ -480,6 +541,16 @@ def pre_tool_decision(event, decision, reason):
     return HookResult(stderr=reason, exit_code=2)
 
 
+def _guard_failure_reason(name, what):
+    return (f"gonzales-harness: {name} could not decide ({what}). The user can run the command directly "
+            "and report the failure. Leave the hook installed.")
+
+
+def guard_failure(client, name, what) -> HookResult:
+    sample = HookEvent(client, "PreToolUse", "", {}, "", "/", False, {})
+    return pre_tool_decision(sample, "deny", _guard_failure_reason(name, what))
+
+
 def post_tool_feedback(event, message):
     """Report a problem found after a tool ran."""
     if event.client in ("claude", "codex"):
@@ -501,17 +572,40 @@ def safe_name(value):
     return cleaned.strip("._") or "default"
 
 
-def run(handler, expected_event, description, extra_args=None):
-    """Parse argv/stdin, call handler(event, args) -> HookResult, exit."""
+def run(handler, expected_event, description, extra_args=None, fail_closed=False, deadline=None):
+    """Parse input and emit the handler's result, with an optional decision deadline."""
+    global _deadline_at
     parser = argparse.ArgumentParser(description=description)
     parser.add_argument("--client", required=True, choices=CLIENTS)
     for flags, kwargs in extra_args or ():
         parser.add_argument(*flags, **kwargs)
     args = parser.parse_args()
     try:
-        event = parse_event(args.client, sys.stdin.read(), expected_event)
-        result = handler(event, args)
+        try:
+            if deadline is not None:
+                signal.signal(signal.SIGALRM, _expire_deadline)
+                _deadline_at = time.monotonic() + deadline
+                # Python can discard the first alarm exception inside a finalizer.
+                signal.setitimer(signal.ITIMER_REAL, deadline, 1)
+            event = parse_event(args.client, sys.stdin.read(), expected_event, strict=fail_closed)
+            result = handler(event, args)
+        finally:
+            if deadline is not None:
+                _deadline_at = None
+                signal.setitimer(signal.ITIMER_REAL, 0)
     except HookInputError as exc:
-        sys.stderr.write(f"{Path(sys.argv[0]).name}: {exc}\n")
-        return 1
-    return result.emit()
+        if not fail_closed:
+            sys.stderr.write(f"{Path(sys.argv[0]).name}: {exc}\n")
+            return 1
+        what = str(exc)
+    except DeadlineExpired:
+        if not fail_closed:
+            raise
+        what = f"the time limit of {deadline} seconds was reached"
+    except Exception as exc:
+        if not fail_closed:
+            raise
+        what = f"internal error: {type(exc).__name__}"
+    else:
+        return result.emit()
+    return guard_failure(args.client, Path(sys.argv[0]).stem, what).emit()

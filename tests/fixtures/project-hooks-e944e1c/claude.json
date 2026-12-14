@@ -1,0 +1,26 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "s=\"$CLAUDE_PROJECT_DIR/hooks/scripts/guard_git_policy.py\"; c=\"$CLAUDE_PROJECT_DIR/.claude/settings.json\"; hook_status=0; grep -qsF gonzales-harness-claude-PreToolUse-593a0ad009b9930ad56a14d26a7cccc6edd809079c1fe97d0f01bec70bef91a0 \"$c\" || hook_status=$?; if [ \"$hook_status\" -eq 1 ] || [ ! -e \"$c\" ]; then exit 0; fi; if [ \"$hook_status\" -eq 0 ] && [ -r \"$s\" ] && [ -r \"${s%/scripts/*}/lib/hook_io.py\" ]; then exec python3 -B \"$s\" --client claude --defer-to-profile; fi; printf '%s\\n' 'gonzales-harness: check the registration of guard_git_policy in .claude/settings.json and the readability of its script and lib/hook_io.py; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall' >&2; printf '%s\\n' '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"gonzales-harness: check the registration of guard_git_policy in .claude/settings.json and the readability of its script and lib/hook_io.py; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall\"}}'; exit 0",
+            "timeout": 30
+          }
+        ]
+      },
+      {
+        "matcher": "Write|Edit|MultiEdit|NotebookEdit",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "s=\"$CLAUDE_PROJECT_DIR/hooks/scripts/guard_canonical_sources.py\"; c=\"$CLAUDE_PROJECT_DIR/.claude/settings.json\"; hook_status=0; grep -qsF gonzales-harness-claude-PreToolUse-202474fa71b6258876d83f865d2db6bf87d17948442cfaed106bacb4e56d1d29 \"$c\" || hook_status=$?; if [ \"$hook_status\" -eq 1 ] || [ ! -e \"$c\" ]; then exit 0; fi; if [ \"$hook_status\" -eq 0 ] && [ -r \"$s\" ] && [ -r \"${s%/scripts/*}/lib/hook_io.py\" ]; then exec python3 -B \"$s\" --client claude; fi; printf '%s\\n' 'gonzales-harness: check the registration of guard_canonical_sources in .claude/settings.json and the readability of its script and lib/hook_io.py; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall' >&2; printf '%s\\n' '{\"hookSpecificOutput\": {\"hookEventName\": \"PreToolUse\", \"permissionDecision\": \"deny\", \"permissionDecisionReason\": \"gonzales-harness: check the registration of guard_canonical_sources in .claude/settings.json and the readability of its script and lib/hook_io.py; restore the hooks/ folder of this checkout, or remove the entry with hooks/install_hooks.py --project . --uninstall\"}}'; exit 0",
+            "timeout": 30
+          }
+        ]
+      }
+    ]
+  }
+}

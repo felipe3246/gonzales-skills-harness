@@ -15,7 +15,11 @@ remote's default branch comes only from `refs/remotes/<remote>/HEAD`. A push
 to that branch, a matching/wildcard push, or any destination or default
 branch that cannot be determined is not allowed silently: claude gets "ask",
 antigravity "force_ask", codex and kiro "deny". No environment variable can
-authorize it.
+authorize it. A failed local Git query follows the same path as an unknown
+destination. The guard has 20 seconds for the whole decision, including reading
+standard input, and denies the call when that deadline expires.
+
+The guard denies a call if it cannot read the input or reach a decision.
 
 Usage: guard_git_policy.py --client claude|codex|kiro|antigravity [--defer-to-profile]
 """
@@ -63,6 +67,7 @@ ASSIGNMENT_PREFIX = re.compile(r"[A-Za-z_][A-Za-z0-9_]*=")
 SHELLS = {"sh", "bash", "zsh", "dash", "ksh"}
 MENTIONS_GIT = re.compile(r"(?:^|[\s;&|(`$])(?:git|gh)(?:\s|$)")
 PUSH_MODES = {"nothing", "current", "upstream", "tracking", "simple", "matching"}
+DEADLINE_SECONDS = 20
 
 
 # ---------------------------------------------------------------- shell parsing
@@ -581,6 +586,10 @@ def check_attribution(commands):
 
 # ---------------------------------------------------------------- push
 
+class Undetermined(Exception):
+    """A failed local Git query left the push destination undetermined."""
+
+
 def git_query(call, *args):
     """Run a local, read-only git query in the command's own context.
 
@@ -588,16 +597,24 @@ def git_query(call, *args):
     (-C, -c, --git-dir, --work-tree, ...) in their original order.
     """
     env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_OPTIONAL_LOCKS="0", LC_ALL="C")
+    # Give the alarm time to interrupt subprocess.run before its own timeout.
+    timeout = max(0.05, min(DEADLINE_SECONDS, hook_io.time_left())) + 0.5
     try:
         return subprocess.run(["git", "-C", call.cwd] + call.global_args + list(args),
-                              capture_output=True, text=True, timeout=10, env=env)
-    except (OSError, subprocess.TimeoutExpired):
+                              capture_output=True, text=True, timeout=timeout, env=env)
+    except subprocess.TimeoutExpired:
+        if hook_io.time_left() <= 0:
+            raise hook_io.DeadlineExpired()
+        return None
+    except OSError:
         return None
 
 
 def git(call, *args):
     result = git_query(call, *args)
-    return result.stdout.strip() if result is not None and result.returncode == 0 else ""
+    if result is None or result.returncode not in (0, 1):
+        raise Undetermined()
+    return result.stdout.strip() if result.returncode == 0 else ""
 
 
 def config(call, key, every=False):
@@ -737,7 +754,7 @@ def push_problem(call):
 
 
 def check_push(commands):
-    """A push whose context or operands are not literal fails safe."""
+    """A push with unknown context or destination fails safe."""
     for command in commands:
         call = git_call(command.words, command.cwd or "/")
         if not call or call.subcommand != "push":
@@ -749,7 +766,10 @@ def check_push(commands):
             problem = ("this git push uses a shell expansion ($VAR, $(...), backquotes or a "
                        "glob), so its remote or destination is unknown")
         else:
-            problem = push_problem(call)
+            try:
+                problem = push_problem(call)
+            except Undetermined:
+                problem = "the destination of this git push cannot be determined (a local git query failed)"
         if problem:
             return (f"Pushing needs the user's explicit approval: {problem}. Agents must not "
                     "push to the default branch on their own.")
@@ -768,7 +788,7 @@ def load_json(path):
 
 def is_command_handler(handler, command):
     return (isinstance(handler, dict) and handler.get("type") == "command"
-            and handler.get("command") == command)
+            and handler.get("command") == command and handler.get("onFailure") == "block")
 
 
 def grouped_has(groups, matcher, command):
@@ -800,7 +820,7 @@ def claude_config_dir():
 
 
 def profile_guard_active(client):
-    """True only when Claude Code's active user settings register this guard, enabled.
+    """True when Claude Code's active user settings enable this guard with onFailure "block".
 
     Only Claude Code defers: a real session showed it invokes both copies and
     honors the profile copy's decision. Kiro, Antigravity and Codex keep the
@@ -822,12 +842,18 @@ def profile_guard_active(client):
 # ---------------------------------------------------------------- hook
 
 def handle(event, args):
-    if event.kind != "shell" or (args.defer_to_profile and profile_guard_active(event.client)):
+    if event.kind != "shell":
+        return hook_io.noop(event)
+    command = hook_io.read_command(event.tool_input) if event.input_ok else None
+    if command is None:
+        return hook_io.guard_failure(event.client, "guard_git_policy",
+                                     "the shell command is missing or not a string")
+    if args.defer_to_profile and profile_guard_active(event.client):
         return hook_io.noop(event)
     try:
-        commands = parse_shell(event.command, event.cwd)
+        commands = parse_shell(command, event.cwd)
     except ParseError as exc:
-        if MENTIONS_GIT.search(event.command):
+        if MENTIONS_GIT.search(command):
             return hook_io.pre_tool_decision(event, "ask", (
                 f"This command mentions git or gh but could not be parsed ({exc}), so the "
                 "commit, PR or push policy cannot be checked."))
@@ -845,8 +871,12 @@ def handle(event, args):
     return hook_io.noop(event)
 
 
-if __name__ == "__main__":
-    sys.exit(hook_io.run(handle, "PreToolUse", __doc__.splitlines()[0], [
+def main():
+    return hook_io.run(handle, "PreToolUse", __doc__.splitlines()[0], [
         (("--defer-to-profile",), {"action": "store_true",
-                                   "help": "stay silent when the active profile config runs this guard"}),
-    ]))
+                                   "help": "defer readable shell calls to an active Claude Code profile guard"}),
+    ], fail_closed=True, deadline=DEADLINE_SECONDS)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

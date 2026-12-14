@@ -12,7 +12,9 @@ with the client's write tools to generated rule and subagent copies and the
 skill symlink trees. [Hooks reference](../hooks/README.md)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
-again whenever its definition changes.
+again whenever its definition changes. The updated guard launcher requires
+a new `/hooks` review, and the guard stays off until you trust it
+(unreleased, added after `v1.1.1`).
 
 ### Git guard
 
@@ -20,16 +22,56 @@ Before a shell command runs, the Git guard denies recognized `git commit`
 and `gh pr create` commands whose messages credit an AI. For a push to the
 default branch, or when local Git information leaves the context,
 destination or default branch unclear, Claude Code and Antigravity ask you
-to confirm, and Codex and Kiro deny the push.
+to confirm, and Codex and Kiro deny the push. A failed local Git query
+follows the same approval path (unreleased, added after `v1.1.1`).
 
 Push directly or approve it when asked. Environment variables give no
-permission to push to the default branch. If the guard cannot find the
-default branch for a named remote, run `git remote set-head <remote> --auto`.
+permission to push to the default branch. If a named remote's default
+branch is missing locally, run `git remote set-head <remote> --auto`.
 
 A related option of the hook installer, `--empty-claude-attribution`, sets
 Claude Code's commit and PR `attribution` settings to empty strings only
 where they are missing and keeps values you already set. `setup.sh` never
 passes it. [Hook installer options](../hooks/README.md#installer)
+
+### When a guard cannot decide
+
+The Git guard and this repository's write guard deny a call they cannot read
+or decide (unreleased, added after `v1.1.1`). The denial names the hook, says what failed and tells the agent to
+leave the hook installed. If `python3` is missing, put `python3` 3.9 or later
+on the client's `PATH` or [turn the hook off](#turn-hooks-off). If a single
+call fails, you can run the command directly and report the failure.
+
+An empty command and a command given as a list of words count as readable.
+Each guard allows tools outside its scope, including MCP tools with no input.
+
+In the Git guard, a Git query, message-file read or read from standard input
+that never completes ends in a denial in all four clients after about 20
+seconds.
+The deadline starts after Python starts, imports the hook code and parses
+its arguments. The denial reason reads
+“gonzales-harness: guard_git_policy could not decide (the time limit of 20
+seconds was reached). The user can run the command directly and report the
+failure. Leave the hook installed.”
+
+- Claude Code 2.1.295 is the minimum for `"onFailure": "block"`, and the
+  behavior of older clients with the key is unverified.
+- Codex, Kiro and Antigravity have no equivalent setting to deny when the
+  client kills the hook process or the hook stalls before Python starts.
+  A stall during startup, imports or argument parsing has no denial either,
+  because the Git guard has yet to arm its deadline.
+- In project scope, Codex, Kiro and Antigravity find the repository with
+  `git` and step aside if `git` is missing or refuses.
+- In Claude Code, the project copy does not recognize an older profile
+  registration until you rerun setup, so both copies decide until then.
+- A session opened before the update keeps the previous hook line, without
+  the new launcher denials, until you restart it.
+- A repeating failure such as missing `python3` denies every shell command
+  in that client and every write-tool call in this repository, stopping
+  unattended runs.
+
+[Claude Code hooks](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails) ·
+[Hook limits](../hooks/README.md#known-limitations)
 
 ### Diagram validator
 

@@ -11,8 +11,8 @@ hooks in place.
 | Path | Role |
 |---|---|
 | `lib/hook_io.py` | Parses each client's stdin (`--client` flag) into one event (`file_paths` list, Codex `apply_patch` included) and renders decisions in each client's own format. Also holds the profile layout shared with the installer, and the temporary-folder layout, file-name patterns, private-folder checks and pruning used by Stop, PreCompact and the uninstall cleanup |
-| `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch or an unknown destination |
-| `scripts/guard_canonical_sources.py` | `PreToolUse` (write): project scope only; blocks edits in generated rule and subagent copies and the skill symlink trees |
+| `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch or an unknown destination. It denies when it cannot decide. |
+| `scripts/guard_canonical_sources.py` | Checks write calls in project scope and blocks edits in generated rule and subagent copies and the skill symlink trees. It denies when it cannot decide. |
 | `scripts/validate_diagram_output.py` | `PostToolUse` (write): runs `validate-drawio.sh` on `.drawio` files and diagram-design `self_check.py` on HTML that carries the design-system signature |
 | `scripts/precompact_snapshot.py` | `PreCompact` in Claude Code saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` and prunes other snapshot files by age or when a recorded folder is proven gone |
 | `scripts/check_scratch_cleanup.py` | `Stop` in all four clients warns once if registered scratch files remain, prunes registries and snapshot files by age, and removes warning markers whose registries are gone |
@@ -114,15 +114,17 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
     - its event;
     - its group `matcher`;
     - `type: "command"`;
-    - the exact `command`: the generated launcher (see "Generated commands"),
-      or the exact command line that earlier versions, up to `de880b3`,
-      generated. Install replaces those older lines, and uninstall removes
-      them.
+    - the exact `command` from the current launcher, the simple line generated
+      through `de880b3`, or the launcher generated at `e944e1c`. Install
+      replaces the older lines, and uninstall removes them.
+
+    `onFailure` is not one of these fields: a handler is recognized with or
+    without it.
   - Antigravity: only the known keys (`gonzales-harness-guard-git-policy`
     and the others generated here).
     - Unknown keys that share the prefix are kept.
-    - A known key that holds something the installer did not generate is a
-      collision, and the run refuses.
+    - A known key must hold generated commands from one of those three
+      generations. The run refuses a collision at that key.
   - Kiro: the dedicated file `gonzales-harness-profile.json`. If it holds a
     hook name the installer does not generate, or is not `version: v1`, the
     run refuses.
@@ -215,8 +217,23 @@ Each POSIX `sh` launcher first checks its registration in the client's
 hook file. Its ASCII marker identifies the client, event and script path
 even when a directory name needs quoting.
 
-- **Normal case:** if the entry is registered and the hook script and `lib/hook_io.py` are both
-  readable, the launcher runs `python3 -B <script> --client <client>`.
+- **Normal case.** If the entry is registered and the script and
+  `lib/hook_io.py` are readable, `PostToolUse`, `PreCompact` and `Stop`
+  use `exec python3 -B <script> --client <client>`. A `PreToolUse` guard
+  runs `python3` as a child, forwards its output on status 0, and also
+  passes through status 2 and the child's stderr in Codex and Kiro.
+- **Guard that cannot decide.** Status 127 gets the reason
+  `could not run because python3 was not found on the PATH of this client`.
+  Other unexpected statuses get
+  `could not decide (python3 stopped before the hook decided)`.
+  The launcher captures the child's stdout and discards it on failure so
+  Claude Code receives a single JSON denial. Claude Code treats plain-text
+  stdout as success. Only the Claude Code `PreToolUse` handlers carry
+  `"onFailure": "block"`, which also blocks when the hook times out or
+  fails to start. The key requires Claude Code 2.1.295 or later. Behavior
+  with the key on an older client is unverified.
+  [Claude Code hooks](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails) ·
+  [Exit code output](https://code.claude.com/docs/en/hooks#exit-code-output)
 - **Active but damaged install:** if a registered script or its library
   is missing or unreadable, or reading the hook file fails, the launcher prints a
   diagnostic to stderr:
@@ -234,7 +251,24 @@ even when a directory name needs quoting.
   file or its registration, the cached launcher returns the client's no-op
   output. Other clients can continue using the same installed scripts.
 
-Changing these commands needs a new `/hooks` trust review in Codex.
+In project scope, the Codex, Kiro and Antigravity launchers use `git` to
+find the repository and step aside if `git` is missing or refuses.
+
+A session opened before the update keeps the previous line, without the
+new launcher denials, until it restarts.
+A `python3` that exits 0 without printing a decision is read as an allow in
+Claude Code, Codex and Kiro, so the call runs: empty output with status 0 is
+also what the script prints when it allows. Antigravity denies it.
+Exit 127 alone gets the missing-interpreter reason.
+Any status other than 0 or 127 gets the stopped-interpreter reason, except
+status 2 in Codex and Kiro. A substitute `python3` that asks for command-line
+tools and exits with an unexpected status gets the stopped-interpreter reason.
+In Codex and Kiro, status 2 from an interpreter that stopped before running
+the script is indistinguishable from the script's denial, and its stderr
+supplies the reason.
+
+Changing these commands needs a new `/hooks` trust review in Codex, and the
+guard stays off until that review.
 
 ### Project hooks and the "one decision" rule
 
@@ -245,18 +279,23 @@ copy runs with `--defer-to-profile`. In Codex, trust is reviewed per entry.
 **Claude Code** is the only client where the project copy steps aside.
 A headless test exercised this path with a mock API. [Hook checks](../docs/verification.md#hooks)
 
-The project copy stays silent only when all of these hold:
+The project copy defers a readable shell call only when all of these hold:
 
 - Claude Code's active user settings, `$CLAUDE_CONFIG_DIR/settings.json` (or
   `~/.claude/settings.json` when that variable is unset), register the
   guard under `PreToolUse` / `Bash` with `type: "command"` and the exact
-  generated launcher;
+  generated launcher and `"onFailure": "block"`;
 - that launcher points at that same settings file;
 - `disableAllHooks` is not `true`;
 - both published files, the script and `lib/hook_io.py`, are readable.
 
 A settings file that merely exists, an entry that is incomplete or
 ambiguous, or `installed.json` alone keeps the project copy deciding.
+
+In Claude Code, both copies decide until setup runs again to refresh an
+older profile registration the project copy cannot recognize.
+Even when every deferral condition holds, the project copy denies a call
+it cannot read or decide, so Claude Code can receive two denials.
 
 **Codex, Kiro and Antigravity:** the project copy always decides, because
 no hook can prove that the profile copy is active:
@@ -299,9 +338,10 @@ python3 hooks/install_hooks.py --project . --client claude --client codex   # ba
   `$HOME`'s profile file for each selected client registers the Git guard
   exactly as the profile installer generates it at the default scripts
   folder, not disabled (`disableAllHooks` in Claude Code, `"enabled": false`
-  in Kiro and Antigravity), in the file the client reads (`CLAUDE_CONFIG_DIR`
-  and `CODEX_HOME`, when set, must point at `~/.claude` and `~/.codex`), with
-  the script and `lib/hook_io.py` readable.
+  in Kiro and Antigravity), with `"onFailure": "block"` in Claude Code,
+  in the file the client reads (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`, when
+  set, must point at `~/.claude` and `~/.codex`), with the script and
+  `lib/hook_io.py` readable.
 - Codex still runs a profile hook only after its own `/hooks` trust review.
   The installer prints that reminder and never trusts anything.
 - The mode rewrites the project files in place. Committing them makes the
@@ -317,9 +357,30 @@ python3 hooks/install_hooks.py --project . --client claude --client codex   # ba
 | Situation | Claude Code | Codex | Kiro | Antigravity |
 |---|---|---|---|---|
 | Deny | JSON `permissionDecision: "deny"` | exit 2 + stderr | exit 2 + stderr | `{"decision": "deny"}` |
+| Guard cannot decide | JSON `permissionDecision: "deny"` with reason on stdout and exit 0 | exit 2 with reason on stderr | exit 2 with reason on stderr | JSON `decision: "deny"` with reason on stdout and exit 0 |
 | Push to default branch, or unknown context or destination | `ask` | deny (Codex does not support `ask` yet) | deny using exit 2 | `force_ask` (plain `ask` would honor a cached "Always Allow") |
 | `PostToolUse` problem | `{"decision": "block", "reason"}` | `{"decision": "block", "reason"}` | exit 1 + stderr (shown as a warning; the tool already ran) | `{}`; message on stderr only |
 | Scratch reminder (`Stop`) | `decision: block`, guarded by `stop_hook_active` | same, guarded by `stop_hook_active` | `decision: block` with a reason on exit 0, bounded by the warn-once marker | `decision: continue`, guarded by `continuationActive` |
+
+- Both guards deny empty stdin, invalid JSON or a JSON value other than an
+  object, a missing or non-string tool name, and exceptions while deciding.
+  Both guards also deny when `python3` is missing or stops as described under
+  [Generated commands](#generated-commands).
+- The Git guard denies a shell call with non-object input or no readable
+  command and allows write tools. An empty command and a command given as a
+  list of words both count as readable.
+- The write guard denies a write call with non-object input or no readable
+  path and allows shell tools.
+- Each guard allows tools outside its scope, including MCP tools with no input.
+- The Git guard has one 20-second decision deadline within its registered
+  30-second timeout. It starts in `hook_io.run` after the interpreter starts,
+  imports the code and parses its arguments. It covers stdin, parsing,
+  message-file reads and local Git queries. Each query gets the time left
+  with a 0.05-second floor and 0.5 seconds of slack for the alarm to fire.
+- A failed local Git query follows the `ask` path. A query still running
+  when the deadline expires ends in a deadline denial. Git queries capture
+  stdout and stderr with `capture_output=True` so a surviving child cannot
+  hold open the script's stdout pipe, which the launcher reads to end-of-file.
 
 No environment variable authorizes a push to the default branch. The user
 pushes, or approves the push, directly.
@@ -379,12 +440,16 @@ runs or evaluates the user's command.
   - `upstream` or `tracking`: the upstream branch.
   - `simple`: both the current and the upstream branch names are checked.
   - `matching`: every branch (fail safe).
-- **Fail safe:** a matching (`:`) or wildcard refspec, `--all`, `--mirror`,
-  a detached HEAD without a refspec, and an unknown `push.default` all lead
-  to "ask" or "deny".
-- **Default branch:** read only from `refs/remotes/<remote>/HEAD`. If it is
-  missing, which also covers pushes to a URL, the push is not allowed
-  silently. The user can run `git remote set-head <remote> --auto`.
+- **Fail safe.** A matching (`:`) or wildcard refspec, `--all`, `--mirror`,
+  a detached HEAD without a refspec, an unknown `push.default`, and a
+  failed local Git query all lead to the same `ask` path.
+- **Default branch.** The guard reads only `refs/remotes/<remote>/HEAD`.
+  If that reference is missing for a named remote, the guard takes the
+  `ask` path and suggests `git remote set-head <remote> --auto`. A bare
+  folder name is read as a remote name and gets the same suggestion. For a
+  remote given as a URL, an absolute path, or a path starting with `./` or
+  `../`, the lookup fails with the same decision and the reason
+  `the destination of this git push cannot be determined (a local git query failed)`.
 
 ## Scratch registry (Stop)
 
@@ -436,6 +501,39 @@ names in place.
 
 ## Known limitations
 
+- **Guards that cannot decide:**
+  - Codex, Kiro and Antigravity have no equivalent to `onFailure`, so a
+    hook process that the client kills or that stalls before Python starts
+    has no client-side denial. The same limit applies during Python
+    startup, hook imports and argument parsing, before `hook_io.run` arms
+    the Git guard's deadline.
+  - Claude Code 2.1.295 is the minimum for the key, and behavior in an
+    older client with that key is unverified.
+  - In project scope, Codex, Kiro and Antigravity use `git` to find the
+    repository and step aside if `git` is missing or refuses.
+  - A repeat failure such as missing `python3` denies every shell command
+    in that client and every write-tool call in this repository, stopping
+    unattended runs.
+  - The guards read fixed keys for commands (`command`, `CommandLine`,
+    `cmd`) and paths (`file_path`, `notebook_path`, `path`, `filePath`,
+    `Path`, `TargetFile`, `AbsolutePath`, `target_file`, `paths`,
+    `file_paths`, or file headers from a Codex patch).
+  - A client that moves the command or path to another key or sends
+    non-object input now gets a denial on every such call. Those calls
+    previously passed unchecked. The Kiro and Antigravity payload shapes
+    rest only on vendor documentation and test fixtures.
+  - With a `git` shim that never answered, the guard denied after about
+    20 seconds on macOS 27.2.1 arm64 with Git 2.54.0. On Python 3.15.2,
+    it took 20.048 s for Claude Code (JSON, exit 0) and 20.058 s for
+    Codex (exit 2). On Python 3.9.6, it took 20.112 s and 20.111 s in
+    those same formats. Kiro, Antigravity, a named pipe and open stdin
+    were exercised only with the 1-second test deadline. The repeated alarm
+    can add up to a second when a finalizer discards the first alarm.
+    [Recorded checks](../docs/verification.md#hooks)
+  - The guard does not terminate processes created by the Git subprocess
+    it started.
+  - A query being started when the deadline expires can keep running
+    after the denial.
 - **Temporary files:**
   - PreCompact in Claude Code can remove a snapshot whose recorded folder
     is on a drive that is not mounted, when the drive's mount point folder
@@ -484,6 +582,9 @@ names in place.
     [Verification status](../docs/verification.md#hooks)
   - No per-OS command field is documented. The commands use POSIX shell
     syntax (`python3`, `$(git rev-parse …)`). On Windows they need a POSIX shell.
+- Native Windows Python lacks `signal.SIGALRM` and `signal.setitimer`, so the
+  Git guard cannot arm the deadline and denies every call with
+  `internal error: AttributeError`. Windows is outside the platforms checked here.
 - **Antigravity:**
   - `PostToolUse` returns `{}`. Nothing promises that its feedback reaches
     the model, so diagram problems are only printed to stderr.

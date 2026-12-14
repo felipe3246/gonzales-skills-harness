@@ -8,8 +8,10 @@ subagent trees (.claude/agents/, .codex/agents/, .kiro/agents/,
 (.claude/skills/, .agents/skills/, .kiro/skills/). Paths are
 compared lexically, without resolving symlinks, so an edit through
 .claude/skills/<name>/ is caught even though it lands in skills/<name>/.
-Edits in skills/, rules/, agents/ and every other path are allowed. Shell commands are
-not inspected (documented limitation).
+The guard denies a call it cannot read or decide, including a write call
+with no readable path. Edits with
+readable paths outside those trees are allowed, including edits in skills/,
+rules/ and agents/. Shell commands are not inspected (documented limitation).
 
 Usage: guard_canonical_sources.py --client claude|codex|kiro|antigravity [--root DIR]
 """
@@ -52,9 +54,13 @@ def protected(path, roots):
 def handle(event, args):
     if event.kind != "write":
         return hook_io.noop(event)
+    paths = event.file_paths if event.input_ok else []
+    if not paths:
+        return hook_io.guard_failure(event.client, "guard_canonical_sources",
+                                     "the write call has no readable path")
     root = os.path.abspath(args.root or DEFAULT_ROOT)
     roots = sorted({root, os.path.realpath(root)})
-    blocked = [hit for hit in (protected(p, roots) for p in event.file_paths) if hit]
+    blocked = [hit for hit in (protected(p, roots) for p in paths) if hit]
     if not blocked:
         return hook_io.noop(event)
     details = "; ".join(f"{rel} (edit {source} instead)" for rel, _prefix, source in blocked)
@@ -67,4 +73,4 @@ def handle(event, args):
 if __name__ == "__main__":
     sys.exit(hook_io.run(handle, "PreToolUse", __doc__.splitlines()[0], [
         (("--root",), {"help": "repository root (default: two folders above this script)"}),
-    ]))
+    ], fail_closed=True))

@@ -175,11 +175,14 @@ def project_root_expr(client):
     return '"$(git rev-parse --show-toplevel 2>/dev/null)"', "$(git rev-parse --show-toplevel)"
 
 
-def command_for(client, scope, name, scripts_dir, config_path):
-    """The command registered for one hook (a launcher, see hook_io.launcher)."""
+def command_for(client, scope, name, scripts_dir, config_path, fail_closed=True):
+    """The command registered for one hook (a launcher, see hook_io.launcher).
+
+    fail_closed=False gives the line generated at e944e1c (see legacy_commands).
+    """
     event = hook_event(name)
     if scope == "profile":
-        return hook_io.profile_command(scripts_dir, name, client, event, config_path)
+        return hook_io.profile_command(scripts_dir, name, client, event, config_path, fail_closed=fail_closed)
     root, _legacy = project_root_expr(client)
     extra = " --defer-to-profile" if name == "guard_git_policy" else ""
     prefix = "" if client == "claude" else f"r={root}; "
@@ -189,16 +192,19 @@ def command_for(client, scope, name, scripts_dir, config_path):
     return prefix + hook_io.launcher(
         client, event, name, script, config,
         "restore the hooks/ folder of this checkout, or remove the entry with "
-        "hooks/install_hooks.py --project . --uninstall", PROJECT_FILES[client], extra)
+        "hooks/install_hooks.py --project . --uninstall", PROJECT_FILES[client], extra,
+        fail_closed=fail_closed)
 
 
-def legacy_command(client, scope, name, scripts_dir):
-    """The command line generated up to de880b3, owned for upgrade and uninstall."""
+def legacy_commands(client, scope, name, scripts_dir, config_path):
+    """Commands from de880b3 and e944e1c, owned for upgrade and uninstall."""
     if scope == "profile":
-        return hook_io.legacy_profile_command(scripts_dir, name, client)
-    _root, legacy = project_root_expr(client)
-    extra = " --defer-to-profile" if name == "guard_git_policy" else ""
-    return f'python3 -B "{legacy}/hooks/scripts/{name}.py" --client {client}{extra}'
+        simple = hook_io.legacy_profile_command(scripts_dir, name, client)
+    else:
+        _root, legacy = project_root_expr(client)
+        extra = " --defer-to-profile" if name == "guard_git_policy" else ""
+        simple = f'python3 -B "{legacy}/hooks/scripts/{name}.py" --client {client}{extra}'
+    return {simple, command_for(client, scope, name, scripts_dir, config_path, fail_closed=False)}
 
 
 def entries(client, scope, scripts_dir, config_path=None):
@@ -217,7 +223,8 @@ def signatures(client, scope, scripts_dir, config_path):
     owned = set()
     for name, event, matcher, command, _t in entries(client, scope, scripts_dir, config_path):
         owned.add((event, matcher, command))
-        owned.add((event, matcher, legacy_command(client, scope, name, scripts_dir)))
+        owned.update((event, matcher, old)
+                     for old in legacy_commands(client, scope, name, scripts_dir, config_path))
     return owned
 
 
@@ -268,7 +275,10 @@ def merge_grouped(doc, wanted, client, scope, scripts_dir, config_path):
             merged[event] = kept
     for _name, event, matcher, command, timeout in wanted:
         group = {} if matcher is None else {"matcher": matcher}
-        group["hooks"] = [{"type": "command", "command": command, "timeout": timeout}]
+        handler = {"type": "command", "command": command, "timeout": timeout}
+        if client == "claude" and event == "PreToolUse":
+            handler["onFailure"] = "block"
+        group["hooks"] = [handler]
         merged.setdefault(event, []).append(group)
     if merged or "hooks" in doc and not hooks:
         doc["hooks"] = merged
@@ -484,7 +494,7 @@ def config_target(client, scope, base, scripts_dir, install, attribution, displa
     known = {}
     for name, _event, _matcher, command, _timeout in generated:
         known.setdefault(hook_io.hook_key(name), set()).update(
-            {command, legacy_command(client, scope, name, scripts_dir)})
+            {command} | legacy_commands(client, scope, name, scripts_dir, path))
 
     def transform(doc):
         # A skipped hook the user disabled ("enabled": false, Kiro and Antigravity)
@@ -518,7 +528,8 @@ def profile_guard_problem(client):
     Recognized only as the profile installer generates it at the default
     scripts folder: same event, matcher and exact launcher, not disabled, in
     the file the client reads (CLAUDE_CONFIG_DIR and CODEX_HOME must point at
-    it when set), with the script and lib/hook_io.py readable."""
+    it when set), with the script and lib/hook_io.py readable. In Claude Code
+    the handler must also set onFailure to "block"."""
     home = Path(os.path.abspath(Path.home()))
     scripts_dir = home / DEFAULT_SCRIPTS_DIR
     path = home / PROFILE_FILES[client]
@@ -558,7 +569,9 @@ def profile_guard_problem(client):
         groups = hooks.get(event)
         found = isinstance(groups, list) and any(
             isinstance(g, dict) and g.get("matcher") == matcher and isinstance(g.get("hooks"), list)
-            and any(is_managed_handler(h, event, matcher, owned) for h in g["hooks"]) for g in groups)
+            and any(is_managed_handler(h, event, matcher, owned)
+                    and (client != "claude" or h.get("onFailure") == "block")
+                    for h in g["hooks"]) for g in groups)
     if not found:
         return f"{path} does not register the profile git guard as hooks/install_hooks.py generates it"
     for needed in (scripts_dir / "scripts/guard_git_policy.py", scripts_dir / "lib/hook_io.py"):

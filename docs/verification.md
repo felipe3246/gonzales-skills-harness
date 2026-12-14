@@ -133,10 +133,72 @@ Tests with disposable profiles and local model fixtures observed the Git
 guard in Claude Code and Codex, plus the scratch reminder in Claude Code. In
 Codex the guard ran after its `/hooks` trust review.
 
+**Guard failure checks on 2026-12-14.** The `de51200` working tree included
+the staged guard and deadline changes and the local launcher update. Checks
+used macOS 27.2.1 arm64, Git 2.54.0, Python 3.15.2 and 3.9.6, and
+`/bin/sh` and `/bin/bash` (Bash 3.2.57 in both modes). These tests ran
+against subprocess fixtures and disposable files.
+
+- `LauncherTest.test_guard_lines_deny_and_other_events_do_not_without_python3`
+  ran the generated profile and project commands under both shells with
+  `git` and `grep` on `PATH` and `python3` missing. The guards denied in
+  all four client formats, and other events returned 127 with empty stdout.
+- `LauncherTest.test_script_result_passes_through_and_a_stopped_interpreter_is_one_denial`
+  checked real script decisions, empty exit 0, and shims writing to both
+  streams and exiting 1, 2 or 126. It checked the per-client behavior,
+  a single denial where expected and discarded stdout from failed shims.
+- `LauncherTest.test_other_events_keep_the_lines_generated_at_e944e1c`
+  compared the nine other-event lines against the recorded digest from
+  `e944e1c`.
+- `E944e1cUpgradeTest.test_install_replaces_and_uninstall_removes_the_e944e1c_lines`
+  compared the older project files byte for byte with the fixtures and
+  verified that install replaces and uninstall removes the earlier commands
+  in both scopes. Only the Claude Code `PreToolUse` handlers got
+  `"onFailure": "block"`.
+- `ProfileDeferralTest.test_only_the_current_registration_with_the_failure_key_defers`
+  checked that the Claude Code project copy decides when its profile
+  registration has the old command or lacks the failure key.
+- `HookIoDialectTest.test_profile_command_is_shared_with_the_installer`
+  checked profile command text and equality. In `ProjectHooksTest`,
+  `test_project_hooks_are_valid_and_point_at_existing_scripts` checked the
+  command text and scripts, and
+  `test_committed_project_hook_files_match_the_installer` found all four
+  regenerated project files unchanged on the next dry run.
+
+`GuardFailureTest` checked invalid JSON and non-string tool names in both
+guards. The Git cases also used empty stdin, a JSON array, a missing tool
+name, deep command nesting, numeric `cwd`, numeric and missing commands,
+and non-object tool input. The write cases also used a missing path and
+non-object tool input. Both guards allowed other tools with no input, the
+write guard allowed a shell call, the Git guard allowed a write call, and
+the Git guard allowed empty strings, lists of words and shell argument lists
+as readable commands. The earlier invalid-stdin assertion now lives in
+`HookIoDialectTest.test_invalid_stdin_stays_non_blocking_outside_the_guards`,
+which checked the three other hooks.
+
+The deadline was also measured at its default 20 seconds
+using a `git` shim that never answered. On the same system, the Claude Code
+and Codex formats denied after 20.048 s and 20.058 s with Python 3.15.2,
+and after 20.112 s and 20.111 s with Python 3.9.6. Claude Code's formatted
+decision was JSON on stdout with exit 0, and Codex's was on stderr with
+exit 2. The Kiro and Antigravity formats, a named-pipe message file and
+open stdin were exercised only with the 1-second deadline in the test wrapper.
+`GuardGitPolicyPushTest.test_failed_query_fails_safe` used a `git` stub that
+failed one query at a time, the remote's push refspec and then the
+default-branch lookup, and saw the failed-query reason in all four clients:
+Claude Code and Antigravity asked, and Codex and Kiro denied.
+
+No client session received these denials in these checks. `onFailure` was
+checked in the generated files, and its execution in a client remains
+unverified. Claude Code versions earlier than 2.1.295 were outside the run.
+
 Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
 - the stdin and stdout shapes that each vendor's documentation describes;
+- guard denials on unreadable input, exceptions, deadline expiry and
+  interpreter failure, the per-client output, launcher upgrades from
+  `e944e1c` and deferral to a current Claude Code profile guard;
 - Stop pruning in all four clients: registries and
   snapshot files removed by age, markers removed once the registry is gone,
   the hook's output kept during concurrent runs and cleanup failures, and the
