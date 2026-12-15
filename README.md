@@ -132,7 +132,7 @@ Codex (Git guard).
 
 - macOS 26 or later, or Linux, with Bash 3.2 or later (macOS `/bin/bash` works).
 - `python3` 3.9 or newer for subagents and hooks. Skills and guidelines
-  still install without it. `--no-agents --no-hooks` needs no Python.
+  still install without it. The optional `--with-ub-tools` needs Python 3.11+ and Git.
 - If `python3` is missing from the client's `PATH`, the Git guard denies every shell command and the write guard denies every write-tool call in this repository, stopping unattended runs.
 
 [All requirements](docs/installer.md#requirements)
@@ -155,10 +155,12 @@ Git leaves the clone in detached HEAD state at the release commit.
 ```
 
 The dry run previews the changes to your profile. Setup prints its messages
-in Portuguese, except the subagent and hook lines, which are in English.
+in Portuguese. The Python installers report their actions in English.
 Select other clients with `--codex`, `--kiro`, `--antigravity`
 or `--all`, skip parts with `--no-agents` or `--no-hooks`, and include plugins
 with `--with-plugins`. With no client option, setup opens a menu.
+On this checkout, add [`--with-ub-tools`](docs/plugins.md#install-the-gate-tools)
+to install `crapper`, `dryer` and `mutator` once for all clients. Release `v1.2.0` predates this option.
 
 Unless you pass a plugin option such as `--no-plugins`, a real run in a
 terminal asks once in Portuguese whether to install plugins for your
@@ -187,9 +189,9 @@ again whenever its definition changes.
 | Guidelines | `~/.claude/rules/project-guidelines.md` | `~/.codex/AGENTS.md` | `~/.kiro/steering/project-guidelines.md` | `~/.gemini/AGENTS.md` |
 | Subagents (`--no-agents`) | `~/.claude/agents/<name>.md` | `~/.codex/agents/<name>.toml` | `~/.kiro/agents/<name>.json` | `~/.gemini/config/agents/<name>.md` |
 | Hooks (`--no-hooks`) | `~/.claude/settings.json` | `~/.codex/hooks.json` | `~/.kiro/hooks/gonzales-harness-profile.json` | `~/.gemini/config/hooks.json` |
+| Optional ub-mode tools | Shared by all clients in `~/.local/share/ub-mode/` with commands in `~/.local/bin/` | Same | Same | Same |
 
-There is no single uninstall command: one command removes the hooks, and
-skills, guidelines and subagents are removed by hand. [Uninstall](#uninstall)
+The [uninstall steps](#uninstall) cover each part separately.
 
 ## Update
 
@@ -249,6 +251,7 @@ Use the [profile paths under Install](#what-a-run-changes-in-your-profile).
    name. Find it just after the opening `---` in Markdown, on the first line
    in TOML, or at the start of `prompt` in JSON.
 5. **Plugins.** Remove them through each client's CLI.
+6. **Optional ub-mode tools.** [Remove the shared tools and wrappers](docs/plugins.md#install-the-gate-tools).
 
 `--no-agents` and `--no-hooks` skip those parts for that run and remove nothing.
 Keep `.bak-*` folders. They contain your earlier content.

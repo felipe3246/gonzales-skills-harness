@@ -388,6 +388,8 @@ for HCP Terraform and the Terraform Registry also remain unverified.
   [Humanizer source](https://github.com/blader/humanizer) ·
   [MIT license](https://github.com/blader/humanizer/blob/main/LICENSE)
 - Robert C. Martin's companion programs are optional for `ub-mode`.
+  [`--with-ub-tools`](plugins.md#install-the-gate-tools) fetches the first
+  three from GitHub at pinned commits. All four can be installed manually.
   `crapper` measures complexity and coverage, `dryer` checks for structural
   duplication, `mutator` runs mutation tests, and `uml-viewer` visualizes
   these measurements. The first three publish BSD Zero Clause licenses.

@@ -16,7 +16,7 @@ Python 3.9.
 - **Python 3.9 or later** as `python3` on `PATH` for subagents and hooks.
   With an older version or without `python3`, each enabled part fails for
   each selected client with its own diagnostic. Skills and guidelines still
-  install. `--no-agents --no-hooks` needs no Python.
+  install. `--no-agents --no-hooks` needs no Python unless you add `--with-ub-tools`.
   The floor follows the `python3` in Apple's Command Line Tools and is reviewed
   when that version changes.
 - For a real run, one lock helper on `PATH`: `python3` (any version), Perl
@@ -28,6 +28,10 @@ Python 3.9.
   command and the write guard denies every write-tool call in this repository,
   stopping unattended runs.
   [When a guard cannot decide](hooks.md#when-a-guard-cannot-decide)
+
+The optional `--with-ub-tools` needs Python 3.11+ with `venv` and pip.
+The first installation also needs Git and network access to GitHub and PyPI.
+[Setup and recovery](plugins.md#install-the-gate-tools)
 
 **Covered by hosted CI.**
 
@@ -57,6 +61,7 @@ Python 3.9.
 | `--antigravity` | Select Antigravity. |
 | `--with-plugins` | Also install the curated plugins for the selected clients without asking. |
 | `--no-plugins` | Skip plugins and the question. [Order and failures](#order-and-failures) |
+| `--with-ub-tools` | Install `crapper`, `dryer` and `mutator` once per profile. Off by default and independent of the plugin options. |
 | `--dry-run` | Preview changes and report configuration problems. [Dry run](#dry-run) |
 | `--no-agents` | Skip subagents for this run and leave installed subagents in place. |
 | `--no-hooks` | Skip hooks for this run and leave installed hooks in place. |
@@ -78,7 +83,7 @@ ignores unknown entries and exits with code 1 if you select no clients.
 With any client selection and neither plugin option set, a real run in a
 terminal asks once whether to install plugins. The question is in
 Portuguese, like setup's other prompts and messages; `--help` and the lines
-printed by the subagent and hook installers are in English. Only `y` or `Y`
+printed by the Python installers are in English. Only `y` or `Y`
 means yes. Enter or any other answer skips plugins. Without a terminal or
 during `--dry-run`, setup skips the question and leaves plugins off by
 default.
@@ -93,13 +98,14 @@ Run these commands from the clone.
 ./setup.sh --claude --codex            # pick clients via flags
 ./setup.sh --antigravity --no-plugins  # Antigravity skills, guidelines, subagents, and hooks
 ./setup.sh --all --with-plugins        # also install the curated plugins, no prompt
+./setup.sh --codex --no-plugins --with-ub-tools  # Codex and the shared tools
 ./setup.sh --all --no-agents           # skip the subagents
 ./setup.sh --all --no-hooks            # skip the hooks
 ```
 
 ## Order and failures
 
-Setup publishes skills, guidelines, subagents, hooks and optional plugins
+Setup publishes skills, guidelines, subagents, hooks, optional ub-mode tools and optional plugins
 in that order. After a failed step, setup continues with independent steps
 and lists failures in the final summary (exit 1). Fix the cause and rerun
 the same command.
@@ -273,13 +279,17 @@ calls and leaves the profile untouched. It still runs `python3 -I -B`
 refusals as a real run.
 
 Use `--with-plugins` in a dry run to see the plugin commands without signing in.
+With `--with-ub-tools`, the preview lists the pinned revisions, dependencies,
+manifest and wrappers. It checks destinations without running Git, pip or
+the tools. It cannot test network access or the health of a Python environment.
 
 ## Gate tool notice
 
 Setup prints a `ub-mode` gate tool notice
 to standard output after `Pronto.` and the other closing lines when at least
 one gate has no command on `PATH`. This applies to successful runs, real or
-`--dry-run`. Setup prints nothing about gates when every gate has a command.
+`--dry-run`. The notice is absent when every gate has a command. A preview
+checks the current `PATH`, before any planned installation.
 
 | Gate | Command on `PATH` |
 | --- | --- |
@@ -292,7 +302,7 @@ When all three gates lack a command, setup prints the following notice.
 ```text
 Gates do ub-mode sem ferramenta no PATH: complexidade (crapper), duplicação (dryer ou jscpd), mutação (mutator).
 Sem ferramenta, o ub-mode aplica esses gates por revisão, sem medição, salvo se o projeto tiver a sua.
-Como instalar: docs/plugins.md#suggested-not-installed.
+Como instalar: docs/plugins.md#install-the-gate-tools.
 ```
 
 The first line lists only the gates without a command. A name counts when
@@ -300,7 +310,7 @@ The first line lists only the gates without a command. A name counts when
 program, makes no network request, installs nothing and keeps the setup exit
 status.
 
-[Installation steps](plugins.md#suggested-not-installed) ·
+[Installation steps](plugins.md#install-the-gate-tools) ·
 [Quality gates](../skills/ub-mode/references/quality-gates.md) ·
 [Installer verification](verification.md#installer)
 
