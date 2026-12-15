@@ -725,6 +725,12 @@ check started by the same pull request also passed.
 [Run 49453027497 at `6aa4d8f`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49453027497) ·
 [Upstream run 49453027454](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49453027454)
 
+On December 15, 2026 (UTC), the push of the merge commit of pull request
+#23 started run 49534701268 at `4a61010`, the commit of release `v1.2.0`.
+It passed `tests (macos-latest, 3.x)`, `tests (ubuntu-24.04, 3.x)`,
+`tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`.
+[Run 49534701268 at `4a61010`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49534701268)
+
 ### Repository settings
 
 The GitHub API reported these settings on December 11, 2026.
@@ -753,9 +759,9 @@ The GitHub API reported these settings on December 11, 2026.
 
 ### Releases
 
-All three releases were published with GitHub CLI 2.106.0 without attached
+All four releases were published with GitHub CLI 2.106.0 without attached
 files, reported `immutable: true` and a direct tag ref via the GitHub API, and
-started no workflow run on publish. In all three checks before publication,
+started no workflow run on publish. In all four checks before publication,
 step 2 printed only `exit 2`. Step 3 exited 0 and listed the completed CI
 push run on `main` with a `success` conclusion.
 [Publish a release](../CONTRIBUTING.md#publish-a-release) ·
@@ -824,6 +830,50 @@ of `skill-creator/eval-viewer/generate_review.py` under `.claude/skills/`,
 `.agents/skills/`, `.kiro/skills/` and `.gemini/config/skills/` (each
 byte-identical to `skills/skill-creator/eval-viewer/generate_review.py` at
 `v1.1.1`). The profile had no `.t3` folder.
+
+**`v1.2.0` (December 15, 2026, 12:06:17 UTC).** Published from `4a61010` (pull
+request #23 merge on `main`). Pre-publish checks confirmed immutable releases
+(`true`), saw `v1.1.1` as the prior tag (one MINOR step before `v1.2.0`),
+confirmed `4a61010` descends from and differs from `v1.1.1` and verified CI
+run 49534701268. The first attempt at step 1 stopped on an SSH connection
+timeout to `origin` and was repeated. Before publication,
+`./setup.sh --all --dry-run` from a `git archive` export of `4a61010` in an
+empty test profile exited 0 with empty standard error and left the profile
+empty. It listed 15 skills and six subagent roles for each of the four
+clients, four hooks for Claude Code and three for each other client. After
+`gh release create` exited 0, `git ls-remote` matched the full SHA and
+`gh release verify` confirmed
+`sha1:4a610104dd7d2e7726973ddc19e36565c6c092c0` and its GitHub API
+attestation, and the API showed `v1.2.0` as immutable and latest. Post-release
+Install commands in zsh 5.9 (`git describe --tags --exact-match` printed
+`v1.2.0`), Update commands from `v1.1.1`
+(`df35402`) in Bash 3.2.57 and `git rev-parse 'v1.2.0^{commit}'` all matched
+`4a61010`, and `./setup.sh --claude --dry-run` from the Install clone exited 0
+leaving an empty test profile unchanged. Exports of the tag and of the
+freshly fetched `main`, which were the same commit, printed the same
+`./setup.sh --all --dry-run` output in separate empty test profiles. `PATH`
+held only `/usr/bin` and `/bin`, which contain no vendor CLI.
+
+In an empty test profile (`env -i`, `HOME` set to the physical profile path,
+`TMPDIR` set to a scratch folder, `PATH` set and stdin from `/dev/null`),
+installing `v1.1.1` with `./setup.sh --all --no-plugins` exited 0. After
+updating the same clone to `v1.2.0`, `./setup.sh --all --no-plugins --dry-run`
+exited 0 and left every file's SHA-256 unchanged. Running without `--dry-run`
+exited 0 with empty standard error. For all four clients it printed
+`atualizado` for `diagram-design`, `reflect`, `skill-creator`, `ub-mode` and
+the guidelines, `create (subagent)` for `change-reviewer` and
+`adversarial-reviewer`, and `update (subagent)` for `coding-worker` and
+`verifier`. It printed `update` for three hook scripts and for the four
+client hook files. A before-and-after SHA-256 comparison of every profile
+file showed eight files added (the reviewer files), none removed and 71
+changed: 13 in each client's skill copies (8 in `skill-creator`, 2 in
+`ub-mode`, 2 in `diagram-design`, 1 in `reflect`), the four guidelines files,
+the eight `coding-worker` and `verifier` files, `lib/hook_io.py`,
+`guard_git_policy.py`, `guard_canonical_sources.py` and the four client hook
+files. Setup created no `.bak-*` folder. A second run exited 0 and left
+every SHA-256 unchanged. These runs used macOS 27.2.1 arm64, Git 2.54.0 and
+`/usr/bin/python3` 3.9.6. No client session was run, so the new Codex
+`/hooks` review that the release notes describe was not observed.
 
 ## Earlier runs
 
