@@ -530,6 +530,35 @@ esac
 
     GATE_LABELS = ("complexidade (crapper)", "duplicação (dryer ou jscpd)", "mutação (mutator)")
 
+    def test_ub_tools_are_opt_in_and_preview_once_without_running_git(self):
+        self.fake_vendor("git")
+        flags = ("--claude", "--codex", "--no-hooks", "--no-agents", "--no-plugins")
+        self.assertIn("--with-ub-tools", self.setup_cli("--help").stdout)
+        result = self.setup_cli(*flags, "--with-ub-tools", "--dry-run")
+        if sys.version_info < (3, 11):
+            self.assertEqual(result.returncode, 1)
+            self.assertIn("3.11", result.stderr)
+        else:
+            self.assertEqual(result.returncode, 0, result.stderr)
+            for name in ("crapper", "dryer", "mutator"):
+                self.assertEqual(result.stdout.count(f"~/.local/bin/{name}: would create"), 1)
+            self.assertIn("tree-sitter-language-pack==1.29.0", result.stdout)
+        self.assertEqual(list(self.profile.iterdir()), [])
+        result = self.setup_cli(*flags)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.profile / ".local/share/ub-mode").exists())
+        self.assertEqual(self.plugin_calls(), [])
+
+    def test_ub_tools_failure_keeps_client_install_and_does_not_publish(self):
+        args = ("--codex", "--no-plugins", "--no-hooks", "--no-agents", "--with-ub-tools")
+        result = self.setup_cli(*args)
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("ub-mode", result.stderr)
+        self.assertIn("git" if sys.version_info >= (3, 11) else "3.11", result.stderr)
+        self.assertTrue((self.profile / ".codex/AGENTS.md").exists())
+        self.assertFalse((self.profile / ".local/share/ub-mode").exists())
+        self.assertFalse((self.profile / ".local/bin/crapper").exists())
+
     def gate_stub(self, name, mode=0o755):
         """A command that leaves a mark when something runs it."""
         (self.bin / name).write_text('#!/bin/sh\necho "$0" >> "$TMPDIR/gate-ran"\n')
@@ -539,7 +568,7 @@ esac
         return [f"Gates do ub-mode sem ferramenta no PATH: {', '.join(labels)}.",
                 "Sem ferramenta, o ub-mode aplica esses gates por revisão, sem medição, "
                 "salvo se o projeto tiver a sua.",
-                "Como instalar: docs/plugins.md#suggested-not-installed."] if labels else []
+                "Como instalar: docs/plugins.md#install-the-gate-tools."] if labels else []
 
     def gate_notice(self, *flags):
         """What a run that succeeds with an empty stderr prints after its last closing line."""

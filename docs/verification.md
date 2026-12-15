@@ -435,6 +435,30 @@ their own text.
 
 ### Installer
 
+**Optional ub-mode tools, December 15, 2026.** On macOS 27.2.1 arm64 with
+Python 3.15.2, the local change on top of `88bf523` ran
+`./setup.sh --codex --no-plugins --with-ub-tools` in a disposable home
+whose path included spaces and an apostrophe. Git fetched the three
+[documented commits](plugins.md#install-the-gate-tools). One virtual
+environment contained the three programs, `tree-sitter` 0.27.0 and
+`tree-sitter-language-pack` 1.29.0. With the profile's `.local/bin`
+first on `PATH`, the three commands resolved to the new wrappers.
+
+- In a temporary Git project containing two similar Python functions,
+  `crapper --no-coverage` measured complexity 3 for each, `dryer` reported
+  similarity 1.00 and `mutator --scan demo.py` listed four sites. The first
+  two wrote `.metrics/crap.edn` and `.metrics/dry.edn`. This check did not
+  run coverage or mutation tests.
+- Repeating the install reported all four published files unchanged. File
+  paths, sizes, modes and modification times under the tool and wrapper
+  directories matched the first run. The preview left an empty profile empty.
+- A pre-existing `~/.local/bin/dryer` containing `local tool` made both the
+  preview and real run exit 1. The file survived, no tool directory appeared
+  and the real run still installed the Codex guidelines.
+- `tests/test_install_ub_tools.py` simulates Git, venv and pip offline and
+  executes the wrappers against a stub interpreter. It checks argument
+  forwarding, repeat runs, recovery after failure and refusal of conflicts.
+
 The setup tests install into disposable profiles with a restricted `PATH`
 and fake vendor CLIs. The headless client checks above also redirected `HOME`,
 `TMPDIR`, `CLAUDE_CONFIG_DIR`, `CODEX_HOME` and the XDG folders to private

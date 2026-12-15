@@ -60,17 +60,9 @@ using names such as `mcp/docs::pdf-forms`.
 
 ## Suggested, not installed
 
-- **`ub-mode` companion programs** add optional checks and views. For each
-  gate, the skill uses the project's own tool first, then a companion gate
-  tool, with `jscpd` also available for duplication. If no tool works, the
-  skill reviews without a measurement. [Install the gate tools](#install-the-gate-tools)
-
-  - [`crapper`](https://github.com/unclebob/crapper) — CRAP / complexity /
-    coverage per function
-  - [`dryer`](https://github.com/unclebob/dryer) — structural duplication
-  - [`mutator`](https://github.com/unclebob/mutator) — mutation testing
-  - [`uml-viewer`](https://github.com/unclebob/uml-viewer) — live UML /
-    coverage / CRAP / mutation view
+- [`uml-viewer`](https://github.com/unclebob/uml-viewer) displays UML,
+  coverage, CRAP and mutation results. The three command-line tools have
+  a separate [installation option](#install-the-gate-tools).
 
 - **`humanizer`** revises AI-sounding prose while keeping its meaning.
   [Skill and installation](https://github.com/blader/humanizer)
@@ -93,7 +85,67 @@ using names such as `mcp/docs::pdf-forms`.
   skill. Place it in `humanizer/` under the corresponding [project skill
   directory](skills.md#where-clients-look-for-skills) or [profile skill directory](../README.md#what-a-run-changes-in-your-profile).
 
-### Install the gate tools
+## Install the gate tools
+
+Use `--with-ub-tools` to install three optional programs for all projects
+and clients in your profile. This option is available in the current
+checkout. On `v1.2.0`, use the [manual steps](#manual-installation) below.
+
+| Command | Checks | Pinned commit |
+|---|---|---|
+| `crapper` | Complexity, coverage and CRAP per function | [`fdd0c01`](https://github.com/unclebob/crapper/tree/fdd0c01387e4211c74b23c2cdd11c06d90883838) |
+| `dryer` | Structural duplication | [`ad371d4`](https://github.com/unclebob/dryer/tree/ad371d460854b937039410d2c3889a4da94a753a) |
+| `mutator` | Mutation testing | [`264dc96`](https://github.com/unclebob/mutator/tree/264dc965fa79b60942018143e7e323b517635a69) |
+
+Run from the harness checkout with Git and Python 3.11+ including `venv`
+and pip. Replace `--codex` with your usual client selection. Setup also
+installs the selected clients' regular components. The plugin flags
+only control the catalog.
+
+```sh
+./setup.sh --codex --no-plugins --with-ub-tools --dry-run
+./setup.sh --codex --no-plugins --with-ub-tools
+```
+
+The first real run fetches the three commits from GitHub into sibling
+folders under `~/.local/share/ub-mode/` and checks their detached heads.
+It builds the local packages in one private `.venv` there. Pip downloads
+build dependencies and the two pinned runtime dependencies,
+`tree-sitter==0.27.0` and `tree-sitter-language-pack==1.29.0`, from PyPI.
+Build dependencies are resolved at install time. Setup runs each program
+with `--help` before publishing `installed.json` and three executable
+wrappers in `~/.local/bin/`. No project tests or analyses run during setup.
+
+Put the wrappers first on your shell's `PATH` and check which commands
+your clients will see. Setup leaves shell startup files alone.
+
+```sh
+export PATH="$HOME/.local/bin:$PATH"
+command -v crapper dryer mutator
+```
+
+From a project, try `crapper --no-coverage`, `dryer` and
+`mutator --scan path/to/file.py` with an existing source file. The first
+Python analysis downloads a parser bundle. Read the [coverage and output
+notes](#running-the-tools) before using the default commands.
+`ub-mode` prefers project tools, then companion programs, then review
+without measurements. It can also use `jscpd` for duplication.
+
+**Retry or upgrade.** Rerun the same command to check the recorded pins
+and launchers and recreate missing wrappers without fetching again.
+Setup refuses a foreign wrapper, a linked destination, a different
+manifest or a checkout at a different commit. A failed first build removes
+the newly created tool directory. Already installed client files remain.
+If a prior interruption left an incomplete directory, the environment is
+broken or the pins changed, inspect and move `~/.local/share/ub-mode/`
+aside before reinstalling. Preserve any unrelated file at a wrapper path.
+
+**Uninstall.** Remove only the three wrappers marked
+`# Installed by gonzales-skills-harness` from `~/.local/bin/` and the
+matching `~/.local/share/ub-mode/` directory after checking it for your
+own files. Omitting the flag leaves the tools in place.
+
+### Manual installation
 
 Clone the three tools into the same parent folder so `mutator` has the
 `crapper` checkout next to it. `pip install dryer` and `pip install mutator`
@@ -124,6 +176,8 @@ with `dryer` and `mutator` in place of `crapper`. At another revision,
 platform or Python version, the steps are unverified and the constraint
 may no longer apply.
 
+### Running the tools
+
 Python runs that generate coverage, including default `crapper` and
 `mutator`, execute the project's tests and `pip install` missing `coverage`.
 If the project selects pytest, those runs also install `pytest` when it is
@@ -136,8 +190,8 @@ the nearest folder holding `pyproject.toml`, `setup.cfg`, `setup.py`,
 uses the `python3` on `PATH`. Create the environment in that folder before
 using the default runs.
 
-The commands below use `crapper --no-coverage`, `dryer` and `mutator --scan`
-to skip the tests and coverage-tool installs. Run this block yourself from
+For manual installations, the commands below use `crapper --no-coverage`,
+`dryer` and `mutator --scan` to skip the tests and coverage-tool installs. Run this block yourself from
 the project you want to check with `python3` 3.11 or later on `PATH`.
 Replace `path/to/file.py` with a Python file from that project.
 
@@ -157,11 +211,11 @@ out (`Download error: Failed to read download body: timeout: global`), run
 the same command again. The first recorded run completed the
 download on the next invocation, and the second had no timeout.
 
-If a first launch failed for another reason, ran with a `python3` older than
-3.11 or ran without the constraint, delete that checkout's `.venv` and repeat
-the first launch.
+For a manual installation, delete the affected checkout’s `.venv` and repeat
+the first launch if it failed for another reason, ran with a `python3` older
+than 3.11 or ran without the constraint.
 
-To call a tool by name, put its checkout folder on `PATH` or put an
+To call a manually installed tool by name, put its checkout folder on `PATH` or put an
 executable wrapper on `PATH` with a `#!/bin/sh` header and one command,
 `exec "/absolute/path/to/dryer/dryer" "$@"`. A symbolic link fails because
 the launcher uses its invocation path to find the checkout. If it created

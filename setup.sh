@@ -14,6 +14,8 @@
 #   ./setup.sh --antigravity --no-plugins  Antigravity skills, guidelines, subagents and hooks
 #   ./setup.sh --all --with-plugins     also install plugins, no prompt
 #   ./setup.sh --all --no-plugins       skip the plugins prompt entirely
+#   ./setup.sh --codex --with-ub-tools  install crapper, dryer and mutator once per profile
+#   Optional ub-mode tools need Git, Python 3.11+ with venv and network access.
 #   ./setup.sh --all --dry-run          print what would happen, change nothing
 #   ./setup.sh --all --no-agents        skip the subagents
 #   ./setup.sh --all --no-hooks         skip the hooks
@@ -58,6 +60,7 @@ PLUGINS_MODE="ask"   # ask | yes | no
 DRY_RUN=false
 DO_AGENTS=true
 DO_HOOKS=true
+DO_UB_TOOLS=false
 PYTHON_MIN_MAJOR=3
 PYTHON_MIN_MINOR=9
 ANY_FLAG=false
@@ -80,6 +83,7 @@ for arg in "$@"; do
     --antigravity) DO_ANTIGRAVITY=true; ANY_FLAG=true ;;
     --with-plugins) PLUGINS_MODE="yes" ;;
     --no-plugins) PLUGINS_MODE="no" ;;
+    --with-ub-tools) DO_UB_TOOLS=true ;;
     --dry-run) DRY_RUN=true ;;
     --no-agents) DO_AGENTS=false ;;
     --no-hooks) DO_HOOKS=false ;;
@@ -133,6 +137,7 @@ printf '\n'
 printf 'Camadas: skills, guidelines'
 $DO_AGENTS && printf ', subagentes'
 $DO_HOOKS && printf ', hooks'
+$DO_UB_TOOLS && printf ', ferramentas do ub-mode'
 printf '\n'
 $DRY_RUN && echo "(modo dry-run: nada será alterado de fato)"
 echo
@@ -753,6 +758,16 @@ if $DO_HOOKS; then
   install_hooks_selected
 fi
 
+if $DO_UB_TOOLS; then
+  echo "== Ferramentas do ub-mode ($HOME/.local/share/ub-mode) =="
+  if command -v python3 >/dev/null 2>&1; then
+    attempt_install "ub-mode" "$HOME/.local/share/ub-mode" run_python_installer scripts/install_ub_tools.py
+  else
+    record_failure "ub-mode" "$HOME/.local/share/ub-mode" "python3 3.11+ não encontrado no PATH"
+  fi
+  echo
+fi
+
 # --- optional catalog packages ---
 antigravity_install_failed=false
 
@@ -882,5 +897,5 @@ gate_tool_on_path mutator || gates_without_tool="${gates_without_tool:+$gates_wi
 if [ -n "$gates_without_tool" ]; then
   echo "Gates do ub-mode sem ferramenta no PATH: $gates_without_tool."
   echo "Sem ferramenta, o ub-mode aplica esses gates por revisão, sem medição, salvo se o projeto tiver a sua."
-  echo "Como instalar: docs/plugins.md#suggested-not-installed."
+  echo "Como instalar: docs/plugins.md#install-the-gate-tools."
 fi

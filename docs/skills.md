@@ -51,7 +51,7 @@ Antigravity documents `disable-model-invocation` for plugin skills.
 | [skill-creator](../skills/skill-creator/SKILL.md) | Parallel evals need subagents. Running the packager module needs Python, PyYAML and a writable destination directory, while the skill's Package and Present step runs only when the `present_files` tool is available. Description optimization requires `claude -p`. The review viewer and description optimization require Python 3.10 or newer. |
 | [frontend-design](../skills/frontend-design/SKILL.md) | Design guidance included in basic setup |
 | [verification-planning](../skills/verification-planning/SKILL.md) | Uses `ub-mode` for implementation and delegates research when evidence is missing |
-| [ub-mode](../skills/ub-mode/SKILL.md) | Uses project checks or the [optional quality-gate programs](plugins.md#suggested-not-installed) |
+| [ub-mode](../skills/ub-mode/SKILL.md) | Uses project checks or the [optional quality-gate programs](plugins.md#install-the-gate-tools) |
 
 ## What each skill runs, fetches, sends and writes
 
