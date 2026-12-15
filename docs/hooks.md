@@ -13,8 +13,7 @@ skill symlink trees. [Hooks reference](../hooks/README.md)
 
 In Codex a hook runs only after you review and trust it in `/hooks`, and
 again whenever its definition changes. The launcher that adds guard-failure
-denials requires a new `/hooks` review, and the guard stays off until you trust it
-(unreleased, added after `v1.1.1`).
+denials requires a new `/hooks` review, and the guard stays off until you trust it.
 
 ### Git guard
 
@@ -23,14 +22,14 @@ and `gh pr create` commands whose messages credit an AI. For a push to the
 default branch, or when local Git information leaves the context,
 destination or default branch unclear, Claude Code and Antigravity ask you
 to confirm, and Codex and Kiro deny the push. A failed local Git query
-follows the same approval path (unreleased, added after `v1.1.1`).
+follows the same approval path.
 
 Push directly or approve it when asked. Environment variables give no
 permission to push to the default branch. If a named remote's default
 branch is missing locally, run `git remote set-head <remote> --auto`.
 
-The Git guard also checks recognized commands that skip Git hooks
-(unreleased, added after `v1.1.1`). It checks `--no-verify`, `--no-veri`
+The Git guard also checks recognized commands that skip Git hooks.
+It checks `--no-verify`, `--no-veri`
 and `--no-verif` on `git commit`, `push`, `merge`, `pull`, `am` and
 `rebase`, `-n` on `commit` and `am`, `core.hooksPath` set through `-c`,
 `--config-env` or a `GIT_CONFIG_KEY_<n>` assignment, and `git config`
@@ -52,7 +51,7 @@ passes it. [Hook installer options](../hooks/README.md#installer)
 ### When a guard cannot decide
 
 The Git guard and this repository's write guard deny a call they cannot read
-or decide (unreleased, added after `v1.1.1`). The denial names the hook, says what failed and tells the agent to
+or decide. The denial names the hook, says what failed and tells the agent to
 leave the hook installed. If `python3` is missing, put `python3` 3.9 or later
 on the client's `PATH` or [turn the hook off](#turn-hooks-off). If a single
 call fails, you can run the command directly and report the failure.

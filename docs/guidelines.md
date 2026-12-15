@@ -16,14 +16,13 @@ skills cannot override the guidelines. They instruct agents to clean up
 temporary work before reporting completion and to pass that instruction to any
 subagents they spawn. The `ub-mode` contract tells agents to report, with its
 output, a failing check they cannot fix, without weakening, skipping or deleting
-the check (unreleased, added after `v1.1.1`). The fifth principle tells agents
-to stay inside the task (unreleased, added after `v1.1.1`). It requires a
+the check. The fifth principle tells agents
+to stay inside the task. It requires a
 request before installing software outside the project, changing global or
 profile configuration, or sending project data to services the task does not
 name. Both instructions rely on the model to follow them. For recognized
 commands that skip Git hooks, the Git guard asks for approval in Claude Code
-and Antigravity, and denies the command in Codex and Kiro
-(unreleased, added after `v1.1.1`).
+and Antigravity, and denies the command in Codex and Kiro.
 The unattended append deliberately sets a stricter boundary.
 Before delegating, the guidelines tell agents to read a root
 `TEAMS.md` when the project has one and to put its path and the relevant

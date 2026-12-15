@@ -166,7 +166,7 @@ executable wrapper on `PATH` with a `#!/bin/sh` header and one command,
 `exec "/absolute/path/to/dryer/dryer" "$@"`. A symbolic link fails because
 the launcher uses its invocation path to find the checkout. If it created
 a `.venv` beside the link, delete that environment. The setup notice
-(unreleased, added after `v1.1.1`) checks for executable files on `PATH`.
+checks for executable files on `PATH`.
 A symbolic link and a launcher under an older `python3` can both satisfy
 that check and fail when run. [Gate tool notice](installer.md#gate-tool-notice)
 
