@@ -716,6 +716,15 @@ or macOS 15. The GitHub API reported run 48285338762 as created on
 2026-12-09 (UTC). The preceding paragraphs describe the four-leg matrix and
 the earlier version of that setup test, which probed for the refusal.
 
+On December 15, 2026 (UTC), pull request #20 started the first CI run of
+the three-leg matrix, at `6aa4d8f`. It passed `tests (macos-latest, 3.x)`,
+`tests (ubuntu-24.04, 3.x)`, `tests (ubuntu-24.04, 3.9)`, `lint` and
+`secrets`. The test logs show 615 tests in each leg, with three skipped in
+the two Python 3.x legs and 25 skipped in the Python 3.9 leg. The upstream
+check started by the same pull request also passed.
+[Run 49453027497 at `6aa4d8f`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49453027497) ·
+[Upstream run 49453027454](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49453027454)
+
 ### Repository settings
 
 The GitHub API reported these settings on December 11, 2026.
