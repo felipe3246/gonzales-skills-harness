@@ -743,6 +743,13 @@ The GitHub API reported these settings on December 11, 2026.
 - The `require-ci` ruleset is active on the default branch and has no
   bypass actor. It requires the six CI checks by name from GitHub Actions.
   [Hosted workflow runs](#hosted-workflow-runs)
+- On December 15, 2026, `tests (macos-15-intel, 3.9)` was removed from the
+  `require-ci` ruleset (id 29280920) through the GitHub API, at the owner's
+  request. A read after the edit showed the ruleset active on the default
+  branch with an empty bypass list. It requires five checks from GitHub
+  Actions: `tests (macos-latest, 3.x)`, `tests (ubuntu-24.04, 3.x)`,
+  `tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`. Pull request #20 then
+  listed those five as its required checks.
 
 ### Releases
 
