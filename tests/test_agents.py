@@ -124,10 +124,6 @@ def paragraph(text, opening):
     return " ".join(blocks[0].split())
 
 
-def section(text, start, stop):
-    return " ".join(text[text.index(start):text.index(stop)].split())
-
-
 class Fixture(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -677,8 +673,7 @@ class RepositoryAgentTests(unittest.TestCase):
     def test_ub_mode_contract_and_cleanup_are_verbatim_where_required(self):
         guidelines = self.text("guidelines/AGENTS.md")
         contract = paragraph(guidelines, "**Coding default (ub-mode).**")
-        cleanup = section(guidelines, "**Leave the machine as you found it",
-                          "**These guidelines are working if:**").rsplit(" ---", 1)[0]
+        cleanup = " ".join(guidelines[guidelines.index("**Leave the machine as you found it"):].split())
         for name in AGENT_NAMES:
             body = " ".join(self.text(f"agents/{name}.md").split())
             with self.subTest(name=name):

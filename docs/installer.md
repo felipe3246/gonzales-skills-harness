@@ -5,16 +5,46 @@ existing files in your profile.
 
 ## Requirements
 
+The macOS version and the hosted CI coverage below describe the checked-out
+revision (unreleased, added after `v1.1.1`). Release `v1.1.1` was also checked
+on `macos-15-intel` with Python 3.9.
+
+**Required.**
+
+- macOS 26 or later, or Linux.
 - Bash 3.2 or later (macOS `/bin/bash` works).
 - **Python 3.9 or later** as `python3` on `PATH` for subagents and hooks.
   With an older version or without `python3`, each enabled part fails for
   each selected client with its own diagnostic. Skills and guidelines still
   install. `--no-agents --no-hooks` needs no Python.
+  The floor follows the `python3` in Apple's Command Line Tools and is reviewed
+  when that version changes.
 - For a real run, one lock helper on `PATH`: `python3` (any version), Perl
   with its core `Fcntl` module (shipped with macOS and most Linux
   distributions), or util-linux `flock`. With none of them, a real run stops
   before writing anything. `--dry-run` needs no lock helper.
 - The installed hooks call `python3` every time the client runs them.
+  If it is missing from the client's `PATH`, the Git guard denies every shell
+  command and the write guard denies every write-tool call in this repository,
+  stopping unattended runs (unreleased, added after `v1.1.1`).
+  [When a guard cannot decide](hooks.md#when-a-guard-cannot-decide)
+
+**Covered by hosted CI.**
+
+- The `macos-latest` image with `/bin/bash` 3.2 and the current Python. It was
+  macOS 26 on arm64 with Python 3.15.2 in run 48285338762 on December 9, 2026.
+- Ubuntu 24.04 with the current Python and with Python 3.9.
+
+**Not covered by hosted CI.**
+
+- Python 3.9 on macOS. A local run of the suite with `/usr/bin/python3` covers
+  it. [Run the checks](../CONTRIBUTING.md#run-the-checks)
+- Intel Macs.
+- macOS 15 and earlier.
+- Linux distributions other than Ubuntu 24.04.
+- Windows (unsupported).
+
+[Hosted workflow runs](verification.md#hosted-workflow-runs)
 
 ## Options
 
@@ -115,11 +145,18 @@ will not read these copies.
   and reinstalls the skill only if the failed removal deleted
   `.installed-from` (an immutable `.installed-from` makes the next run fail
   the same way).
-- Some macOS versions refuse to rename a folder that has no write
+- A system can refuse to rename a folder that has no write
   permission. There, setup cannot move such a folder to a backup when it
   did not install it: the dry run reports the move, and the real run
-  reports the failure for that skill and leaves the folder as it was.
+  reports the failure for that skill and leaves the folder as it was. This
+  refusal was observed on macOS 15.7.9 on Intel in a CI leg that no longer
+  runs (unreleased, added after `v1.1.1`). The suite reproduces the refusal
+  with a substitute `mv` (unreleased, added after `v1.1.1`).
   [Hosted workflow runs](verification.md#hosted-workflow-runs)
+- If the system refuses to move the prepared copy after setup has made a
+  backup, the skill is absent and the previous contents stay intact in
+  `<name>.bak-<timestamp>`. Setup reports the failure for that skill without
+  naming the backup in the failure line. Run setup again to install the skill.
 
 [Earlier runs](verification.md#earlier-runs)
 
@@ -237,6 +274,57 @@ calls and leaves the profile untouched. It still runs `python3 -I -B`
 refusals as a real run.
 
 Use `--with-plugins` in a dry run to see the plugin commands without signing in.
+
+## Gate tool notice
+
+Setup prints a `ub-mode` gate tool notice (unreleased, added after `v1.1.1`)
+to standard output after `Pronto.` and the other closing lines when at least
+one gate has no command on `PATH`. This applies to successful runs, real or
+`--dry-run`. Setup prints nothing about gates when every gate has a command.
+
+| Gate | Command on `PATH` |
+| --- | --- |
+| Complexity and CRAP | `crapper` |
+| Duplication | `dryer` or `jscpd` |
+| Mutation | `mutator` |
+
+When all three gates lack a command, setup prints the following notice.
+
+```text
+Gates do ub-mode sem ferramenta no PATH: complexidade (crapper), duplicação (dryer ou jscpd), mutação (mutator).
+Sem ferramenta, o ub-mode aplica esses gates por revisão, sem medição, salvo se o projeto tiver a sua.
+Como instalar: docs/plugins.md#suggested-not-installed.
+```
+
+The first line lists only the gates without a command. A name counts when
+`command -v` resolves it to an executable file. The lookup runs no gate
+program, makes no network request, installs nothing and keeps the setup exit
+status.
+
+[Installation steps](plugins.md#suggested-not-installed) ·
+[Quality gates](../skills/ub-mode/references/quality-gates.md) ·
+[Installer verification](verification.md#installer)
+
+- Setup matches a command by name, so an unrelated program with the same name
+  satisfies the check.
+- Setup reads the `PATH` of the shell that runs it. A client started another
+  way can have a different one. Setup cannot see a tool that belongs to a
+  project.
+- A present tool does not mean a gate runs or fails. `dryer` exits 0 after
+  any report. `crapper` exits 0 after a report unless a threshold option is
+  passed. In the recorded Python project it exited 2 above `--threshold 1`.
+  `crapper`, `dryer` and `mutator` each exited 1 without an analysis report
+  when a parser dependency failed to import.
+  `jscpd` exits 0 when it finds duplication unless a gate is set (an option
+  such as `--threshold` or `--exit-code`, or a `boundaries` rule). Nothing in
+  the harness runs the gates.
+  [dryer README](https://github.com/unclebob/dryer#what-each-language-compares) ·
+  [crapper README](https://github.com/unclebob/crapper#run) ·
+  [jscpd exit codes](https://jscpd.dev/reference/exit-codes) ·
+  [Gate tool verification](verification.md#plugins)
+- The notice prints on every successful run while a gate has no command.
+- A subagent that does not load the skill does not receive the action log
+  sentence.
 
 ## Update and uninstall
 

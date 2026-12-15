@@ -40,8 +40,10 @@ and include the affected generated copies in your PR.
 Follow the [documentation parity rule](rules/docs-parity.md) for docs
 changes; it says how the documentation is organized.
 
-Old records, kept as history and not maintained, are in the
-[archive](docs/archive/).
+Working records (specifications, implementation plans, research notes and
+archived reviews) stay in local folders that `.gitignore` lists. Keep them
+out of commits and out of links in tracked files. `tests/test_docs.py` fails
+when a tracked file sits in one of those folders.
 
 ## Add a skill
 
@@ -85,6 +87,27 @@ the visible end of a file.
 The checks compare the bytes of files listed in the manifest with upstream
 and scan for patterns. Judging what the text asks an agent to do requires
 reading it yourself.
+
+Run `python3 .github/scripts/check_upstream.py --drift` to find candidates
+for an update. Run it by hand with network access. The command writes
+nothing in the clone and no workflow runs it. It prints the pinned commit
+and the head commit of the default branch for each upstream repository,
+with changed, added and removed paths for each bundled location. It exits
+with 0 when every repository was read, regardless of drift. If any could
+not be read, it names each one on standard error and exits with 1.
+A repository with a bundled location that matches no regular file at the
+pin counts as unreadable.
+For a source that `TAGS` lists, check the repository's tags as well, because
+the head includes commits no release has.
+
+- The report compares with the head of the default branch only and does not
+  list tags or releases.
+- A path renamed inside a location appears as removed and added. A path
+  moved out of the location appears only as removed.
+- An added path is an upstream file this repository has not copied.
+- The run downloads ten archives, about 79 MB on 2026-12-14.
+- The report compares only the contents of regular files, so it omits
+  symbolic links and files with only a mode change.
 
 1. For an update, read the change between the old and new pins for the paths
    this repository bundles. For a pinned source, `SOURCES` gives the upstream
@@ -189,6 +212,8 @@ emoji such as `U+1FAE9` followed by `U+FE0F`, which passes on Python 3.15.
 The tracked-file checks in `tests/test_integrity.py` need a clone with its
 `.git` folder or a linked worktree with its `.git` file. A source export
 skips them.
+The suite runs Git, uses `git init -b` in its fixtures, and was run with
+Git 2.54.0.
 The suite depends on Python's `pty` module and POSIX symbolic links, so a
 passing run says nothing about Windows (native, Git Bash or WSL); Windows
 support has to be stated separately. Run the other
@@ -197,9 +222,12 @@ support has to be stated separately. Run the other
 The workflows run these checks on every pull request and on pushes to
 `main`. [Hosted workflow runs](docs/verification.md#hosted-workflow-runs)
 
-- The tests job runs the full suite on macOS and Ubuntu with Python `3.9`
-  and `3.x`. It checks generated configs, Bash syntax, an installer dry
+- The tests job runs the full suite on macOS and Ubuntu in three legs.
+  It uses `macos-latest` with Python `3.x` and `ubuntu-24.04` with Python
+  `3.x` and `3.9`. It checks generated configs, Bash syntax, an installer dry
   run in an empty test profile, and a clean working tree including ignored files.
+  No leg runs Python 3.9 on macOS, an Intel Mac or macOS 15.
+  [Installer requirements](docs/installer.md#requirements)
 - The lint job runs ShellCheck, byte-compiles tracked Python with warnings
   as errors, and lints the workflows with actionlint and zizmor.
 - The secrets job scans the working tree and Git history with Gitleaks.
@@ -212,8 +240,10 @@ The workflows run these checks on every pull request and on pushes to
   after 60 days without repository activity. To re-enable this one, select
   it on the **Actions** tab and click **Enable workflow**. [GitHub documentation](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/disable-and-enable-workflows#enabling-a-workflow)
 
-The `require-ci` ruleset requires the six GitHub Actions CI checks by name
-on `main`. Update the ruleset in the repository settings when you rename a
+The `require-ci` ruleset requires five GitHub Actions CI checks by name on
+`main`: `tests (macos-latest, 3.x)`, `tests (ubuntu-24.04, 3.x)`,
+`tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`.
+Update the ruleset in the repository settings when you rename a
 job or a matrix leg or change the matrix. A missing required check blocks
 merges. Code scanning runs from the repository settings through CodeQL
 default setup without a workflow file. Push protection rejects a push

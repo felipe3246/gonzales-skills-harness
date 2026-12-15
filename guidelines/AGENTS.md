@@ -15,11 +15,12 @@ they disagree, these guidelines win and the skill fills in the rest.
 **Coding default (ub-mode).** For any non-trivial code change — implement,
 fix, refactor, or verify — follow the `ub-mode` skill: First Make it Work,
 Then Make it Right, then Practice. In short: smallest honest edit; TDD when
-a real test is practical; fix root causes; finish verifiable units; soft
-quality gates (complexity/CRAP, duplication, mutation) with the project's
-tools; a short action log; commit and push only when asked. Another skill
-that covers the coding loop works inside ub-mode's matching phase: TDD in
-"Make it Work", debugging in "Fix Root Causes".
+a real test is practical; fix root causes; a failing check you cannot fix
+is reported with its output, never weakened, skipped or deleted; finish
+verifiable units; soft quality gates (complexity/CRAP, duplication,
+mutation) with the project's tools; a short action log; commit and push only
+when asked. Another skill that covers the coding loop works inside ub-mode's
+matching phase: TDD in "Make it Work", debugging in "Fix Root Causes".
 
 **Delegated coding inherits ub-mode.** Briefs for agents that implement,
 fix, refactor or verify code carry this contract and principle 5. A
@@ -102,9 +103,6 @@ the project, experiment worktrees, files under the system temp directory.
   before you started.
 - When in doubt whether something is temporary, leave it and list its path
   in your report.
-
----
-
-**These guidelines are working if:** fewer unnecessary changes in diffs, fewer
-rewrites due to overcomplication, clarifying questions before implementation
-rather than after mistakes, and no leftover scratch files after a task.
+- Stay inside the task. Unless asked, do not install software outside the
+  project, change global or profile configuration, or send project data to
+  services the task does not name.

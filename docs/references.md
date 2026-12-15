@@ -56,9 +56,13 @@ notice, reproduced below.
 Multica's `CLAUDE.md` and `EXAMPLES.md` turned Andrej Karpathy's observations
 into four principles and examples. Felipe Gonzales condensed those examples
 and added project precedence, how skills fit under the guidelines, guidance
-for unattended runs, the fifth principle on cleanup, the `ub-mode`
-contract and its use in delegated coding, and a lookup of a project's root
-`TEAMS.md` before delegating. The import-era README declares MIT.
+for unattended runs, the fifth principle on cleanup with an instruction to
+stay inside the task (unreleased, added after `v1.1.1`), the `ub-mode` contract
+with a requirement to report a failing check the agent cannot fix
+(unreleased, added after `v1.1.1`) and its use in delegated coding, and a
+lookup of a project's root `TEAMS.md` before delegating. The local guidelines
+drop the upstream closing sentence about how to tell whether the guidelines
+are working. The import-era README declares MIT.
 That tree supplies no separate license file or copyright notice for the text.
 [Local guidelines](../guidelines/AGENTS.md) ·
 [Upstream guidelines](https://github.com/multica-ai/andrej-karpathy-skills/blob/2c606141936f1eeef17fa3043a72095b4765b9c2/CLAUDE.md) ·
@@ -395,6 +399,9 @@ for HCP Terraform and the Terraform Registry also remain unverified.
   [mutator](https://github.com/unclebob/mutator) ·
   [mutator license](https://github.com/unclebob/mutator/blob/main/LICENSE) ·
   [uml-viewer](https://github.com/unclebob/uml-viewer)
+- `jscpd` is a manual alternative to `dryer` for the duplication gate.
+  [jscpd](https://github.com/kucherenko/jscpd) ·
+  [MIT license](https://github.com/kucherenko/jscpd/blob/master/LICENSE)
 
 ## Terms still unconfirmed
 

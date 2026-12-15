@@ -133,10 +133,101 @@ Tests with disposable profiles and local model fixtures observed the Git
 guard in Claude Code and Codex, plus the scratch reminder in Claude Code. In
 Codex the guard ran after its `/hooks` trust review.
 
+**Guard failure checks on 2026-12-14.** The `de51200` working tree included
+the staged guard and deadline changes and the local launcher update. Checks
+used macOS 27.2.1 arm64, Git 2.54.0, Python 3.15.2 and 3.9.6, and
+`/bin/sh` and `/bin/bash` (Bash 3.2.57 in both modes). These tests ran
+against subprocess fixtures and disposable files.
+
+- `LauncherTest.test_guard_lines_deny_and_other_events_do_not_without_python3`
+  ran the generated profile and project commands under both shells with
+  `git` and `grep` on `PATH` and `python3` missing. The guards denied in
+  all four client formats, and other events returned 127 with empty stdout.
+- `LauncherTest.test_script_result_passes_through_and_a_stopped_interpreter_is_one_denial`
+  checked real script decisions, empty exit 0, and shims writing to both
+  streams and exiting 1, 2 or 126. It checked the per-client behavior,
+  a single denial where expected and discarded stdout from failed shims.
+- `LauncherTest.test_other_events_keep_the_lines_generated_at_e944e1c`
+  compared the nine other-event lines against the recorded digest from
+  `e944e1c`.
+- `E944e1cUpgradeTest.test_install_replaces_and_uninstall_removes_the_e944e1c_lines`
+  compared the older project files byte for byte with the fixtures and
+  verified that install replaces and uninstall removes the earlier commands
+  in both scopes. Only the Claude Code `PreToolUse` handlers got
+  `"onFailure": "block"`.
+- `ProfileDeferralTest.test_only_the_current_registration_with_the_failure_key_defers`
+  checked that the Claude Code project copy decides when its profile
+  registration has the old command or lacks the failure key.
+- `HookIoDialectTest.test_profile_command_is_shared_with_the_installer`
+  checked profile command text and equality. In `ProjectHooksTest`,
+  `test_project_hooks_are_valid_and_point_at_existing_scripts` checked the
+  command text and scripts, and
+  `test_committed_project_hook_files_match_the_installer` found all four
+  regenerated project files unchanged on the next dry run.
+
+`GuardFailureTest` checked invalid JSON and non-string tool names in both
+guards. The Git cases also used empty stdin, a JSON array, a missing tool
+name, deep command nesting, numeric `cwd`, numeric and missing commands,
+and non-object tool input. The write cases also used a missing path and
+non-object tool input. Both guards allowed other tools with no input, the
+write guard allowed a shell call, the Git guard allowed a write call, and
+the Git guard allowed empty strings, lists of words and shell argument lists
+as readable commands. The earlier invalid-stdin assertion now lives in
+`HookIoDialectTest.test_invalid_stdin_stays_non_blocking_outside_the_guards`,
+which checked the three other hooks.
+
+The deadline was also measured at its default 20 seconds
+using a `git` shim that never answered. On the same system, the Claude Code
+and Codex formats denied after 20.048 s and 20.058 s with Python 3.15.2,
+and after 20.112 s and 20.111 s with Python 3.9.6. Claude Code's formatted
+decision was JSON on stdout with exit 0, and Codex's was on stderr with
+exit 2. The Kiro and Antigravity formats, a named-pipe message file and
+open stdin were exercised only with the 1-second deadline in the test wrapper.
+`GuardGitPolicyPushTest.test_failed_query_fails_safe` used a `git` stub that
+failed one query at a time, the remote's push refspec and then the
+default-branch lookup, and saw the failed-query reason in all four clients:
+Claude Code and Antigravity asked, and Codex and Kiro denied.
+
+No client session received these denials in these checks. `onFailure` was
+checked in the generated files, and its execution in a client remains
+unverified. Claude Code versions earlier than 2.1.295 were outside the run.
+
+**Git hook approval checks on 2026-12-14.** In the checkout based on
+`264de7b`, the eight new `GuardGitPolicyHookBypassTest` tests passed on
+Python 3.15.2 and 3.9.6 with Git 2.54.0 on macOS 27.2.1 arm64. The tests
+called the guard handler and ran the script with disposable Git repositories
+and client payload fixtures. In a separate script run for a `--no-verify`
+commit, the guard returned `ask` for Claude Code and `force_ask` for
+Antigravity on stdout with exit 0, and exited 2 with the reason on stderr
+for Codex and Kiro. Both full suites ran 597 tests and passed.
+
+A separate runtime verification on 2026-12-14 used macOS 27.2.1 arm64,
+Git 2.54.0 and Python 3.15.2 and 3.9.6. It ran Git 103 times with marker
+hooks and observed the expected behavior for every table row and plan
+decision. It fed 339 command lines through the four client formats using
+the guard at `264de7b` and the changed guard, before short option groups in
+`git config` were handled (2,712 runs). All 220 lines expected to ask did,
+and all 54 unchanged forms kept their decision and reason. The other 65
+lines fall under the named limits and were allowed by both guards. In a
+further comparison, 119 ordinary lines kept their decision, and five
+contrived lines that name `git` as an argument after an assignment or `env`
+prefix asked more than at `264de7b`. Across the four formats, 49 malformed
+or extreme inputs produced no tracebacks. The slowest ended in the
+20-second deadline denial.
+
+None of these checks ran in a client session.
+
 Automated tests (`tests/test_hooks.py`) check the following, in temporary
 profiles and repositories:
 
 - the stdin and stdout shapes that each vendor's documentation describes;
+- guard denials on unreadable input, exceptions, deadline expiry and
+  interpreter failure, the per-client output, launcher upgrades from
+  `e944e1c` and deferral to a current Claude Code profile guard;
+- Git guard approval decisions for commands that skip Git hooks, with each
+  recognized form tested directly and through `env`, `sudo`, assignment
+  prefixes, `sh -c` and command substitutions in all four client formats,
+  along with forms that keep their existing decisions;
 - Stop pruning in all four clients: registries and
   snapshot files removed by age, markers removed once the registry is gone,
   the hook's output kept during concurrent runs and cleanup failures, and the
@@ -176,6 +267,160 @@ install returned `unknown marketplace`.
 
 At `9923c3e`, the Codex CLI registered a marketplace, listed its plugins
 and removed the marketplace afterward. The commands exercised catalog lookup.
+
+**Gate tools in a scratch folder on 2026-12-14.** On macOS 27.2.1
+(build `26B131`, `Darwin arm64`), `python3 --version` printed `3.15.2` and
+`/usr/bin/python3 --version` printed `3.9.6`. The checkouts were `crapper`
+`fdd0c01387e4211c74b23c2cdd11c06d90883838`, `dryer`
+`ad371d460854b937039410d2c3889a4da94a753a` and `mutator`
+`264dc965fa79b60942018143e7e323b517635a69`. The fixture was a Git project
+with two similar Python functions and a test that created `tests-ran`.
+The launcher probes used a scratch home, pip cache and project interpreter.
+The fixture had no virtual environment of its own, so the coverage runner
+used the scratch interpreter as `python3` on `PATH`. For the constrained
+launches, `PIP_CONSTRAINT` pointed to a file containing
+`tree-sitter-language-pack==1.29.0` while each checkout's `.venv` was rebuilt.
+
+- With `/usr/bin:/bin` on `PATH`, `dryer demo.py` failed to install the
+  editable checkout and printed `No module named dryer` (exit 1). It left a
+  checkout `.venv` with Python 3.9.6. Running the launcher with 3.15.2 on
+  `PATH` reused the stale environment and failed with the same message
+  (exit 1). Deleting `.venv` let the launcher build a 3.15.2 environment and
+  populate the pip cache. The installed `tree-sitter-language-pack` 2.2.0
+  then raised `ImportError: cannot import name 'download'` (exit 1).
+- `dryer demo.py` with the checkout on `PATH` and through an executable
+  wrapper initially hit that import error (exit 1 each). A symbolic link
+  also resolved to an executable file. It created `.venv` beside the link
+  and printed `No module named dryer` after pip looked for a Python project
+  in the link's folder (exit 1). The link and that environment were removed.
+  With the 1.29.0 constraint, the first analysis timed out downloading the
+  parser bundle with `Download error: Failed to read download body: timeout:
+  global` (exit 1). The next checkout-on-`PATH` invocation and the
+  wrapper each reported a duplicate at score `1.00` (exit 0). A fresh
+  checkout `.venv` with the cached parser also reported that duplicate.
+- `mutator --scan demo.py` from a checkout without neighboring `crapper`
+  asked for it to be cloned next to `mutator` (exit 2). With that neighbor,
+  `mutator` reached the parser import error (exit 1). A fresh launcher run
+  constrained to 1.29.0 listed 16 mutation sites (exit 0).
+- With 2.2.0, `dryer`, `crapper --no-coverage` and `mutator --scan demo.py`
+  hit the parser import error (exit 1 each). They left neither `tests-ran`
+  nor a report. `crapper --threshold 1`, `crapper` and `mutator demo.py`
+  each ran the test and wrote `target/coverage/python/lcov.info` before the
+  same error (exit 1 each). The project interpreter's `pip list` gained
+  `coverage` 7.18.0 at the threshold run and stayed the same through the
+  two default runs.
+- With all three checkout environments rebuilt, the guide's three
+  absolute-path commands ran from the fixture and each exited 0.
+  `"$scratch/tools/crapper/crapper" --no-coverage` reported complexity `3`
+  and coverage `N/A` for each function and wrote `.metrics/crap.edn`.
+  `"$scratch/tools/dryer/dryer"` reported a duplicate and wrote
+  `.metrics/dry.edn`. `"$scratch/tools/mutator/mutator" --scan demo.py`
+  printed 16 sites and wrote no report. All three left no `tests-ran` or
+  `target/`.
+- With 1.29.0, `crapper --threshold 1` printed `CRAP threshold exceeded:
+  3.0 > 1.0` and exited 2. Default `crapper` reported CRAP `3.0` and 87.5%
+  coverage for each function and exited 0. Both wrote `.metrics/crap.edn`
+  and the LCOV report and created `tests-ran`. `mutator demo.py` reported
+  11 killed and five surviving mutations out of 16 (68.8%, exit 3),
+  created `tests-ran` and wrote the LCOV report and
+  `.metrics/mutate/demo.edn`. It left an empty `target/mutation-workers/`.
+  `pip list` showed no additional packages through those three runs.
+- `crapper --use-existing-coverage` wrote its metrics (exit 0) and left
+  `tests-ran` absent. `mutator --use-existing-coverage demo.py` wrote its
+  snapshot (exit 3) and created `tests-ran`. Both kept the input LCOV file's
+  SHA-256. `mutator --no-coverage demo.py` created `tests-ran` and wrote a
+  snapshot (exit 3) with no coverage file. With a `pytest.ini` fixture,
+  `crapper` installed `pytest` 9.2.0 into the scratch project interpreter,
+  ran one passing test and wrote metrics and coverage (exit 0).
+- After `python -m pip uninstall -y coverage` in the project interpreter,
+  `mutator demo.py` printed `Installing coverage for Python coverage`,
+  installed `coverage` 7.18.0 and exited 3.
+- For each run in the fixture, `git status --short --untracked-files=all
+  --ignored` showed the two staged fixture files and the outputs above.
+  Coverage runs also wrote Python bytecode and coverage data. The pytest
+  run added `.pytest_cache/`. The scratch home held Apple Python bytecode
+  and the parser bundle under `Library/Caches/tree-sitter-language-pack/v1.29.0/`.
+  The XDG cache folder was absent.
+- With the executable `dryer` symbolic link and the `crapper` and `mutator`
+  checkout folders on `PATH`, `./setup.sh --all --dry-run` in a scratch
+  profile exited 0 and printed no gate notice.
+- The PyPI JSON endpoint for `dryer` returned HTTP 200 with version `1.0a1`
+  and summary `coerce and serialize data structures`. The endpoint for
+  `mutator` returned HTTP 200 with version `0.0.1` and summary `Mutates the
+  value of a however nested dictionary using the callback function.` The
+  `crapper` endpoint returned HTTP 404. The `jscpd` installation page and
+  MIT license file returned HTTP 200.
+
+The run did not install or run `jscpd` or exercise recovery from a legacy
+`mutator` backup. [Gate tool installation](plugins.md#install-the-gate-tools)
+
+**Second run of the guide on 2026-12-14.** Fresh checkouts of the three tools
+at the same revisions ran in a separate scratch folder on the same machine, with the
+same macOS and Python versions. A separate Git fixture recorded executions
+of its unittest suite in `tests-ran`. The fixture had no virtual environment
+of its own. The scratch `python3` on `PATH` initially held only pip 26.2.2.
+
+- After cloning and creating the constraint file, the guide's three
+  absolute-path commands ran in order and each exited 0. The first launch
+  (`crapper --no-coverage`) took 82 s including the download of a
+  27,670,133-byte parser bundle, with no timeout. The other checkouts reused
+  the bundle in `Library/Caches/tree-sitter-language-pack/v1.29.0/` under the
+  scratch home. `crapper` wrote `.metrics/crap.edn`. `dryer` reported a
+  duplicate at score `1.00` and wrote `.metrics/dry.edn`.
+  `mutator --scan demo.py` listed eight sites and added no files. The three
+  commands left `tests-ran` absent and installed nothing into the scratch
+  project interpreter.
+- Fresh launches without `PIP_CONSTRAINT` installed `tree-sitter-language-pack`
+  2.2.0 and all three exited 1 with `ImportError: cannot import name 'download'`.
+  Rerunning `dryer` with the constraint reused 2.2.0 and hit the same error
+  (exit 1). The launcher skipped pip because `.venv/bin/python` was already
+  executable.
+- The symbolic link passed the setup lookup expression (exit 0). Its
+  launcher created `.venv` beside the link and printed `No module named
+  dryer` (exit 1). The checkout on `PATH` and the executable wrapper each
+  reported the duplicate (exit 0). `mutator --scan demo.py` without a sibling
+  `crapper` asked for that checkout (exit 2).
+- A first `dryer demo.py` launch with the constraint and Python 3.9.6 failed
+  the editable install, left a 3.9.6 `.venv` and printed `No module named
+  dryer` (exit 1). Switching to 3.15.2 on `PATH` reused the environment and
+  exited 1 again. Deleting the checkout `.venv` and relaunching with 3.15.2
+  produced the duplicate (exit 0).
+- Default `crapper` ran the tests and wrote `.metrics/crap.edn`,
+  `target/coverage/python/.coverage` and `target/coverage/python/lcov.info`.
+  It reported CC `3`, coverage 100% and CRAP `3.0` for both functions (exit 0).
+  `crapper --threshold 1` reported `3.0 > 1.0` (exit 2). Default
+  `mutator demo.py` ran tests in the project and workers, wrote
+  `.metrics/mutate/demo.edn` and left an empty `target/mutation-workers/`.
+  It killed five of eight mutants with three survivors (62.5%, exit 3).
+- `crapper --use-existing-coverage` reported 100% coverage from the report
+  on disk and ran no tests (exit 0). `mutator --use-existing-coverage demo.py`
+  ran tests with no coverage command in the log and the LCOV SHA-256
+  unchanged (exit 3). `mutator --no-coverage demo.py` ran tests with no
+  coverage command and left the `.coverage` and `lcov.info` modification
+  times unchanged (exit 3). These three probes had `coverage` already
+  installed in the scratch project interpreter.
+- At the recorded revision, `crapper`'s `src/crapper/runners.py` selects
+  `.venv/bin/python`, then `venv/bin/python`, then the `python3` on `PATH`.
+  It looks for the first two in the nearest folder holding `pyproject.toml`,
+  `setup.cfg`, `setup.py`, `pytest.ini` or `tox.ini`, otherwise in the project
+  root. The fixture had those files only at its root.
+  Default `crapper` and `mutator` each installed `coverage` 7.18.0 into the
+  scratch interpreter when it was missing. With `pytest.ini`, `crapper`
+  installed `pytest` 9.2.0 and ran two passing tests (exit 0). The
+  `mutator --no-coverage --verbose demo.py` log showed the `mutator` checkout
+  interpreter running tests in the project and the workers.
+- The linked companion and `humanizer` repositories, pinned READMEs,
+  Tree-sitter Language Pack 2.0.0 release notes and `jscpd` installation,
+  exit-code and MIT license pages returned HTTP 200. The READMEs had the
+  cited sections, and the release notes confirmed removal of `download`
+  and `get_parser`. PyPI returned HTTP 200 for the unrelated `dryer` 1.0a1
+  and `mutator` 0.0.1 packages and HTTP 404 for `crapper`.
+
+The second run did not run setup itself, install or run `jscpd`, install
+the PyPI lookalikes, run `uml-viewer` or `humanizer`, invoke `ub-mode`,
+exercise a parser download timeout and retry, restore a legacy `mutator`
+backup, install coverage into a global Python or run `mutator` with test
+dependencies outside its chosen interpreter.
 
 ### Steering modes
 
@@ -242,6 +487,15 @@ temporary directories.
 - With the profile installed, this repository's project guard defers to the
   profile copy in Claude Code (one decision), while both copies decide in
   Codex, as documented in `hooks/README.md`.
+- On 2026-12-14, in the working tree based on `209a400`, on macOS 27.2.1
+  arm64 with Bash 3.2.57 and Python 3.15.2 and 3.9.6, `tests/test_setup.py`
+  checked the gate tool notice on a restricted `PATH`. With no tools, real
+  and dry runs printed all three lines after the last closing line, exited 0
+  and left stderr empty. The dry run left the profile unchanged. With executable stubs for all
+  gates, there was no notice and no stub ran. Either `dryer` or `jscpd` alone
+  removed duplication from the notice. A non-executable file, a directory
+  and a broken symlink did not satisfy their gates. A failed run printed
+  no gate notice.
 
 These are file and command-level checks. They do not show that a client
 loads the files in a session.
@@ -372,6 +626,34 @@ tests and specification. The release comparison used a separate export.
   server tests. They did not exercise live clients, a browser, hosted CI,
   Gitleaks, actionlint or zizmor.
 
+**Upstream drift on December 14, 2026.** On macOS 27.2.1 (arm64) with Python
+3.15.2, `python3 -B .github/scripts/check_upstream.py --drift` ran through a
+download counter at `3116496` with the drift change still local. It exited 0,
+reported five repositories and downloaded ten archives totaling 78,626,506
+bytes (about 79 MB). The run left `git status --short` unchanged. These are
+the head commits returned on December 14, 2026. For
+`cathrynlavery/diagram-design`, pin `dc1ace47b99a419e42d01a03cb6ace5346efa8ae`
+and head `649625125295c9befca4151a6c06838d2f735fd4` had 203 changed, 106
+added and 0 removed paths. For `anthropics/skills`, pin
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and head
+`c82f95bc9d46711013adb11f692bcd915f559ce0` had 0 changed, 0 added and 0
+removed paths. For `mattpocock/skills`, pin
+`24fe0ef7737efae15c87225755e9f6f5965e4888` (`v1.3.1`) and head
+`dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf` had 9 changed, 0 added and 1
+removed path. For `anthropics/claude-code`, pin
+`dbdd79cebfae5891f5b0fab6f7773ea520d289a7` and head
+`2c55fe5e315d38e9e8c85c6858621949471dbddf` had 0 changed, 0 added and 1
+removed path. For `jgraph/drawio-mcp`, pin
+`eebe7def96409a15511a51fda958f4a620c2300a` and head
+`8b465de2f3a619014401651c8821c9935633c661` had 0 changed, 0 added and 0
+removed paths.
+
+**Final review fixes on December 14, 2026.** On macOS 27.2.1 (arm64) at
+`0bc83f7` with the fixes still local, the full suite ran 615 tests on
+Python 3.15.2 (`OK`, 3 skips) and 615 on Python 3.9.6 (`OK`, 25 skips).
+On each interpreter, a separate run of the eight `UpstreamDriftTests`
+passed using in-memory archives and mocked downloads.
+
 [Hosted workflow runs](#hosted-workflow-runs)
 
 ### Hosted workflow runs
@@ -422,6 +704,27 @@ pushes of the merge commits of pull requests #14 and #15 started runs
 [Run 48909102374 at `90c0d09`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48909102374) ·
 [Run 49007109939 at `df35402`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49007109939)
 
+On December 14, 2026, the CI matrix dropped `macos-15-intel` with Python
+3.9, and the suite removed the probe for a refused rename (unreleased,
+added after `v1.1.1`). One setup test now asserts that the read-only
+folder moves to a backup. Two others use a substitute `mv` in the test's
+command folder to reproduce the two move refusals on every CI leg. All
+three tests passed in local runs in the working tree based on `207bdd4`, on
+macOS 27.2.1 arm64 with `/bin/bash` 3.2.57, using Python 3.15.2 and
+`/usr/bin/python3` 3.9.6. No CI leg runs Python 3.9 on macOS, an Intel Mac
+or macOS 15. The GitHub API reported run 48285338762 as created on
+2026-12-09 (UTC). The preceding paragraphs describe the four-leg matrix and
+the earlier version of that setup test, which probed for the refusal.
+
+On December 15, 2026 (UTC), pull request #20 started the first CI run of
+the three-leg matrix, at `6aa4d8f`. It passed `tests (macos-latest, 3.x)`,
+`tests (ubuntu-24.04, 3.x)`, `tests (ubuntu-24.04, 3.9)`, `lint` and
+`secrets`. The test logs show 615 tests in each leg, with three skipped in
+the two Python 3.x legs and 25 skipped in the Python 3.9 leg. The upstream
+check started by the same pull request also passed.
+[Run 49453027497 at `6aa4d8f`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49453027497) ·
+[Upstream run 49453027454](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49453027454)
+
 ### Repository settings
 
 The GitHub API reported these settings on December 11, 2026.
@@ -440,6 +743,13 @@ The GitHub API reported these settings on December 11, 2026.
 - The `require-ci` ruleset is active on the default branch and has no
   bypass actor. It requires the six CI checks by name from GitHub Actions.
   [Hosted workflow runs](#hosted-workflow-runs)
+- On December 15, 2026, `tests (macos-15-intel, 3.9)` was removed from the
+  `require-ci` ruleset (id 29280920) through the GitHub API, at the owner's
+  request. A read after the edit showed the ruleset active on the default
+  branch with an empty bypass list. It requires five checks from GitHub
+  Actions: `tests (macos-latest, 3.x)`, `tests (ubuntu-24.04, 3.x)`,
+  `tests (ubuntu-24.04, 3.9)`, `lint` and `secrets`. Pull request #20 then
+  listed those five as its required checks.
 
 ### Releases
 
@@ -517,8 +827,10 @@ byte-identical to `skills/skill-creator/eval-viewer/generate_review.py` at
 
 ## Earlier runs
 
-The December 1, 2026 implementation plan for Antigravity and Kiro records
-these runs from before subagents and hooks. The counts are from that date.
+An implementation plan for Antigravity and Kiro dated December 1, 2026
+recorded these runs from before subagents and hooks. That plan is a working
+record and is no longer part of the repository tree. The counts are from
+that date.
 
 - All 38 tests passed as an unprivileged user on macOS with Bash 3.2.57
   and on Debian 13.6 with Bash 5.2.37. `agy` validated the 14 installed

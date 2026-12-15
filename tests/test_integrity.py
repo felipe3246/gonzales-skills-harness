@@ -2531,3 +2531,152 @@ class UpstreamManifestTests(unittest.TestCase):
                     self.assertIn("update that statement and UNCHANGED_COPIES", error)
                     self.assertNotIn("delete its row", error)
                     self.assertNotIn("--write", error)
+
+
+class UpstreamDriftTests(unittest.TestCase):
+    PIN, HEAD, OTHER = "a" * 40, "b" * 40, "c" * 40
+    SOURCES = [("owner/repo", PIN, "src/", "skills/demo/")]
+    URL = "https://codeload.github.com/owner/repo/tar.gz/"
+    NO_CHANGES = f"owner/repo\n  pinned: {PIN}\n  head: {HEAD}\n  src/: no changes\n\n"
+
+    @classmethod
+    def setUpClass(cls):
+        cls.upstream = load_upstream_checker()
+
+    def archive(self, comment, files):
+        content = io.BytesIO()
+        with tarfile.open(fileobj=content, mode="w:gz", format=tarfile.PAX_FORMAT,
+                          pax_headers={"comment": comment} if comment else {}) as archive:
+            for path, data in files.items():  # data None: a symbolic link
+                member = tarfile.TarInfo("project-ref/" + path)
+                member.type = tarfile.SYMTYPE if data is None else tarfile.REGTYPE
+                member.size = len(data or b"")
+                archive.addfile(member, io.BytesIO(data or b""))
+        return content.getvalue()
+
+    def drift(self, replies, argv=("--drift",), sources=SOURCES, tags=None):
+        replies = [reply if isinstance(reply, Exception) else io.BytesIO(reply) for reply in replies]
+        with tempfile.TemporaryDirectory() as tmp:
+            manifest, scratch = Path(tmp, "clone/copies.tsv"), Path(tmp, "scratch")
+            manifest.parent.mkdir()
+            scratch.mkdir()
+            manifest.write_bytes(b"kept\n")
+            # tracked_skill_hashes=None: the run fails if --drift reads the clone.
+            with patch.multiple(self.upstream, ROOT=manifest.parent, MANIFEST=manifest, SOURCES=sources,
+                                TAGS=tags or {}, tracked_skill_hashes=None), \
+                    patch.object(self.upstream, "urlopen", side_effect=replies) as urlopen, \
+                    patch.object(tempfile, "tempdir", str(scratch)), \
+                    redirect_stdout(io.StringIO()) as out, redirect_stderr(io.StringIO()) as err:
+                try:
+                    status = self.upstream.main(list(argv))
+                except SystemExit as stop:
+                    status = stop.code
+            self.assertEqual([list(manifest.parent.iterdir()), manifest.read_bytes(), list(scratch.iterdir()),
+                              urlopen.call_count], [[manifest], b"kept\n", [], len(replies)])
+        return status, out.getvalue(), err.getvalue(), [request.args[0] for request in urlopen.call_args_list]
+
+    def test_drift_says_no_changes_and_shows_both_commits_when_files_are_identical(self):
+        files = {"src/a": b"one", "src/sub/b": b"two"}
+        for head in (self.PIN, self.HEAD):
+            self.assertEqual(self.drift([self.archive(self.PIN, files), self.archive(head, files)]), (
+                0, self.NO_CHANGES.replace(self.HEAD, head), "", [self.URL + self.PIN, self.URL + "HEAD"]))
+
+    def test_drift_lists_paths_per_location_and_shows_the_tag(self):
+        sources = [*self.SOURCES, ("owner/repo", self.PIN, "docs/one.md", "skills/demo/one.md"),
+                   ("owner/repo", self.PIN, "docs/old.md", "skills/demo/old.md"),
+                   ("owner/repo", self.PIN, "src/", "skills/again/")]
+        pin = {"src/kept": b"1", "src/changed": b"1", "src/removed": b"1", "docs/one.md": b"1",
+               "docs/old.md": b"1", "other/x": b"1"}
+        head = {"src/kept": b"1", "src/changed": b"2", "src/added": b"1", "src/link": None, "docs/one.md": b"1",
+                "docs/one.md.bak": b"1", "other/x": b"2", "src-other/y": b"1"}
+        self.assertEqual(self.drift([self.archive(self.PIN, pin), self.archive(self.HEAD, head)],
+                                    sources=sources, tags={self.PIN: "v1.3.1"}), (
+            0, f"owner/repo\n  pinned: {self.PIN} (v1.3.1)\n  head: {self.HEAD}\n  src/:\n    changed: src/changed\n"
+               "    added: src/added\n    removed: src/removed\n  docs/one.md: no changes\n"
+               "  docs/old.md:\n    removed: docs/old.md\n\n",
+            "", [self.URL + "v1.3.1", self.URL + "HEAD"]))
+
+    def test_drift_sorts_the_paths_of_each_kind(self):
+        order = (7, 2, 5, 0, 6, 1, 4, 3)
+        pin = {f"src/{kind}-{index}": b"1" for kind in ("changed", "removed") for index in order}
+        head = {f"src/changed-{index}": b"2" for index in order}
+        head.update({f"src/added-{index}": b"1" for index in order})
+        entries = "".join(
+            f"    {kind}: src/{kind}-{index}\n"
+            for kind in ("changed", "added", "removed")
+            for index in range(8)
+        )
+        self.assertEqual(self.drift([self.archive(self.PIN, pin), self.archive(self.HEAD, head)]), (
+            0, f"owner/repo\n  pinned: {self.PIN}\n  head: {self.HEAD}\n  src/:\n{entries}\n",
+            "", [self.URL + self.PIN, self.URL + "HEAD"]))
+
+    def test_drift_names_an_unreadable_repository_and_still_reports_the_next_one(self):
+        sources = [("broken/repo", self.OTHER, "src/", "skills/a/"), *self.SOURCES]
+        files = {"src/a": b"1"}
+        good, ahead, other, bare = (self.archive(commit, files)
+                                    for commit in (self.PIN, self.HEAD, self.OTHER, None))
+        no_commit = "head archive carries no commit, found "
+        for ref, broken, tags, cause in (
+            (self.OTHER, [OSError("unreachable")] * 2, {}, "unreachable"),
+            (self.OTHER, [OSError("unreachable\x1b[2J")] * 2, {}, "unreachable\\x1b[2J"),
+            (self.OTHER, [IncompleteRead(b"")] * 2, {}, "IncompleteRead("),
+            ("HEAD", [other, OSError("unreachable"), OSError("unreachable")], {}, "unreachable"),
+            ("HEAD", [other, bare], {}, no_commit + "None"),
+            ("HEAD", [other, self.archive("b" * 40 + "\x1b[2J", files)], {}, no_commit),
+            ("HEAD", [other, self.archive("\x1b[2J" + "b" * 36, files)], {}, no_commit),
+            ("HEAD", [other, ahead[:-8]], {}, "damaged gzip archive"),
+            ("HEAD", [other, self.archive(self.HEAD, {})], {}, ""),
+            ("v1.3.1", [ahead], {self.OTHER: "v1.3.1"}, f"archive commit must be {self.OTHER}"),
+            ("v1.3.1", [bare], {self.OTHER: "v1.3.1"}, f"archive commit must be {self.OTHER}, found None"),
+        ):
+            with self.subTest(cause=cause):
+                status, out, err, _ = self.drift([*broken, good, ahead], sources=sources, tags=tags)
+                line, = err.splitlines()
+                self.assertNotIn("\x1b", line)
+                self.assertTrue(line.startswith(f"check_upstream.py: broken/repo@{ref}: {cause}"), line)
+                self.assertEqual((status, out), (1, self.NO_CHANGES))
+
+    def test_drift_names_each_location_without_files_at_the_pin(self):
+        link = "src/link\n\x1b[2J"
+        sources = [
+            ("broken/repo", self.OTHER, "src/", "skills/a/"),
+            ("broken/repo", self.OTHER, "missing/", "skills/b/"),
+            ("broken/repo", self.OTHER, link, "skills/c"),
+            *self.SOURCES,
+        ]
+        files = {"src/a": b"1"}
+        other = self.archive(self.OTHER, {**files, link: None})
+        good, ahead = (self.archive(commit, files) for commit in (self.PIN, self.HEAD))
+        self.assertEqual(self.drift([other, good, ahead], sources=sources, tags={self.OTHER: "v1.3.1"}), (
+            1, self.NO_CHANGES,
+            "check_upstream.py: broken/repo@v1.3.1: source has no matching files at the pin: "
+            "missing/, src/link\\n\\x1b[2J\n",
+            ["https://codeload.github.com/broken/repo/tar.gz/v1.3.1", self.URL + self.PIN, self.URL + "HEAD"],
+        ))
+
+    def test_drift_refuses_write_before_any_download(self):
+        for argv in (("--drift", "--write"), ("--write", "--drift")):
+            status, out, err, _ = self.drift([], argv=argv)
+            self.assertEqual((status, out, "not allowed with argument" in err), (2, "", True), err)
+
+    def test_drift_prints_each_path_on_one_line_with_unprintable_characters_escaped(self):
+        forged = "src/x\n  src/: no changes\x1b[2K"
+        status, out, _, _ = self.drift([self.archive(self.PIN, {"src/a": b"1"}), self.archive(
+            self.HEAD, {"src/a": b"1", forged: b"1", "src/café.md": b"1", "src/日本.md": b"1", "src/\udcff": b"1"})])
+        self.assertEqual((status, out.splitlines()[3:]), (0, [
+            "  src/:", "    added: src/caf\\xe9.md", "    added: src/x\\n  src/: no changes\\x1b[2K",
+            "    added: src/\\u65e5\\u672c.md", "    added: src/\\udcff", ""]))
+
+    def test_drift_limits_are_in_the_help_and_in_the_review_procedure(self):
+        status, help_text, _, _ = self.drift([], argv=("--help",))
+        procedure = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
+        procedure = procedure.split("\n## Review an upstream update\n", 1)[1].split("\n## ", 1)[0]
+        self.assertEqual((status, len(self.upstream.DRIFT_LIMITS)), (0, 5))
+        self.assertIn("Limits of --drift:\n" + "".join(f"  - {limit}\n" for limit in self.upstream.DRIFT_LIMITS),
+                      help_text)
+        for limit in self.upstream.DRIFT_LIMITS:
+            for name, text in (("help", help_text), ("procedure", procedure)):
+                self.assertIn(limit, " ".join(text.split()), name)
+        self.assertIn("check_upstream.py --drift", procedure)
+        self.assertEqual(2 * len(self.upstream.drift_groups(self.upstream.SOURCES)), 10,
+                         "DRIFT_LIMITS says ten archives")

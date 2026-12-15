@@ -65,6 +65,14 @@ weakening it, clean up and finish with a report. It complements the
 installed. Pass it on each invocation that needs it, from your clone or from
 a copy you keep elsewhere.
 
+The always-on guidelines tell agents to report failing checks they cannot fix
+and to stay inside the task (unreleased, added after `v1.1.1`). The append
+deliberately sets a stricter boundary. It also prohibits contacting services
+the task does not name or touching files outside the working directory. In
+an interactive session, those restrictions would prevent reading public
+documentation from other services and writing the scratch registry in the
+system temp directory. [Always-on guidelines](guidelines.md#what-the-guidelines-say)
+
 ### Claude Code
 
 ```bash

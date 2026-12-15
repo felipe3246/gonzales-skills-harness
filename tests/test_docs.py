@@ -816,7 +816,7 @@ class DocsLinkTests(unittest.TestCase):
             from .test_integrity import git_entries
         else:
             from test_integrity import git_entries
-        excluded = (".agents/", ".claude/", ".kiro/", ".codex/", "docs/archive/")
+        excluded = (".agents/", ".claude/", ".kiro/", ".codex/")
         paths = [ROOT / name for name, mode in git_entries(ROOT)
                  if name.endswith(".md") and mode != "120000"
                  and not name.startswith(excluded)]
@@ -824,12 +824,23 @@ class DocsLinkTests(unittest.TestCase):
         self.assertIn(ROOT / "skills/diagram-design/references/onboarding.md", paths)
         self.assertIn(ROOT / "rules/docs-parity.md", paths)
         self.assertIn(ROOT / "agents/coding-worker.md", paths)
-        self.assertIn(ROOT / "docs/research/2026-12-11-agent-review-patterns.md", paths)
-        self.assertIn(ROOT / "docs/superpowers/specs/2026-12-11-sdd-agent-reviews-design.md", paths)
-        for example in ("docs/archive/README.md", ".agents/rules/docs-parity.md",
-                        ".claude/rules/docs-parity.md", ".kiro/steering/docs-parity.md"):
+        for example in (".agents/rules/docs-parity.md", ".claude/rules/docs-parity.md",
+                        ".kiro/steering/docs-parity.md"):
             self.assertNotIn(ROOT / example, paths)
         self.assertEqual(relative_link_problems(paths, ROOT), [])
+
+    def test_working_records_stay_local(self):
+        if __package__:
+            from .test_integrity import git_entries
+        else:
+            from test_integrity import git_entries
+        local = ("docs/archive/", "docs/research/", "docs/superpowers/")
+        self.assertEqual([name for name, _mode in git_entries(ROOT)
+                          if name.startswith(local)], [])
+        ignored = (ROOT / ".gitignore").read_text(encoding="utf-8").splitlines()
+        for folder in ("/docs/archive/", "/docs/research/",
+                       "/docs/superpowers/plans/", "/docs/superpowers/specs/"):
+            self.assertIn(folder, ignored)
 
     def test_fragment_punctuation(self):
         with TemporaryDirectory() as tmp:
@@ -850,6 +861,19 @@ class UsageGuideTests(unittest.TestCase):
                 self.assertNotIn(old_heading, page.splitlines())
         table_headers = [line.lower() for line in page.splitlines() if line.startswith("|")]
         self.assertFalse(any("outcome and supporting observation" in row for row in table_headers))
+
+    def test_plugins_guide_keeps_the_gate_tool_warnings(self):
+        page = (ROOT / "docs/plugins.md").read_text(encoding="utf-8")
+        section = " ".join(page.split("\n## Suggested, not installed\n", 1)[1].split())
+        for fact in ("`pip install dryer`", "`pip install mutator`", "unrelated", "`.venv`", "3.11",
+                     "symbolic link", "`--no-coverage`", "`--scan`",
+                     "(https://jscpd.dev/start/installation)", "tree-sitter-language-pack==1.29.0",
+                     "`--use-existing-coverage`", "`python3` on `PATH`"):
+            with self.subTest(fact=fact):
+                self.assertIn(fact, section)
+        manual = (ROOT / REFERENCES).read_text(encoding="utf-8").split("\n### Manual options\n", 1)[1]
+        self.assertIn("[MIT license](https://github.com/kucherenko/jscpd/blob/master/LICENSE)",
+                      manual.split("\n## ", 1)[0])
 
     def test_kiro_chat_examples_use_the_default_engine(self):
         for path in doc_files():
@@ -950,3 +974,41 @@ class ProjectMapTests(unittest.TestCase):
             "Trailing paragraph mentioning [Docs](rules/docs-parity.md) after a blank line.\n"
         )
         self.assertEqual(rule_index_problems(text, rules), [])
+
+
+class HostedChecksTests(unittest.TestCase):
+    CHECKS = ["tests (macos-latest, 3.x)", "tests (ubuntu-24.04, 3.x)",
+              "tests (ubuntu-24.04, 3.9)", "lint", "secrets"]
+
+    def section(self, path, heading):
+        text = (ROOT / path).read_text(encoding="utf-8")
+        return text.split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+
+    def test_matrix_and_contributing_guide_name_the_same_five_checks(self):
+        workflow = (ROOT / ".github/workflows/ci.yml").read_text(encoding="utf-8")
+        legs = re.findall(r"- runner: (\S+)\n +python: '([^']+)'", workflow)
+        block = workflow.split("\njobs:\n", 1)[1]
+        jobs = re.findall(r"(?m)^  ([a-z-]+):$", block)
+        # GitHub names a check after the job id unless the job sets a name.
+        self.assertIsNone(re.search(r"(?m)^    name:", block))
+        include = block.split("\n        include:\n", 1)[1].split("\n    runs-on:", 1)[0]
+        self.assertEqual(len(re.findall(r"(?m)^          - ", include)), len(legs), include)
+        self.assertEqual([f"{jobs[0]} ({runner}, {python})" for runner, python in legs] + jobs[1:],
+                         self.CHECKS)
+        guide = " ".join(self.section("CONTRIBUTING.md", "Run the checks").split())
+        self.assertEqual(re.findall(r"`(tests \([^`]+\)|lint|secrets)`", guide), self.CHECKS)
+        for fact in ("requires five GitHub Actions CI checks by name",
+                     "No leg runs Python 3.9 on macOS, an Intel Mac or macOS 15",
+                     "Run the suite with `/usr/bin/python3` on macOS to cover Python 3.9"):
+            self.assertIn(fact, guide)
+
+    def test_requirements_name_the_platforms(self):
+        section = self.section("docs/installer.md", "Requirements")
+        self.assertEqual(re.findall(r"(?m)^\*\*([^*\n]+)\.\*\*$", section),
+                         ["Required", "Covered by hosted CI", "Not covered by hosted CI"])
+        for fact in ("macOS 26 or later, or Linux", "Apple's Command Line Tools", "one lock helper",
+                     "its own diagnostic", "The installed hooks call `python3`", "Intel Macs"):
+            self.assertIn(fact, " ".join(section.split()))
+        install = self.section("README.md", "Install")
+        self.assertIn("- macOS 26 or later, or Linux", install)
+        self.assertIn("[All requirements](docs/installer.md#requirements)", install)

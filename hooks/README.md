@@ -11,8 +11,8 @@ hooks in place.
 | Path | Role |
 |---|---|
 | `lib/hook_io.py` | Parses each client's stdin (`--client` flag) into one event (`file_paths` list, Codex `apply_patch` included) and renders decisions in each client's own format. Also holds the profile layout shared with the installer, and the temporary-folder layout, file-name patterns, private-folder checks and pruning used by Stop, PreCompact and the uninstall cleanup |
-| `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch or an unknown destination |
-| `scripts/guard_canonical_sources.py` | `PreToolUse` (write): project scope only; blocks edits in generated rule and subagent copies and the skill symlink trees |
+| `scripts/guard_git_policy.py` | Checks supported shell commands before execution. Blocks AI attribution in commit and PR messages and requests confirmation or denies a recognized push to the default branch, a push to an unknown destination, or a recognized command that skips Git hooks. It denies when it cannot decide. |
+| `scripts/guard_canonical_sources.py` | Checks write calls in project scope and blocks edits in generated rule and subagent copies and the skill symlink trees. It denies when it cannot decide. |
 | `scripts/validate_diagram_output.py` | `PostToolUse` (write): runs `validate-drawio.sh` on `.drawio` files and diagram-design `self_check.py` on HTML that carries the design-system signature |
 | `scripts/precompact_snapshot.py` | `PreCompact` in Claude Code saves a snapshot to `$TMPDIR/gonzales-harness-<uid>/precompact/` and prunes other snapshot files by age or when a recorded folder is proven gone |
 | `scripts/check_scratch_cleanup.py` | `Stop` in all four clients warns once if registered scratch files remain, prunes registries and snapshot files by age, and removes warning markers whose registries are gone |
@@ -114,15 +114,17 @@ python3 hooks/install_hooks.py --client all --project .   # this repository's pr
     - its event;
     - its group `matcher`;
     - `type: "command"`;
-    - the exact `command`: the generated launcher (see "Generated commands"),
-      or the exact command line that earlier versions, up to `de880b3`,
-      generated. Install replaces those older lines, and uninstall removes
-      them.
+    - the exact `command` from the current launcher, the simple line generated
+      through `de880b3`, or the launcher generated at `e944e1c`. Install
+      replaces the older lines, and uninstall removes them.
+
+    `onFailure` is not one of these fields: a handler is recognized with or
+    without it.
   - Antigravity: only the known keys (`gonzales-harness-guard-git-policy`
     and the others generated here).
     - Unknown keys that share the prefix are kept.
-    - A known key that holds something the installer did not generate is a
-      collision, and the run refuses.
+    - A known key must hold generated commands from one of those three
+      generations. The run refuses a collision at that key.
   - Kiro: the dedicated file `gonzales-harness-profile.json`. If it holds a
     hook name the installer does not generate, or is not `version: v1`, the
     run refuses.
@@ -215,8 +217,23 @@ Each POSIX `sh` launcher first checks its registration in the client's
 hook file. Its ASCII marker identifies the client, event and script path
 even when a directory name needs quoting.
 
-- **Normal case:** if the entry is registered and the hook script and `lib/hook_io.py` are both
-  readable, the launcher runs `python3 -B <script> --client <client>`.
+- **Normal case.** If the entry is registered and the script and
+  `lib/hook_io.py` are readable, `PostToolUse`, `PreCompact` and `Stop`
+  use `exec python3 -B <script> --client <client>`. A `PreToolUse` guard
+  runs `python3` as a child, forwards its output on status 0, and also
+  passes through status 2 and the child's stderr in Codex and Kiro.
+- **Guard that cannot decide.** Status 127 gets the reason
+  `could not run because python3 was not found on the PATH of this client`.
+  Other unexpected statuses get
+  `could not decide (python3 stopped before the hook decided)`.
+  The launcher captures the child's stdout and discards it on failure so
+  Claude Code receives a single JSON denial. Claude Code documents plain-text
+  stdout as success. Only the Claude Code `PreToolUse` handlers carry
+  `"onFailure": "block"`, which also blocks when the hook times out or
+  fails to start. The key requires Claude Code 2.1.295 or later. Behavior
+  with the key on an older client is unverified.
+  [Claude Code hooks](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails) ·
+  [Exit code output](https://code.claude.com/docs/en/hooks#exit-code-output)
 - **Active but damaged install:** if a registered script or its library
   is missing or unreadable, or reading the hook file fails, the launcher prints a
   diagnostic to stderr:
@@ -234,7 +251,26 @@ even when a directory name needs quoting.
   file or its registration, the cached launcher returns the client's no-op
   output. Other clients can continue using the same installed scripts.
 
-Changing these commands needs a new `/hooks` trust review in Codex.
+In project scope, the Codex, Kiro and Antigravity launchers use `git` to
+find the repository and step aside if `git` is missing or refuses.
+
+A session opened before the update keeps the previous line, without the
+new launcher denials, until it restarts.
+A `python3` that exits 0 with empty output is read as an allow in Claude Code,
+Codex and Kiro because the script uses that response when it allows a call.
+Antigravity denies it. The launcher forwards non-empty output on status 0
+unchecked in all four clients, and client handling of output other than a
+decision is unverified.
+Exit 127 alone gets the missing-interpreter reason.
+Any status other than 0 or 127 gets the stopped-interpreter reason, except
+status 2 in Codex and Kiro. A substitute `python3` that asks for command-line
+tools and exits with an unexpected status gets the stopped-interpreter reason.
+In Codex and Kiro, status 2 from an interpreter that stopped before running
+the script is indistinguishable from the script's denial, and its stderr
+supplies the reason.
+
+Changing these commands needs a new `/hooks` trust review in Codex, and the
+guard stays off until that review.
 
 ### Project hooks and the "one decision" rule
 
@@ -245,18 +281,23 @@ copy runs with `--defer-to-profile`. In Codex, trust is reviewed per entry.
 **Claude Code** is the only client where the project copy steps aside.
 A headless test exercised this path with a mock API. [Hook checks](../docs/verification.md#hooks)
 
-The project copy stays silent only when all of these hold:
+The project copy defers a readable shell call only when all of these hold:
 
 - Claude Code's active user settings, `$CLAUDE_CONFIG_DIR/settings.json` (or
   `~/.claude/settings.json` when that variable is unset), register the
   guard under `PreToolUse` / `Bash` with `type: "command"` and the exact
-  generated launcher;
+  generated launcher and `"onFailure": "block"`;
 - that launcher points at that same settings file;
 - `disableAllHooks` is not `true`;
 - both published files, the script and `lib/hook_io.py`, are readable.
 
 A settings file that merely exists, an entry that is incomplete or
 ambiguous, or `installed.json` alone keeps the project copy deciding.
+
+In Claude Code, both copies decide until setup runs again to refresh an
+older profile registration the project copy cannot recognize.
+Even when every deferral condition holds, the project copy denies a call
+it cannot read or decide, so Claude Code can receive two denials.
 
 **Codex, Kiro and Antigravity:** the project copy always decides, because
 no hook can prove that the profile copy is active:
@@ -299,9 +340,10 @@ python3 hooks/install_hooks.py --project . --client claude --client codex   # ba
   `$HOME`'s profile file for each selected client registers the Git guard
   exactly as the profile installer generates it at the default scripts
   folder, not disabled (`disableAllHooks` in Claude Code, `"enabled": false`
-  in Kiro and Antigravity), in the file the client reads (`CLAUDE_CONFIG_DIR`
-  and `CODEX_HOME`, when set, must point at `~/.claude` and `~/.codex`), with
-  the script and `lib/hook_io.py` readable.
+  in Kiro and Antigravity), with `"onFailure": "block"` in Claude Code,
+  in the file the client reads (`CLAUDE_CONFIG_DIR` and `CODEX_HOME`, when
+  set, must point at `~/.claude` and `~/.codex`), with the script and
+  `lib/hook_io.py` readable.
 - Codex still runs a profile hook only after its own `/hooks` trust review.
   The installer prints that reminder and never trusts anything.
 - The mode rewrites the project files in place. Committing them makes the
@@ -317,9 +359,30 @@ python3 hooks/install_hooks.py --project . --client claude --client codex   # ba
 | Situation | Claude Code | Codex | Kiro | Antigravity |
 |---|---|---|---|---|
 | Deny | JSON `permissionDecision: "deny"` | exit 2 + stderr | exit 2 + stderr | `{"decision": "deny"}` |
-| Push to default branch, or unknown context or destination | `ask` | deny (Codex does not support `ask` yet) | deny using exit 2 | `force_ask` (plain `ask` would honor a cached "Always Allow") |
+| Guard cannot decide | JSON `permissionDecision: "deny"` with reason on stdout and exit 0 | exit 2 with reason on stderr | exit 2 with reason on stderr | JSON `decision: "deny"` with reason on stdout and exit 0 |
+| Push to default branch, unknown context or destination, or a command that skips Git hooks | `ask` | deny (Codex does not support `ask` yet) | deny using exit 2 | `force_ask` (plain `ask` would honor a cached "Always Allow") |
 | `PostToolUse` problem | `{"decision": "block", "reason"}` | `{"decision": "block", "reason"}` | exit 1 + stderr (shown as a warning; the tool already ran) | `{}`; message on stderr only |
 | Scratch reminder (`Stop`) | `decision: block`, guarded by `stop_hook_active` | same, guarded by `stop_hook_active` | `decision: block` with a reason on exit 0, bounded by the warn-once marker | `decision: continue`, guarded by `continuationActive` |
+
+- Both guards deny empty stdin, invalid JSON or a JSON value other than an
+  object, a missing or non-string tool name, and exceptions while deciding.
+  Both guards also deny when `python3` is missing or stops as described under
+  [Generated commands](#generated-commands).
+- The Git guard denies a shell call with non-object input or no readable
+  command and allows write tools. An empty command and a command given as a
+  list of words both count as readable.
+- The write guard denies a write call with non-object input or no readable
+  path and allows shell tools.
+- Each guard allows tools outside its scope, including MCP tools with no input.
+- The Git guard has one 20-second decision deadline within its registered
+  30-second timeout. It starts in `hook_io.run` after the interpreter starts,
+  imports the code and parses its arguments. It covers stdin, parsing,
+  message-file reads and local Git queries. Each query gets the time left
+  with a 0.05-second floor and 0.5 seconds of slack for the alarm to fire.
+- A failed local Git query follows the `ask` path. A query still running
+  when the deadline expires ends in a deadline denial. Git queries capture
+  stdout and stderr with `capture_output=True` so a surviving child cannot
+  hold open the script's stdout pipe, which the launcher reads to end-of-file.
 
 No environment variable authorizes a push to the default branch. The user
 pushes, or approves the push, directly.
@@ -356,8 +419,9 @@ runs or evaluates the user's command.
   - In a sequential list of foreground commands, the guard follows a
     literal `cd <path>` when resolving a later push or a relative `-F`
     message file.
-  - Each command substitution, process substitution and literal `sh -c`
-    starts in the caller's directory. A `cd` inside it applies only there.
+  - Each command substitution, process substitution and recognized literal
+    child shell (such as `sh -c`) starts in the caller's directory. A `cd`
+    inside it applies only there.
   - These make the context unknown: `cd` with a dynamic word or `-`,
     `pushd`/`popd`, a `cd` once a subshell or command group has appeared, a
     `GIT_DIR`-like environment prefix, and `env` with options.
@@ -379,12 +443,85 @@ runs or evaluates the user's command.
   - `upstream` or `tracking`: the upstream branch.
   - `simple`: both the current and the upstream branch names are checked.
   - `matching`: every branch (fail safe).
-- **Fail safe:** a matching (`:`) or wildcard refspec, `--all`, `--mirror`,
-  a detached HEAD without a refspec, and an unknown `push.default` all lead
-  to "ask" or "deny".
-- **Default branch:** read only from `refs/remotes/<remote>/HEAD`. If it is
-  missing, which also covers pushes to a URL, the push is not allowed
-  silently. The user can run `git remote set-head <remote> --auto`.
+- **Fail safe.** A matching (`:`) or wildcard refspec, `--all`, `--mirror`,
+  a detached HEAD without a refspec, an unknown `push.default`, and a
+  failed local Git query all lead to the same `ask` path.
+- **Default branch.** The guard reads only `refs/remotes/<remote>/HEAD`.
+  If that reference is missing for a named remote, the guard takes the
+  `ask` path and suggests `git remote set-head <remote> --auto`. A bare
+  folder name is read as a remote name and gets the same suggestion. For a
+  remote given as a URL, an absolute path, or a path starting with `./` or
+  `../`, the lookup fails with the same decision and the reason
+  `the destination of this git push cannot be determined (a local git query failed)`.
+
+### Commands that skip Git hooks
+
+| Command form | Decision |
+|---|---|
+| `--no-verify`, `--no-veri` or `--no-verif` on `git commit`, `push`, `merge`, `pull`, `am` or `rebase` | ask |
+| `-n` on `git commit` or `git am`, alone or in a group before the first short option that takes a value | ask |
+| `-n` on `git push`, `--no-verify-signatures`, `git commit -uno`, `git commit -m -n` | unchanged |
+| `git -c core.hooksPath=<value> …`, `git --config-env=core.hooksPath=<name> …` (also with a space after `--config-env`), or a `GIT_CONFIG_KEY_<n>=core.hooksPath` assignment before the command | ask |
+| `git config` writing `core.hooksPath` in any scope or file through `set`, `unset`, `--add`, `--replace-all`, `--unset`, `--unset-all`, or the key followed by a value | ask |
+| `git config` removing the `core` section or renaming a section from or to `core`, in option or subcommand form ([limits](#known-limitations)) | ask |
+| `git config` reads through `get`, `list`, `--get*`, `-l` or the key alone | unchanged |
+
+The guard matches whole option words for the six subcommands in the first row.
+It skips values consumed by known options and stops looking for flags
+at `--`. In a short option group, a required value takes the rest of the word
+or the next word. An optional value takes only the rest of the word.
+
+| Subcommand | Short options with required values | Short options with optional attached values |
+|---|---|---|
+| `commit` | `mFCct` | `uS` |
+| `am` | `Cp` | `S` |
+| `push` | `o` | |
+| `merge` | `sXmF` | `S` |
+| `pull` | `sXo` | `Srj` |
+| `rebase` | `CxsX` | `Sr` |
+
+Git 2.54.0 rejects both abbreviations on `merge` and `pull` as ambiguous,
+and the guard asks for approval for those forms too. The scan treats
+`-U` on `git commit` as a flag, so an `n` after it in a group asks for
+approval for a command Git rejects because `-U` takes a number.
+[Git option syntax](https://git-scm.com/docs/gitcli) · [Git commit](https://git-scm.com/docs/git-commit)
+
+In `git config`, `--` ends option parsing and leaves the rest as operands.
+A recognized subcommand takes precedence over the first action option.
+With neither, one operand reads and two or more operands write. The guard
+skips values of `-f` and `-t`, including in short option groups, and of
+`--file`, `--blob`, `--type`, `--default`, `--comment` and `--value`
+before counting operands. It compares keys and section names
+case-insensitively and asks about writes whose key or section name comes
+from a shell expansion. For `-c` and `--config-env`, the guard
+matches the literal key before the first `=`, even when the value comes from
+an expansion. For `GIT_CONFIG_KEY_<n>` it compares the assignment's value
+to the key. [Git config](https://git-scm.com/docs/git-config)
+
+The guard checks these forms through `env`, `sudo`, leading assignments,
+literal programs given to `sh`, `bash`, `zsh`, `dash` or `ksh` with exactly
+`-c` or `-lc`, and command substitutions. It keeps assignments before `git`
+that follow an `env` option with a value.
+A recognized literal child shell inherits the command's prefix. A command
+substitution runs before its own command's prefix applies.
+
+The Git guard denies unreadable commands before checking profile deferral
+and returns for deferred commands before parsing, so the profile copy
+makes the approval decision for those commands. The bypass check reads
+the parsed command directly. Attribution denials take precedence. Otherwise
+the reason names the option or configuration change and also includes any
+push or message-file approval reason.
+[Guard failures](../docs/hooks.md#when-a-guard-cannot-decide)
+
+The guard returns `permissionDecision: "ask"` to Claude Code and
+`decision: "force_ask"` to Antigravity, both as JSON on stdout with exit 0.
+For Codex and Kiro, it exits 2 and writes the reason to stderr with this suffix.
+`This hook cannot ask for confirmation, so the action is blocked: the user must run or approve it directly.`
+
+The script supplies the approval reason through the existing registered
+commands. Codex's documentation leaves open whether editing the script
+behind a `hooks.json` entry requires a new `/hooks` review.
+[Generated commands](#generated-commands) · [Codex limits](#known-limitations)
 
 ## Scratch registry (Stop)
 
@@ -436,6 +573,39 @@ names in place.
 
 ## Known limitations
 
+- **Guards that cannot decide:**
+  - Codex, Kiro and Antigravity have no equivalent to `onFailure`, so a
+    hook process that the client kills or that stalls before Python starts
+    has no client-side denial. The same limit applies during Python
+    startup, hook imports and argument parsing, before `hook_io.run` arms
+    the Git guard's deadline.
+  - Claude Code 2.1.295 is the minimum for the key, and behavior in an
+    older client with that key is unverified.
+  - In project scope, Codex, Kiro and Antigravity use `git` to find the
+    repository and step aside if `git` is missing or refuses.
+  - A repeat failure such as missing `python3` denies every shell command
+    in that client and every write-tool call in this repository, stopping
+    unattended runs.
+  - The guards read fixed keys for commands (`command`, `CommandLine`,
+    `cmd`) and paths (`file_path`, `notebook_path`, `path`, `filePath`,
+    `Path`, `TargetFile`, `AbsolutePath`, `target_file`, `paths`,
+    `file_paths`, or file headers from a Codex patch).
+  - A client that moves the command or path to another key or sends
+    non-object input now gets a denial on every such call. Those calls
+    previously passed unchecked. The Kiro and Antigravity payload shapes
+    rest only on vendor documentation and test fixtures.
+  - With a `git` shim that never answered, the guard denied after about
+    20 seconds on macOS 27.2.1 arm64 with Git 2.54.0. On Python 3.15.2,
+    it took 20.048 s for Claude Code (JSON, exit 0) and 20.058 s for
+    Codex (exit 2). On Python 3.9.6, it took 20.112 s and 20.111 s in
+    those same formats. Kiro, Antigravity, a named pipe and open stdin
+    were exercised only with the 1-second test deadline. The repeated alarm
+    can add up to a second when a finalizer discards the first alarm.
+    [Recorded checks](../docs/verification.md#hooks)
+  - The guard does not terminate processes created by the Git subprocess
+    it started.
+  - A query being started when the deadline expires can keep running
+    after the denial.
 - **Temporary files:**
   - PreCompact in Claude Code can remove a snapshot whose recorded folder
     is on a drive that is not mounted, when the drive's mount point folder
@@ -484,6 +654,9 @@ names in place.
     [Verification status](../docs/verification.md#hooks)
   - No per-OS command field is documented. The commands use POSIX shell
     syntax (`python3`, `$(git rev-parse …)`). On Windows they need a POSIX shell.
+- Native Windows Python lacks `signal.SIGALRM` and `signal.setitimer`, so the
+  Git guard cannot arm the deadline and denies every call with
+  `internal error: AttributeError`. Windows is outside the platforms checked here.
 - **Antigravity:**
   - `PostToolUse` returns `{}`. Nothing promises that its feedback reaches
     the model, so diagram problems are only printed to stderr.
@@ -494,12 +667,23 @@ names in place.
     Extended assignments, expansions inside heredoc bodies or parameter
     and arithmetic expressions, `case` patterns and dynamic child-shell
     programs fall outside that coverage. The guard can miss a command in
-    those contexts.
+    those contexts. The child-shell and function limits below also apply
+    to the push and attribution checks.
+  - When a later line fails to parse, the fallback looks only for the bare
+    word `git` or `gh` followed by white space or the end of the text, so it
+    can allow an earlier command with a quoted or path-qualified Git
+    executable, or with `git` followed directly by a redirection, that Bash
+    runs before reporting the parse error.
+  - The guard leaves ANSI-C escapes in `$'…'` undecoded, so an escaped
+    hook-skipping option can pass the check.
+  - After an assignment or `env` prefix that makes the command context
+    opaque, the guard can treat a later `git` argument as a command and ask
+    for approval, as in `GIT_DIR=.git echo git commit -n`.
   - Directory tracking assumes sequential foreground execution.
     Pipelines and background jobs can give the shell a different working
     directory from the one used for the guard's local Git and message-file
     lookups.
-  - It reads only the effective message: `git commit -m/--message`,
+  - For attribution, it reads only the effective message: `git commit -m/--message`,
     `--trailer` (with `:` or Git's `=` separator), `-F/--file` (a heredoc or
     here-string fed to `-F -` included, a relative file after a literal
     `cd`), and
@@ -517,6 +701,54 @@ names in place.
   - Human co-authors are allowed at any domain, including `@anthropic.com`,
     `@openai.com`, `noreply@<other domain>` and GitHub privacy addresses.
     The same words inside prose are allowed.
+  - **Commands that skip Git hooks**
+    - In Claude Code, a current profile registration makes the project copy
+      defer to the profile script, so setup must republish that script to
+      give the profile the hook bypass check.
+    - With a profile registration from before the launcher change, both
+      copies decide and the project copy already applies the new decisions.
+      [Project hook deferral](#project-hooks-and-the-one-decision-rule)
+    - In a run where nobody can answer, `ask` is a denial.
+    - Git aliases, shorter abbreviations and options supplied by a shell
+      expansion such as `git commit $FLAGS` fall outside the check.
+      That includes abbreviated `git config` actions such as `--remove-s`,
+      `--rename-s` and `--unset-a`.
+    - Other shells (such as `fish -c`), child shells started with options
+      other than exactly `-c` or `-lc` (such as `bash -ec`, `bash -l -c` or
+      `zsh -ic`) and bodies defined with the `function name { ...; }` keyword
+      form fall outside the check.
+    - Unrecognized wrappers such as `timeout`, `xargs`, `sudo -u`, `eval`
+      and scripts fall outside the check.
+    - The check leaves out `GIT_CONFIG_*` variables exported earlier or set
+      in another form, and configuration written separately outside the
+      repository.
+    - `git config --edit` and edits to `.git/config` or hook files with a
+      file tool or shell command fall outside the check.
+    - Hook-manager commands and switches such as `pre-commit uninstall`
+      and `HUSKY=0` fall outside the check.
+    - The guard has no dedicated checks for `git send-pack`, `git update-ref`,
+      tag pushes, `gh pr merge` or `gh release create`.
+    - The guard checks commands it recognizes. It does not confine the agent.
+    - A key supplied by shell expansion in `-c`, `--config-env` or
+      `GIT_CONFIG_KEY_<n>` falls outside the check.
+    - A `GIT_CONFIG_KEY_<n>` prefix is recognized on `git` or a supported
+      literal shell invocation such as `sh -c`. Before any other command,
+      such as `make` or a script that runs Git, the prefix falls outside
+      the check.
+    - An `env` option with a separate value, such as `-u NAME` or `-C DIR`,
+      hides a following `sh -c`, its prefix and its inner command from all
+      of the guard's checks, including attribution.
+    - A lone `git config "$KEY"` counts as a read.
+    - A config write with an expanded key asks for approval even when the
+      literal text rules out `core.hooksPath`, as in
+      `git config "branch.$B.remote" origin`.
+    - With `help.autocorrect` set to run corrections, Git can run a
+      misspelled subcommand such as `comit` that the guard allows.
+    - Git can take `--` as the value of an abbreviated option, so the guard
+      allows `git commit --mes -- --no-verify` and asks when `--message`
+      is spelled out.
+    - The guard allows `-c core.hooksPath=…` after the `clone` subcommand,
+      where Git writes the setting into the new clone.
 - **`guard_canonical_sources`:** checks write and edit tools, not shell
   redirections or `sed -i`.
 - **`validate_diagram_output`:**

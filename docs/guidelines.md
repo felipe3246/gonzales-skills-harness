@@ -14,11 +14,24 @@ The guidelines give a project's own instructions precedence when they
 conflict. The guidelines include instructions for unattended runs and say that
 skills cannot override the guidelines. They instruct agents to clean up
 temporary work before reporting completion and to pass that instruction to any
-subagents they spawn. Before delegating, they tell agents to read a root
+subagents they spawn. The `ub-mode` contract tells agents to report, with its
+output, a failing check they cannot fix, without weakening, skipping or deleting
+the check (unreleased, added after `v1.1.1`). The fifth principle tells agents
+to stay inside the task (unreleased, added after `v1.1.1`). It requires a
+request before installing software outside the project, changing global or
+profile configuration, or sending project data to services the task does not
+name. Both instructions rely on the model to follow them. For recognized
+commands that skip Git hooks, the Git guard asks for approval in Claude Code
+and Antigravity, and denies the command in Codex and Kiro
+(unreleased, added after `v1.1.1`).
+The unattended append deliberately sets a stricter boundary.
+Before delegating, the guidelines tell agents to read a root
 `TEAMS.md` when the project has one and to put its path and the relevant
 decisions in each brief. [Team charter](t3-code.md#write-a-project-team-charter) ·
 [Guidelines sources](references.md#multicas-karpathy-inspired-guidelines) ·
-[`ub-mode` source](references.md#robert-c-martins-ub-mode)
+[`ub-mode` source](references.md#robert-c-martins-ub-mode) ·
+[Unattended append](steering-modes.md#the-unattended-append-instructions-for-one-run) ·
+[Git guard](hooks.md#git-guard)
 
 ## Where each client reads the guidelines
 
@@ -73,6 +86,8 @@ leaves the shared file intact.
 
 ## Size limit
 
-The file is deliberately small (110 lines and about 5 KiB, well under
+The file is deliberately small (108 lines and about 5 KiB, well under
 Codex's 32 KiB combined instruction-file cap): it costs tokens in every
 session. `tests/test_skill_payloads.py` keeps it within 95–110 lines.
+Removing the closing paragraph made room for the additions within the
+`ub-mode` contract and the fifth principle. The file has five principles.

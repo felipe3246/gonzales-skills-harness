@@ -120,6 +120,10 @@ Every non-trivial change follows:
 - Reproduce it.
 - Fix the cause.
 - A guard that only hides the crash is not a fix.
+- A failing check you cannot fix is reported with its output, never weakened,
+  skipped or deleted. That covers a check that runs and fails. A gate with no
+  tool and a test that proves nothing keep the treatment in "Quality gates
+  (soft)" and "Test Behavior, Not Implementation".
 
 ## Sequence work into verifiable units
 
@@ -145,8 +149,12 @@ missing. Scope every gate to the area you changed.
 - **Mutation / dead code:** cover the uncovered, kill survivors, delete dead
   code you own from this change.
 
-Tool preferences (crapper, dryer, mutator) and fallbacks are in
-[references/quality-gates.md](references/quality-gates.md).
+Every gate uses one tool order: the project's own tool, then the companion
+program (crapper, dryer, mutator), then review without a measurement. A
+companion that fails to start counts as missing. In the action log, name each
+gate applied without a tool. Detail is in
+[references/quality-gates.md](references/quality-gates.md). Read its Python
+coverage section before running `crapper` or `mutator`.
 
 ## Refactoring
 

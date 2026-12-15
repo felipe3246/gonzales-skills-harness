@@ -1,6 +1,6 @@
 # AGENTS.md — gonzales-skills-harness
 
-Project map for coding agents (Claude Code v2.1.277+, Codex, Kiro, Google
+Project map for coding agents (Claude Code v2.1.295+, Codex, Kiro, Google
 Antigravity). This repository curates Agent Skills, always-on guidelines,
 subagents and hooks, and installs them into each client with `setup.sh`.
 Keep this file a short index; procedures live in skills, file-specific
@@ -121,6 +121,10 @@ resolves imports relative to the importing file): `@AGENTS.md` in a root
 
 ## Known client caveats
 
+- Claude Code's project hook file sets `"onFailure": "block"` on its
+  `PreToolUse` handlers, which requires 2.1.295. Behavior with the key on an
+  older client is unverified.
+  [Claude Code hooks](https://code.claude.com/docs/en/hooks#block-the-action-when-a-hook-fails)
 - Kiro documents that it loads every nested `AGENTS.md` in the workspace as
   always-included steering, so opening this repository in Kiro may also load
   `guidelines/AGENTS.md` (a duplicate of `~/.kiro/steering/project-guidelines.md`
