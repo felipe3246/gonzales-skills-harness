@@ -704,9 +704,9 @@ pushes of the merge commits of pull requests #14 and #15 started runs
 [Run 48909102374 at `90c0d09`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/48909102374) ·
 [Run 49007109939 at `df35402`](https://github.com/felipe3246/gonzales-skills-harness/actions/runs/49007109939)
 
-On December 14, 2026, the CI matrix dropped `macos-15-intel` with Python
-3.9, and the suite removed the probe for a refused rename (unreleased,
-added after `v1.1.1`). One setup test now asserts that the read-only
+On December 14, 2026, after `v1.1.1`, the CI matrix dropped
+`macos-15-intel` with Python 3.9, and the suite removed the probe for a
+refused rename. One setup test now asserts that the read-only
 folder moves to a backup. Two others use a substitute `mv` in the test's
 command folder to reproduce the two move refusals on every CI leg. All
 three tests passed in local runs in the working tree based on `207bdd4`, on

@@ -29,7 +29,7 @@ This catalog describes the revision you are viewing, which can differ from the l
 |---|---|---|
 | Skills | 15 sets of instructions, each for one kind of task. A client loads a skill when you call it by name, or when the model decides your request matches its description | [Skills](docs/skills.md) |
 | Guidelines | One short file of five coding principles (think before coding, simplicity first, surgical changes, goal-driven execution, clean up temporary work), installed where each client reads its always-on instructions | [Guidelines](docs/guidelines.md) |
-| Subagents | Six helper agents on this revision (research, coding, task and adversarial review, verification, interface design). Four ship in `v1.1.1`. Each works in its own context and returns its report | [Subagents](docs/subagents.md) |
+| Subagents | Six helper agents (research, coding, task and adversarial review, verification, interface design). Each works in its own context and returns its report | [Subagents](docs/subagents.md) |
 | Hooks | Scripts a client runs by itself at fixed events, so they do not depend on the model remembering an instruction. Three are installed for every client and a fourth for Claude Code only | [Hooks](docs/hooks.md) |
 | Plugins | Third-party packages, not part of this repository. Not installed unless you ask: pass `--with-plugins`, or answer `y` when setup asks in a terminal. Setup then has each client's own CLI install them (8 each for Claude Code and Codex, 2 each for Kiro and Antigravity) | [Plugins](docs/plugins.md) |
 
@@ -93,8 +93,8 @@ write files. [What each skill runs, fetches, sends and writes](docs/skills.md#wh
 |---|---|---|---|
 | `researcher` | Investigates one question against primary sources and returns one cited report | Read, web | The `research` skill |
 | `coding-worker` | Implements, fixes or refactors one bounded task, tests first, and reports readiness, diff and evidence | Read, write, shell | Any delegated coding task (`TEAMS.md`) |
-| `change-reviewer` | Reviews one task or an integrated branch against acceptance criteria, project rules and test evidence (unreleased, added after `v1.1.1`) | Read | Delegated task and branch review (`TEAMS.md`) |
-| `adversarial-reviewer` | Reviews a complete PR or worktree at integrated stage or plan completion for reachable cross-task failures (unreleased, added after `v1.1.1`) | Read | Integrated stage or plan review (`TEAMS.md`) |
+| `change-reviewer` | Reviews one task or an integrated branch against acceptance criteria, project rules and test evidence | Read | Delegated task and branch review (`TEAMS.md`) |
+| `adversarial-reviewer` | Reviews a complete PR or worktree at integrated stage or plan completion for reachable cross-task failures | Read | Integrated stage or plan review (`TEAMS.md`) |
 | `verifier` | Runs planned checks or settles runtime claims in a clean context without editing the code under test | Read, shell | `verification-planning` and review triage (`TEAMS.md`) |
 | `interface-designer` | Proposes one alternative interface for a module, without writing code | Read | The `codebase-design` skill |
 
@@ -105,7 +105,7 @@ for a review that must prevent writes. [Subagent permissions](docs/subagents.md#
 
 | Hook | Runs | What it does | Installed for |
 |---|---|---|---|
-| Git guard | Before a shell command | Denies a `git commit` or `gh pr create` command whose message credits an AI. For a push to the default branch, one whose destination or default branch it cannot work out locally, or a recognized command that skips the repository's Git hooks, such as `--no-verify` or a `core.hooksPath` change (unreleased, added after `v1.1.1`), Claude Code and Antigravity ask you to confirm and Codex and Kiro deny it. The guard denies when it cannot decide (unreleased, added after `v1.1.1`). | All four |
+| Git guard | Before a shell command | Denies a `git commit` or `gh pr create` command whose message credits an AI. For a push to the default branch, one whose destination or default branch it cannot work out locally, or a recognized command that skips the repository's Git hooks, such as `--no-verify` or a `core.hooksPath` change, Claude Code and Antigravity ask you to confirm and Codex and Kiro deny it. The guard denies when it cannot decide. | All four |
 | Diagram validator | After a file is written | Checks `.drawio` files and `diagram-design` HTML with the validators bundled in those two skills. It runs after the file is written, so it cannot stop the write. The report is returned to the agent in Claude Code and Codex, shown as a warning in Kiro, and in Antigravity only printed to stderr | All four |
 | Scratch reminder | When the agent stops | Reminds the agent once about registered files that still exist. Setup creates no registry, so the reminder is silent in a default session | All four |
 | PreCompact snapshot | Before Claude Code compacts a conversation | Saves a small record (branch, commit, `git status`) you can open from a private temporary folder. Also prunes older snapshot files and snapshots of folders proven gone | Claude Code |
@@ -130,10 +130,10 @@ Codex (Git guard).
 
 **Requirements.**
 
-- macOS 26 or later, or Linux, with Bash 3.2 or later (macOS `/bin/bash` works). The macOS version is new (unreleased, added after `v1.1.1`).
+- macOS 26 or later, or Linux, with Bash 3.2 or later (macOS `/bin/bash` works).
 - `python3` 3.9 or newer for subagents and hooks. Skills and guidelines
   still install without it. `--no-agents --no-hooks` needs no Python.
-- If `python3` is missing from the client's `PATH`, the Git guard denies every shell command and the write guard denies every write-tool call in this repository, stopping unattended runs (unreleased, added after `v1.1.1`).
+- If `python3` is missing from the client's `PATH`, the Git guard denies every shell command and the write guard denies every write-tool call in this repository, stopping unattended runs.
 
 [All requirements](docs/installer.md#requirements)
 
@@ -147,9 +147,7 @@ git checkout --detach "refs/tags/$(git tag --list 'v*' --sort=-version:refname |
   grep -m 1 -E '^v[0-9]+\.[0-9]+\.[0-9]+$')"
 ```
 
-Git leaves the clone in detached HEAD state at the release commit. Tag `v1.1.1`
-(`df35402`) ships four subagent roles per client. `change-reviewer` and
-`adversarial-reviewer` arrived on `main` after `v1.1.1` and are unreleased. [`v1.1.1` subagent guide](https://github.com/felipe3246/gonzales-skills-harness/blob/v1.1.1/docs/subagents.md)
+Git leaves the clone in detached HEAD state at the release commit.
 
 ```bash
 ./setup.sh --claude --dry-run
@@ -157,7 +155,8 @@ Git leaves the clone in detached HEAD state at the release commit. Tag `v1.1.1`
 ```
 
 The dry run previews the changes to your profile. Setup prints its messages
-in Portuguese. Select other clients with `--codex`, `--kiro`, `--antigravity`
+in Portuguese, except the subagent and hook lines, which are in English.
+Select other clients with `--codex`, `--kiro`, `--antigravity`
 or `--all`, skip parts with `--no-agents` or `--no-hooks`, and include plugins
 with `--with-plugins`. With no client option, setup opens a menu.
 
@@ -174,8 +173,8 @@ again whenever its definition changes.
 - **Skills.** Setup replaces a changed managed copy in full and moves another
   folder with the same name to a `.bak-<timestamp>` path.
 - **Guidelines.** Setup writes one marked block and preserves the rest of the file.
-- **Subagents.** Setup generates one file per role in `agents/` per client (four
-  in `v1.1.1`, six on this revision). A file of yours at a generated path or
+- **Subagents.** Setup generates one file per role in `agents/` per client (six
+  roles). A file of yours at a generated path or
   declaring a managed role name makes setup refuse that client's subagents until
   you move the file.
 - **Hooks.** Setup copies the scripts to `~/.local/share/gonzales-harness/hooks/`,

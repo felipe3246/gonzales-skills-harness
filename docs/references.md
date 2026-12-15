@@ -57,9 +57,9 @@ Multica's `CLAUDE.md` and `EXAMPLES.md` turned Andrej Karpathy's observations
 into four principles and examples. Felipe Gonzales condensed those examples
 and added project precedence, how skills fit under the guidelines, guidance
 for unattended runs, the fifth principle on cleanup with an instruction to
-stay inside the task (unreleased, added after `v1.1.1`), the `ub-mode` contract
+stay inside the task, the `ub-mode` contract
 with a requirement to report a failing check the agent cannot fix
-(unreleased, added after `v1.1.1`) and its use in delegated coding, and a
+and its use in delegated coding, and a
 lookup of a project's root `TEAMS.md` before delegating. The local guidelines
 drop the upstream closing sentence about how to tell whether the guidelines
 are working. The import-era README declares MIT.

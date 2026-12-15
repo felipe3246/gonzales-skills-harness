@@ -6,8 +6,8 @@ existing files in your profile.
 ## Requirements
 
 The macOS version and the hosted CI coverage below describe the checked-out
-revision (unreleased, added after `v1.1.1`). Release `v1.1.1` was also checked
-on `macos-15-intel` with Python 3.9.
+revision. Release `v1.1.1` was also checked on `macos-15-intel` with
+Python 3.9.
 
 **Required.**
 
@@ -26,7 +26,7 @@ on `macos-15-intel` with Python 3.9.
 - The installed hooks call `python3` every time the client runs them.
   If it is missing from the client's `PATH`, the Git guard denies every shell
   command and the write guard denies every write-tool call in this repository,
-  stopping unattended runs (unreleased, added after `v1.1.1`).
+  stopping unattended runs.
   [When a guard cannot decide](hooks.md#when-a-guard-cannot-decide)
 
 **Covered by hosted CI.**
@@ -150,8 +150,7 @@ will not read these copies.
   did not install it: the dry run reports the move, and the real run
   reports the failure for that skill and leaves the folder as it was. This
   refusal was observed on macOS 15.7.9 on Intel in a CI leg that no longer
-  runs (unreleased, added after `v1.1.1`). The suite reproduces the refusal
-  with a substitute `mv` (unreleased, added after `v1.1.1`).
+  runs. The suite reproduces the refusal with a substitute `mv`.
   [Hosted workflow runs](verification.md#hosted-workflow-runs)
 - If the system refuses to move the prepared copy after setup has made a
   backup, the skill is absent and the previous contents stay intact in
@@ -277,7 +276,7 @@ Use `--with-plugins` in a dry run to see the plugin commands without signing in.
 
 ## Gate tool notice
 
-Setup prints a `ub-mode` gate tool notice (unreleased, added after `v1.1.1`)
+Setup prints a `ub-mode` gate tool notice
 to standard output after `Pronto.` and the other closing lines when at least
 one gate has no command on `PATH`. This applies to successful runs, real or
 `--dry-run`. Setup prints nothing about gates when every gate has a command.
