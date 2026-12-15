@@ -46,6 +46,8 @@ DRIFT_LIMITS = (
     "A path moved out of the location appears only as removed.",
     "An added path is an upstream file this repository has not copied.",
     "The run downloads ten archives, about 79 MB on 2026-12-14.",
+    "The report compares only the contents of regular files, "
+    "so it omits symbolic links and files with only a mode change.",
 )
 
 
@@ -193,6 +195,9 @@ def read_drift(owner_repo, commit, locations):
         with pinned_archive(download_archive(owner_repo, ref), commit,
                             require_comment=commit in TAGS) as archive:
             pinned = location_hashes(archive, locations)
+        missing = [printable(location) for location, paths in pinned.items() if not paths]
+        if missing:
+            raise ValueError("source has no matching files at the pin: " + ", ".join(missing))
         ref = "HEAD"
         with open_archive(download_archive(owner_repo, ref)) as archive:
             head_commit = archive.pax_headers.get("comment")

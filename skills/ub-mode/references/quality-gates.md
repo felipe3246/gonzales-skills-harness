@@ -17,7 +17,7 @@ action log, name each gate applied without a tool.
   (or the project's documented limit).
 - Tool order: the project's coverage + complexity reports; else
   [crapper](https://github.com/unclebob/crapper); else review of each touched
-  function.
+  function. See [Python coverage](#python-coverage) before running `crapper`.
 - Reduce by splitting, by testing, or both. Case statements: only reduce when
   the split clarifies.
 
@@ -35,7 +35,28 @@ action log, name each gate applied without a tool.
   change.
 - Tool order: the project's mutation tool; else
   [mutator](https://github.com/unclebob/mutator); else a strong coverage +
-  review pass.
+  review pass. See [Python coverage](#python-coverage) before running `mutator`.
+
+## Python coverage
+
+Default `crapper` and `mutator` runs execute the project's tests and can
+use `pip` to install missing `coverage` and, when the project selects pytest,
+missing `pytest` into the interpreter the coverage runner selects. The runner
+looks for the project's `.venv/bin/python`, then `venv/bin/python`. Without
+either, it uses the `python3` on `PATH`.
+
+Unless the user asked for a default run, use `crapper --no-coverage` or
+`crapper --use-existing-coverage` for complexity and `mutator --scan` to list
+mutation sites, or ask first. `mutator --no-coverage` and
+`mutator --use-existing-coverage` skip coverage generation and still run
+mutation tests. The recorded runs used these two options and
+`crapper --use-existing-coverage` with `coverage` already installed.
+Installing software outside the project requires a user request.
+
+Default `crapper`, `dryer` and `mutator` runs write under `.metrics/` in the
+project. `crapper` and `mutator` also write under `target/`.
+`crapper --no-coverage` and `crapper --use-existing-coverage` also write under
+`.metrics/`. Remove that output as scratch unless the project keeps it.
 
 ## Scope
 

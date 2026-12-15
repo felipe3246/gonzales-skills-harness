@@ -20,8 +20,9 @@ the check (unreleased, added after `v1.1.1`). The fifth principle tells agents
 to stay inside the task (unreleased, added after `v1.1.1`). It requires a
 request before installing software outside the project, changing global or
 profile configuration, or sending project data to services the task does not
-name. Both instructions rely on the model to follow them, and the Git guard
-separately asks for approval before recognized commands that skip Git hooks
+name. Both instructions rely on the model to follow them. For recognized
+commands that skip Git hooks, the Git guard asks for approval in Claude Code
+and Antigravity, and denies the command in Codex and Kiro
 (unreleased, added after `v1.1.1`).
 The unattended append deliberately sets a stricter boundary.
 Before delegating, the guidelines tell agents to read a root

@@ -95,6 +95,8 @@ and the head commit of the default branch for each upstream repository,
 with changed, added and removed paths for each bundled location. It exits
 with 0 when every repository was read, regardless of drift. If any could
 not be read, it names each one on standard error and exits with 1.
+A repository with a bundled location that matches no regular file at the
+pin counts as unreadable.
 For a source that `TAGS` lists, check the repository's tags as well, because
 the head includes commits no release has.
 
@@ -104,6 +106,8 @@ the head includes commits no release has.
   moved out of the location appears only as removed.
 - An added path is an upstream file this repository has not copied.
 - The run downloads ten archives, about 79 MB on 2026-12-14.
+- The report compares only the contents of regular files, so it omits
+  symbolic links and files with only a mode change.
 
 1. For an update, read the change between the old and new pins for the paths
    this repository bundles. For a pinned source, `SOURCES` gives the upstream

@@ -153,7 +153,8 @@ Every gate uses one tool order: the project's own tool, then the companion
 program (crapper, dryer, mutator), then review without a measurement. A
 companion that fails to start counts as missing. In the action log, name each
 gate applied without a tool. Detail is in
-[references/quality-gates.md](references/quality-gates.md).
+[references/quality-gates.md](references/quality-gates.md). Read its Python
+coverage section before running `crapper` or `mutator`.
 
 ## Refactoring
 

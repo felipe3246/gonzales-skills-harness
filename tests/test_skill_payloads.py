@@ -311,7 +311,8 @@ class SkillPayloadTests(unittest.TestCase):
     def test_ub_mode_gates_share_one_tool_order_and_log_missing_tools(self):
         body = " ".join((SKILLS / "ub-mode/SKILL.md").read_text(encoding="utf-8").split())
         raw = (SKILLS / "ub-mode/references/quality-gates.md").read_text(encoding="utf-8")
-        for text in (body, " ".join(raw.split())):
+        reference = " ".join(raw.split())
+        for text in (body, reference):
             for sentence in ("name each gate applied without a tool", "fails to start counts as missing",
                              "the project's own tool, then the companion"):
                 self.assertIn(sentence, text)
@@ -325,6 +326,25 @@ class SkillPayloadTests(unittest.TestCase):
                 places = [order.find(word) for word in ("the project's", f"unclebob/{tool}", "review")]
                 self.assertNotIn(-1, places)
                 self.assertEqual(places, sorted(places))
+        for detail in (
+            "Default `crapper` and `mutator` runs execute the project's tests",
+            "use `pip` to install missing `coverage` and, when the project selects pytest, missing `pytest`",
+            "`.venv/bin/python`, then `venv/bin/python`",
+            "Without either, it uses the `python3` on `PATH`",
+            "Unless the user asked for a default run",
+            "`crapper --no-coverage`", "`crapper --use-existing-coverage`", "`mutator --scan`",
+            "`mutator --no-coverage`", "`mutator --use-existing-coverage`", "or ask first",
+            "Installing software outside the project requires a user request",
+            "`.metrics/`", "`target/`", "Remove that output as scratch unless the project keeps it",
+            "skip coverage generation and still run mutation tests",
+            "The recorded runs used these two options and `crapper --use-existing-coverage` with `coverage` "
+            "already installed",
+            "`crapper --no-coverage` and `crapper --use-existing-coverage` also write under `.metrics/`",
+        ):
+            self.assertIn(detail, reference)
+        self.assertIn("Read its Python coverage section before running `crapper` or `mutator`", body)
+        for title in ("Complexity / CRAP", "Mutation / dead code"):
+            self.assertIn("(#python-coverage)", gates[title])
 
     def test_project_skill_symlinks_mirror_skills(self):
         wanted = {p.parent.name for p in SKILLS.glob("*/SKILL.md")}

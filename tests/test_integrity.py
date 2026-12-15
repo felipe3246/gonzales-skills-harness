@@ -2583,14 +2583,17 @@ class UpstreamDriftTests(unittest.TestCase):
 
     def test_drift_lists_paths_per_location_and_shows_the_tag(self):
         sources = [*self.SOURCES, ("owner/repo", self.PIN, "docs/one.md", "skills/demo/one.md"),
+                   ("owner/repo", self.PIN, "docs/old.md", "skills/demo/old.md"),
                    ("owner/repo", self.PIN, "src/", "skills/again/")]
-        pin = {"src/kept": b"1", "src/changed": b"1", "src/removed": b"1", "docs/one.md": b"1", "other/x": b"1"}
+        pin = {"src/kept": b"1", "src/changed": b"1", "src/removed": b"1", "docs/one.md": b"1",
+               "docs/old.md": b"1", "other/x": b"1"}
         head = {"src/kept": b"1", "src/changed": b"2", "src/added": b"1", "src/link": None, "docs/one.md": b"1",
                 "docs/one.md.bak": b"1", "other/x": b"2", "src-other/y": b"1"}
         self.assertEqual(self.drift([self.archive(self.PIN, pin), self.archive(self.HEAD, head)],
                                     sources=sources, tags={self.PIN: "v1.3.1"}), (
             0, f"owner/repo\n  pinned: {self.PIN} (v1.3.1)\n  head: {self.HEAD}\n  src/:\n    changed: src/changed\n"
-               "    added: src/added\n    removed: src/removed\n  docs/one.md: no changes\n\n",
+               "    added: src/added\n    removed: src/removed\n  docs/one.md: no changes\n"
+               "  docs/old.md:\n    removed: docs/old.md\n\n",
             "", [self.URL + "v1.3.1", self.URL + "HEAD"]))
 
     def test_drift_sorts_the_paths_of_each_kind(self):
@@ -2633,6 +2636,24 @@ class UpstreamDriftTests(unittest.TestCase):
                 self.assertTrue(line.startswith(f"check_upstream.py: broken/repo@{ref}: {cause}"), line)
                 self.assertEqual((status, out), (1, self.NO_CHANGES))
 
+    def test_drift_names_each_location_without_files_at_the_pin(self):
+        link = "src/link\n\x1b[2J"
+        sources = [
+            ("broken/repo", self.OTHER, "src/", "skills/a/"),
+            ("broken/repo", self.OTHER, "missing/", "skills/b/"),
+            ("broken/repo", self.OTHER, link, "skills/c"),
+            *self.SOURCES,
+        ]
+        files = {"src/a": b"1"}
+        other = self.archive(self.OTHER, {**files, link: None})
+        good, ahead = (self.archive(commit, files) for commit in (self.PIN, self.HEAD))
+        self.assertEqual(self.drift([other, good, ahead], sources=sources, tags={self.OTHER: "v1.3.1"}), (
+            1, self.NO_CHANGES,
+            "check_upstream.py: broken/repo@v1.3.1: source has no matching files at the pin: "
+            "missing/, src/link\\n\\x1b[2J\n",
+            ["https://codeload.github.com/broken/repo/tar.gz/v1.3.1", self.URL + self.PIN, self.URL + "HEAD"],
+        ))
+
     def test_drift_refuses_write_before_any_download(self):
         for argv in (("--drift", "--write"), ("--write", "--drift")):
             status, out, err, _ = self.drift([], argv=argv)
@@ -2650,7 +2671,7 @@ class UpstreamDriftTests(unittest.TestCase):
         status, help_text, _, _ = self.drift([], argv=("--help",))
         procedure = (ROOT / "CONTRIBUTING.md").read_text(encoding="utf-8")
         procedure = procedure.split("\n## Review an upstream update\n", 1)[1].split("\n## ", 1)[0]
-        self.assertEqual((status, len(self.upstream.DRIFT_LIMITS)), (0, 4))
+        self.assertEqual((status, len(self.upstream.DRIFT_LIMITS)), (0, 5))
         self.assertIn("Limits of --drift:\n" + "".join(f"  - {limit}\n" for limit in self.upstream.DRIFT_LIMITS),
                       help_text)
         for limit in self.upstream.DRIFT_LIMITS:

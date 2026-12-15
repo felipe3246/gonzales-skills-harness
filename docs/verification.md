@@ -648,6 +648,12 @@ removed path. For `jgraph/drawio-mcp`, pin
 `8b465de2f3a619014401651c8821c9935633c661` had 0 changed, 0 added and 0
 removed paths.
 
+**Final review fixes on December 14, 2026.** On macOS 27.2.1 (arm64) at
+`0bc83f7` with the fixes still local, the full suite ran 615 tests on
+Python 3.15.2 (`OK`, 3 skips) and 615 on Python 3.9.6 (`OK`, 25 skips).
+On each interpreter, a separate run of the eight `UpstreamDriftTests`
+passed using in-memory archives and mocked downloads.
+
 [Hosted workflow runs](#hosted-workflow-runs)
 
 ### Hosted workflow runs

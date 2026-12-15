@@ -117,10 +117,12 @@ import.
 Use the 1.29.0 constraint below on the first launch of each tool. The
 constraint was checked at [the recorded revisions](verification.md#plugins)
 on macOS arm64 with Python 3.15.2. Set `gate_dir` to the absolute path of
-the parent folder, as in the first line of the block. Check your revisions
-with `git -C "$gate_dir/crapper" rev-parse HEAD` and repeat with `dryer` and
-`mutator` in place of `crapper`. At another revision, platform or Python
-version, the steps are unverified and the constraint may no longer apply.
+the parent folder, as in the first line of the block. Use a path without
+spaces because pip splits the `PIP_CONSTRAINT` value on whitespace. Check
+your revisions with `git -C "$gate_dir/crapper" rev-parse HEAD` and repeat
+with `dryer` and `mutator` in place of `crapper`. At another revision,
+platform or Python version, the steps are unverified and the constraint
+may no longer apply.
 
 Python runs that generate coverage, including default `crapper` and
 `mutator`, execute the project's tests and `pip install` missing `coverage`.

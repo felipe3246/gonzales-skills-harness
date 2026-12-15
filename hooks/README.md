@@ -227,7 +227,7 @@ even when a directory name needs quoting.
   Other unexpected statuses get
   `could not decide (python3 stopped before the hook decided)`.
   The launcher captures the child's stdout and discards it on failure so
-  Claude Code receives a single JSON denial. Claude Code treats plain-text
+  Claude Code receives a single JSON denial. Claude Code documents plain-text
   stdout as success. Only the Claude Code `PreToolUse` handlers carry
   `"onFailure": "block"`, which also blocks when the hook times out or
   fails to start. The key requires Claude Code 2.1.295 or later. Behavior
@@ -256,9 +256,11 @@ find the repository and step aside if `git` is missing or refuses.
 
 A session opened before the update keeps the previous line, without the
 new launcher denials, until it restarts.
-A `python3` that exits 0 without printing a decision is read as an allow in
-Claude Code, Codex and Kiro, so the call runs: empty output with status 0 is
-also what the script prints when it allows. Antigravity denies it.
+A `python3` that exits 0 with empty output is read as an allow in Claude Code,
+Codex and Kiro because the script uses that response when it allows a call.
+Antigravity denies it. The launcher forwards non-empty output on status 0
+unchecked in all four clients, and client handling of output other than a
+decision is unverified.
 Exit 127 alone gets the missing-interpreter reason.
 Any status other than 0 or 127 gets the stopped-interpreter reason, except
 status 2 in Codex and Kiro. A substitute `python3` that asks for command-line
@@ -417,8 +419,9 @@ runs or evaluates the user's command.
   - In a sequential list of foreground commands, the guard follows a
     literal `cd <path>` when resolving a later push or a relative `-F`
     message file.
-  - Each command substitution, process substitution and literal `sh -c`
-    starts in the caller's directory. A `cd` inside it applies only there.
+  - Each command substitution, process substitution and recognized literal
+    child shell (such as `sh -c`) starts in the caller's directory. A `cd`
+    inside it applies only there.
   - These make the context unknown: `cd` with a dynamic word or `-`,
     `pushd`/`popd`, a `cd` once a subshell or command group has appeared, a
     `GIT_DIR`-like environment prefix, and `env` with options.
@@ -460,7 +463,7 @@ runs or evaluates the user's command.
 | `-n` on `git push`, `--no-verify-signatures`, `git commit -uno`, `git commit -m -n` | unchanged |
 | `git -c core.hooksPath=<value> …`, `git --config-env=core.hooksPath=<name> …` (also with a space after `--config-env`), or a `GIT_CONFIG_KEY_<n>=core.hooksPath` assignment before the command | ask |
 | `git config` writing `core.hooksPath` in any scope or file through `set`, `unset`, `--add`, `--replace-all`, `--unset`, `--unset-all`, or the key followed by a value | ask |
-| `git config` removing the `core` section or renaming a section from or to `core`, in option or subcommand form | ask |
+| `git config` removing the `core` section or renaming a section from or to `core`, in option or subcommand form ([limits](#known-limitations)) | ask |
 | `git config` reads through `get`, `list`, `--get*`, `-l` or the key alone | unchanged |
 
 The guard matches whole option words for the six subcommands in the first row.
@@ -496,10 +499,11 @@ an expansion. For `GIT_CONFIG_KEY_<n>` it compares the assignment's value
 to the key. [Git config](https://git-scm.com/docs/git-config)
 
 The guard checks these forms through `env`, `sudo`, leading assignments,
-literal `sh -c` and command substitutions. It keeps assignments before
-`git` that follow an `env` option with a value. A literal child shell
-inherits the command's prefix. A command substitution runs before its
-own command's prefix applies.
+literal programs given to `sh`, `bash`, `zsh`, `dash` or `ksh` with exactly
+`-c` or `-lc`, and command substitutions. It keeps assignments before `git`
+that follow an `env` option with a value.
+A recognized literal child shell inherits the command's prefix. A command
+substitution runs before its own command's prefix applies.
 
 The Git guard denies unreadable commands before checking profile deferral
 and returns for deferred commands before parsing, so the profile copy
@@ -663,7 +667,8 @@ names in place.
     Extended assignments, expansions inside heredoc bodies or parameter
     and arithmetic expressions, `case` patterns and dynamic child-shell
     programs fall outside that coverage. The guard can miss a command in
-    those contexts.
+    those contexts. The child-shell and function limits below also apply
+    to the push and attribution checks.
   - When a later line fails to parse, the fallback looks only for the bare
     word `git` or `gh` followed by white space or the end of the text, so it
     can allow an earlier command with a quoted or path-qualified Git
@@ -706,6 +711,12 @@ names in place.
     - In a run where nobody can answer, `ask` is a denial.
     - Git aliases, shorter abbreviations and options supplied by a shell
       expansion such as `git commit $FLAGS` fall outside the check.
+      That includes abbreviated `git config` actions such as `--remove-s`,
+      `--rename-s` and `--unset-a`.
+    - Other shells (such as `fish -c`), child shells started with options
+      other than exactly `-c` or `-lc` (such as `bash -ec`, `bash -l -c` or
+      `zsh -ic`) and bodies defined with the `function name { ...; }` keyword
+      form fall outside the check.
     - Unrecognized wrappers such as `timeout`, `xargs`, `sudo -u`, `eval`
       and scripts fall outside the check.
     - The check leaves out `GIT_CONFIG_*` variables exported earlier or set
