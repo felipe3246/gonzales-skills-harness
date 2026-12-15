@@ -626,6 +626,28 @@ tests and specification. The release comparison used a separate export.
   server tests. They did not exercise live clients, a browser, hosted CI,
   Gitleaks, actionlint or zizmor.
 
+**Upstream drift on December 14, 2026.** On macOS 27.2.1 (arm64) with Python
+3.15.2, `python3 -B .github/scripts/check_upstream.py --drift` ran through a
+download counter at `3116496` with the drift change still local. It exited 0,
+reported five repositories and downloaded ten archives totaling 78,626,506
+bytes (about 79 MB). The run left `git status --short` unchanged. These are
+the head commits returned on December 14, 2026. For
+`cathrynlavery/diagram-design`, pin `dc1ace47b99a419e42d01a03cb6ace5346efa8ae`
+and head `649625125295c9befca4151a6c06838d2f735fd4` had 203 changed, 106
+added and 0 removed paths. For `anthropics/skills`, pin
+`33375500bcea98d610eb30ce10ac4e59b89c390d` and head
+`c82f95bc9d46711013adb11f692bcd915f559ce0` had 0 changed, 0 added and 0
+removed paths. For `mattpocock/skills`, pin
+`24fe0ef7737efae15c87225755e9f6f5965e4888` (`v1.3.1`) and head
+`dc4eb4d7e5e8c7a6720fb10d7823984ad11b49bf` had 9 changed, 0 added and 1
+removed path. For `anthropics/claude-code`, pin
+`dbdd79cebfae5891f5b0fab6f7773ea520d289a7` and head
+`2c55fe5e315d38e9e8c85c6858621949471dbddf` had 0 changed, 0 added and 1
+removed path. For `jgraph/drawio-mcp`, pin
+`eebe7def96409a15511a51fda958f4a620c2300a` and head
+`8b465de2f3a619014401651c8821c9935633c661` had 0 changed, 0 added and 0
+removed paths.
+
 [Hosted workflow runs](#hosted-workflow-runs)
 
 ### Hosted workflow runs
